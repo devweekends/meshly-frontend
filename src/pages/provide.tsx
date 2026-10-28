@@ -1,50 +1,72 @@
+import { ArrowRight, Download, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { api, Capacity, JoinInfo, Point } from "../api";
-import { LineChart } from "../chart";
+import { CapacityMemory, Lifecycle, taking } from "../components/capacity";
+import { LineChart } from "../components/chart";
+import { PageHeader, Stat, Stats, StepList } from "../components/page";
+import { Button } from "../components/ui/button";
+import { Card, CardBody, CardHeader } from "../components/ui/card";
+import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
+import { useConfirm } from "../components/ui/confirm";
+import { CopyField } from "../components/ui/copy";
+import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
+import { Field, Input, InputAffix } from "../components/ui/input";
+import { StatusBadge } from "../components/ui/status";
+import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, dur, mem, when } from "../format";
+import { usePoll } from "../lib/poll";
 import { useSession } from "../session";
-import { CapacityMem, Chip, Empty, Lifecycle, PageHead, Stat, usePoll } from "../ui";
-
-const taking = (c: Capacity) => c.status === "usable" || c.status === "used";
 
 export function ProvideHome() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 4000);
   const list = caps.data ?? [];
   const sum = (k: keyof Capacity, of = list) => of.reduce((a, c) => a + ((c[k] as number) || 0), 0);
   const nav = useNavigate();
+  const add = <Button asChild><Link to="/provide/add"><Plus />Add a machine</Link></Button>;
   return (
     <>
-      <PageHead title="My machines" sub="Capacity you share. Your own programs always come first: apps run at the lowest priority and leave when you need the memory.">
-        <Link className="btn" to="/provide/add">Add a machine</Link>
-      </PageHead>
-      <div className="stats">
-        <Stat value={credits(sum("earned"))} label="credits earned" />
-        <Stat value={mem(sum("free_mem_mb"))} label={`memory free now, of ${mem(sum("alloc_mem_mb", list.filter(taking)))} shared`} />
-        <Stat value={sum("apps")} label="app copies running" />
-        <Stat value={dur(sum("pool_ms"))} label="time in the pool" />
-      </div>
-      <div className="card flush">
-        {caps.data && !list.length ? (
-          <Empty>Nothing shared yet. <Link to="/provide/add">Add a laptop or a server</Link>.</Empty>
+      <PageHeader
+        title="Machines"
+        description="Capacity you share. Your own programs always come first: apps run at the lowest priority and leave when you need the memory."
+        actions={caps.data && !list.length ? undefined : add}
+      />
+      <Stats>
+        <Stat label="Credits earned" value={credits(sum("earned"))} loading={caps.loading} />
+        <Stat label="Memory free now" value={mem(sum("free_mem_mb"))} hint={`of ${mem(sum("alloc_mem_mb", list.filter(taking)))} shared`} loading={caps.loading} />
+        <Stat label="App copies running" value={sum("apps")} loading={caps.loading} />
+        <Stat label="Time in the pool" value={dur(sum("pool_ms"))} loading={caps.loading} />
+      </Stats>
+      {caps.error && <Notice tone="bad" title="Could not load your machines" onRetry={caps.reload}>{caps.error}</Notice>}
+      <Card>
+        {caps.loading ? (
+          <TableSkeleton rows={2} cols={6} />
+        ) : !list.length ? (
+          <EmptyState icon={<Laptop />} title="Nothing shared yet" description="Share a Windows laptop with the desktop app, or a Linux server with one command." action={add} />
         ) : (
-          <table>
-            <thead><tr><th>Machine</th><th>Status</th><th>Free memory</th><th>Apps</th><th>Last check-in</th><th className="num">Earned</th></tr></thead>
+          <Table>
+            <thead><tr><Th>Machine</Th><Th>Status</Th><Th>Free memory</Th><Th num>Apps</Th><Th>Last check-in</Th><Th num>Earned</Th></tr></thead>
             <tbody>
               {list.map((c) => (
-                <tr key={c.id} className="link" onClick={() => nav(`/provide/${c.id}`)}>
-                  <td><b>{c.machine_name || c.name}</b><div className="small muted">{c.os || "not joined yet"} · {c.org_name || "community"}</div></td>
-                  <td><Chip s={c.status} />{c.detail && <div className="small muted">{c.detail}</div>}</td>
-                  <td style={{ minWidth: 150 }}><CapacityMem c={c} /></td>
-                  <td>{c.apps}</td>
-                  <td className="small muted">{ago(c.last_seen)}</td>
-                  <td className="num">{credits(c.earned)}</td>
-                </tr>
+                <Tr key={c.id} onClick={() => nav(`/provide/${c.id}`)}>
+                  <Td><Cell2 top={<Link to={`/provide/${c.id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{c.machine_name || c.name}</Link>} sub={`${c.os || "Not joined yet"} · ${c.org_name || "Community"}`} /></Td>
+                  <Td>
+                    <div className="flex flex-col items-start gap-1">
+                      <StatusBadge s={c.status} />
+                      {c.detail && <span className="max-w-64 truncate text-xs text-fg-3" title={c.detail}>{c.detail}</span>}
+                    </div>
+                  </Td>
+                  <Td><CapacityMemory c={c} /></Td>
+                  <Td num>{c.apps}</Td>
+                  <Td className="whitespace-nowrap text-fg-3">{ago(c.last_seen)}</Td>
+                  <Td num>{credits(c.earned)}</Td>
+                </Tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
-      </div>
+      </Card>
     </>
   );
 }
@@ -78,39 +100,59 @@ export function AddMachine() {
   };
   return (
     <>
-      <PageHead title="Add a machine" crumbs={<Link to="/provide">My machines</Link>} sub="Share spare CPU and memory. You earn credits for every minute apps run on it." />
-      <div className="options" style={{ maxWidth: 760 }}>
-        <button className={"option " + (kind === "laptop" ? "on" : "")} onClick={() => setKind("laptop")}>
-          <b>A Windows laptop or PC</b><span>The desktop app sets everything up and shows live graphs.</span>
-        </button>
-        <button className={"option " + (kind === "server" ? "on" : "")} onClick={() => setKind("server")}>
-          <b>A Linux server</b><span>One command with the CLI; runs as a system service.</span>
-        </button>
+      <PageHeader title="Add a machine" back={{ to: "/provide", label: "Machines" }} description="Share spare CPU and memory. You earn credits for every minute apps run on it." />
+      <div className="flex max-w-3xl flex-col gap-6">
+        <ChoiceCards value={kind} onChange={setKind} label="Kind of machine">
+          <ChoiceCard value="laptop" icon={<Laptop />} title="A Windows laptop or PC" description="The desktop app sets everything up and shows live graphs." />
+          <ChoiceCard value="server" icon={<Server />} title="A Linux server" description="One command with the CLI; runs as a system service." />
+        </ChoiceCards>
+        {kind === "laptop" && (
+          <Card>
+            <CardBody className="p-6">
+              <StepList
+                steps={[
+                  {
+                    title: "Get the desktop app",
+                    body: me?.downloads["Meshly.zip"] ? (
+                      <>
+                        <p>Download Meshly, unzip it, and open <b className="font-medium text-fg">Meshly.exe</b> from the unzipped folder.</p>
+                        <div><Button asChild variant="secondary"><a href="/download/Meshly.zip" download><Download />Download Meshly for Windows</a></Button></div>
+                      </>
+                    ) : (
+                      <p>Ask your admin for the desktop app (Meshly.zip), unzip it and open <b className="font-medium text-fg">Meshly.exe</b>.</p>
+                    ),
+                  },
+                  { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
+                  { title: <>Press <b className="font-semibold">Share this laptop</b></>, body: <p>It promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p> },
+                ]}
+              />
+            </CardBody>
+          </Card>
+        )}
+        {kind === "server" && !join && (
+          <Card>
+            <form onSubmit={promise}>
+              <CardHeader title="Promise capacity" description="Say how much this server shares. The agent checks it against what the server really has and never shares more." />
+              <CardBody className="flex flex-col gap-4">
+                <Field label="Name" htmlFor="srv-name">
+                  <Input id="srv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="lab-server-1" required autoComplete="off" spellCheck={false} />
+                </Field>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="CPU" htmlFor="srv-cpu">
+                    <InputAffix suffix="cores"><Input id="srv-cpu" type="number" min={0.25} step={0.25} value={cpu} onChange={(e) => setCpu(+e.target.value)} className="pr-14 tnum" /></InputAffix>
+                  </Field>
+                  <Field label="Memory" htmlFor="srv-mem">
+                    <InputAffix suffix="GB"><Input id="srv-mem" type="number" min={0.25} step={0.25} value={memGB} onChange={(e) => setMemGB(+e.target.value)} className="pr-11 tnum" /></InputAffix>
+                  </Field>
+                </div>
+                {err && <Notice tone="bad">{err}</Notice>}
+                <div><Button type="submit" loading={busy}><KeyRound />Promise and get a join key</Button></div>
+              </CardBody>
+            </form>
+          </Card>
+        )}
+        {kind === "server" && join && <JoinSteps join={join} capId={capId} />}
       </div>
-      {kind === "laptop" && (
-        <div className="card" style={{ maxWidth: 760 }}>
-          <ol style={{ margin: 0, paddingLeft: 18, lineHeight: 1.9 }}>
-            <li>{me?.downloads["Meshly.zip"] ? <a href="/download/Meshly.zip">Download the desktop app</a> : "Get the desktop app (Meshly.zip) from your admin"}, unzip it and open <b>Meshly.exe</b>.</li>
-            <li>Log in as <b>{me?.user.email}</b>.</li>
-            <li>Press <b>Share this laptop</b>. It promises the laptop's capacity, installs the agent in WSL and joins.</li>
-          </ol>
-          <p className="note">The laptop then appears in <Link to="/provide">My machines</Link> and moves from <i>promised</i> to <i>usable</i>.</p>
-        </div>
-      )}
-      {kind === "server" && !join && (
-        <form className="card form" onSubmit={promise} style={{ maxWidth: 760 }}>
-          <h2>1. Promise capacity</h2>
-          <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="lab-server-1" required /></label>
-          <div className="fields">
-            <label>CPU cores<input type="number" min={0.25} step={0.25} value={cpu} onChange={(e) => setCpu(+e.target.value)} /></label>
-            <label>Memory (GB)<input type="number" min={0.25} step={0.25} value={memGB} onChange={(e) => setMemGB(+e.target.value)} /></label>
-          </div>
-          <p className="note">The agent checks this against what the server really has and shares no more than that.</p>
-          {err && <div className="err">{err}</div>}
-          <div><button disabled={busy}>Promise and get a join key</button></div>
-        </form>
-      )}
-      {kind === "server" && join && <JoinSteps join={join} capId={capId} />}
     </>
   );
 }
@@ -119,98 +161,174 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
   const { me } = useSession();
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 3000);
   const c = caps.data?.find((x) => x.id === capId);
-  const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard?.writeText(join.cli).then(() => setCopied(true)).catch(() => {});
+  const joined = !!c && c.status !== "promised";
   return (
-    <div className="card form" style={{ maxWidth: 760 }}>
-      <h2>2. Join the server</h2>
-      <p className="muted" style={{ margin: 0 }}>On the server (Linux with Podman), as root:</p>
-      {me?.downloads["ccloud-linux-amd64"] && (
-        <pre>{`curl -fsSL ${join.server}/download/ccloud-linux-amd64 -o /usr/local/bin/ccloud && chmod +x /usr/local/bin/ccloud`}</pre>
-      )}
-      <pre>{join.cli}</pre>
-      <div className="row">
-        <button className="ghost" onClick={copy}>{copied ? "Copied" : "Copy command"}</button>
-        <span className="note" style={{ margin: 0 }}>The key works once, until {when(join.expires_at)}.</span>
-      </div>
-      <h2 style={{ marginTop: 8 }}>3. Watch it join</h2>
-      {c ? <Lifecycle status={c.status} /> : <span className="muted">…</span>}
-      {c?.detail && <p className="note">{c.detail}</p>}
-      {c && c.status !== "promised" && <Link to={`/provide/${c.id}`}>Open {c.machine_name || c.name}</Link>}
-    </div>
+    <Card>
+      <CardHeader title="Join the server" description="On the server (Linux with Podman), as root." />
+      <CardBody className="p-6">
+        <StepList
+          steps={[
+            ...(me?.downloads["ccloud-linux-amd64"]
+              ? [{ title: "Install the CLI", body: <CopyField prompt text={`curl -fsSL ${join.server}/download/ccloud-linux-amd64 -o /usr/local/bin/ccloud && chmod +x /usr/local/bin/ccloud`} label="Copy install command" /> }]
+              : []),
+            {
+              title: "Run the join command",
+              body: (
+                <>
+                  <CopyField prompt text={join.cli} label="Copy join command" />
+                  <p className="text-xs text-fg-3">The key works once, until {when(join.expires_at)}.</p>
+                </>
+              ),
+            },
+            {
+              title: joined ? "Joined" : "Wait for it to join",
+              done: joined,
+              body: c ? (
+                <>
+                  {!joined && <span className="flex items-center gap-2 text-fg-3"><Spinner />Waiting for the server to check in…</span>}
+                  <div className="rounded-lg border border-border p-4"><Lifecycle status={c.status} detail={c.detail} /></div>
+                  {joined && <div><Button asChild variant="secondary"><Link to={`/provide/${c.id}`}>Open {c.machine_name || c.name}<ArrowRight /></Link></Button></div>}
+                </>
+              ) : <Skeleton className="h-16 w-full" />,
+            },
+          ]}
+        />
+      </CardBody>
+    </Card>
   );
 }
+
+const windows: [string, string][] = [["60", "1 h"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
 
 // MachinePage: one shared machine, for its provider; with server, one of an
 // organization's servers, for its admin (servers join again with the server key).
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
-  const back = server ? <Link to="/org/servers">Servers</Link> : <Link to="/provide">My machines</Link>;
+  const back = server ? { to: "/org/servers", label: "Servers" } : { to: "/provide", label: "Machines" };
   const nav = useNavigate();
+  const confirm = useConfirm();
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000, [id]);
   const c = caps.data?.find((x) => x.id === id);
-  const [minutes, setMinutes] = useState(60);
+  const [minutes, setMinutes] = useState("60");
   const m = usePoll(
     () => (c?.machine_id ? api<{ device: Point[]; apps: Point[] }>(`/api/v1/machines/${c.machine_id}/metrics?minutes=${minutes}`) : Promise.resolve(null)),
     10000, [c?.machine_id, minutes],
   );
   const [join, setJoin] = useState<JoinInfo | null>(null);
-  if (!caps.data) return null;
-  if (!c) return <Empty>This machine is not in this cloud. {back}</Empty>;
-  const win = minutes * 60000;
+  const [keyBusy, setKeyBusy] = useState(false);
+  if (!caps.data)
+    return (
+      <div className="flex flex-col gap-6" aria-busy="true">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-7 w-56" />
+        <Skeleton className="h-28 w-full rounded-xl" />
+      </div>
+    );
+  if (!c)
+    return (
+      <Card>
+        <EmptyState icon={<Server />} title="Not in this cloud" description="This machine was removed, or it belongs to another cloud." action={<Button variant="secondary" asChild><Link to={back.to}>Back to {back.label.toLowerCase()}</Link></Button>} />
+      </Card>
+    );
+  const win = +minutes * 60000;
   const dev = m.data?.device ?? [], apps = m.data?.apps ?? [];
-  const newKey = async () => setJoin(await api<JoinInfo>(`/api/v1/capacity/${c.id}/key`, { method: "POST" }));
+  const label = c.machine_name || c.name;
+  const newKey = async () => {
+    setKeyBusy(true);
+    try {
+      setJoin(await api<JoinInfo>(`/api/v1/capacity/${c.id}/key`, { method: "POST" }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setKeyBusy(false);
+  };
   const withdraw = async () => {
-    if (!confirm(`${server ? "Remove" : "Stop sharing"} ${c.machine_name || c.name}? Its apps move to other machines.`)) return;
-    await api(`/api/v1/capacity/${c.id}`, { method: "DELETE" });
-    nav(server ? "/org/servers" : "/provide");
+    const ok = await confirm({
+      title: server ? `Remove ${label}?` : `Stop sharing ${label}?`,
+      description: `The machine leaves the pool and its apps move to other machines at once.${server ? " To bring it back, join it again with the server key." : ""}`,
+      confirmLabel: server ? "Remove server" : "Stop sharing",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/capacity/${c.id}`, { method: "DELETE" });
+      toast.success(server ? `${label} was removed` : `${label} stopped sharing`);
+      nav(back.to);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   };
   return (
     <>
-      <PageHead title={c.machine_name || c.name} crumbs={back}
-        sub={`${c.os || "not joined yet"} · ${c.org_name || "community cloud"}${c.provider ? ` · provided by ${c.provider}` : " · joined with the server key"}`} />
-      <div className="card"><Lifecycle status={c.status} />{c.detail && <p className="note">{c.detail}</p>}</div>
-      <div className="stats">
-        <Stat value={taking(c) ? mem(c.free_mem_mb) : "—"} label={taking(c) ? `memory free, of ${mem(c.alloc_mem_mb)} shared` : "memory free (not taking work)"} />
-        <Stat value={`${cores(c.offer_cpu_milli || c.promised_cpu_milli)} cores · ${mem(c.offer_mem_mb || c.promised_mem_mb)}`} label={c.hw_cpu_milli ? `shared, of ${cores(c.hw_cpu_milli)} cores · ${mem(c.hw_mem_mb ?? 0)}` : "promised"} />
-        <Stat value={`${Math.round(c.busy_pct)}%`} label="CPU busy now (owner included)" />
-        <Stat value={dur(c.pool_ms)} label="time in the pool" />
-        {!server && <Stat value={credits(c.earned)} label="credits earned" />}
-      </div>
+      <PageHeader
+        back={back}
+        title={<>{label}<StatusBadge s={c.status} /></>}
+        meta={
+          <>
+            <span>{c.os || "Not joined yet"}</span>
+            <span>{c.org_name || "Community cloud"}</span>
+            <span>{c.provider ? `Provided by ${c.provider}` : "Joined with the server key"}</span>
+            {c.last_seen ? <span>Checked in {ago(c.last_seen)}</span> : null}
+          </>
+        }
+      />
+      {c.runtime_error && <Notice tone="bad" title="The container runtime is not working">{c.runtime_error}</Notice>}
+      <Card>
+        <CardHeader title="Status" />
+        <CardBody><Lifecycle status={c.status} detail={c.detail} /></CardBody>
+      </Card>
+      <Stats>
+        <Stat label="Memory free" value={taking(c) ? mem(c.free_mem_mb) : "—"} hint={taking(c) ? `of ${mem(c.alloc_mem_mb)} shared` : "Not taking work"} />
+        <Stat label="Shared" value={`${cores(c.offer_cpu_milli || c.promised_cpu_milli)} cores · ${mem(c.offer_mem_mb || c.promised_mem_mb)}`} hint={c.hw_cpu_milli ? `of ${cores(c.hw_cpu_milli)} cores · ${mem(c.hw_mem_mb ?? 0)}` : "Promised"} />
+        <Stat label="CPU busy now" value={`${Math.round(c.busy_pct)}%`} hint="Owner included" />
+        <Stat label="Time in the pool" value={dur(c.pool_ms)} />
+        {!server && <Stat label="Credits earned" value={credits(c.earned)} />}
+      </Stats>
       {c.machine_id && (
-        <>
-          <div className="row">
-            <span className="muted small">Window</span>
-            <select value={minutes} onChange={(e) => setMinutes(+e.target.value)}>
-              <option value={60}>1 hour</option><option value={360}>6 hours</option><option value={1440}>24 hours</option><option value={10080}>7 days</option>
-            </select>
+        <section className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-md font-semibold tracking-[-0.01em]">Usage</h2>
+            <Segmented label="Time window" value={minutes} onChange={setMinutes} options={windows} />
           </div>
-          <div className="grid two">
-            <div className="card"><h2>CPU · whole machine vs apps</h2>
-              <LineChart unit="%" max={100} window={win} series={[
-                { label: "whole machine", color: "--you", pts: dev.map((p) => [p.t, p.cpu_pct]) },
-                { label: "apps", color: "--accent", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
-              ]} /></div>
-            <div className="card"><h2>Memory (GB)</h2>
-              <LineChart unit="" window={win} series={[
-                { label: "whole machine", color: "--you", pts: dev.map((p) => [p.t, p.mem_mb / 1024]) },
-                { label: "apps", color: "--used", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
-              ]} /></div>
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Card>
+              <CardHeader title="CPU" description="Share of the whole machine" />
+              <CardBody>
+                <LineChart label="CPU, whole machine and apps" unit="%" max={100} window={win} refetching={m.busy && !!m.data} format={(v) => `${Math.round(v)}`} series={[
+                  { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.cpu_pct]) },
+                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
+                ]} />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Memory" description="Gigabytes in use" />
+              <CardBody>
+                <LineChart label="Memory in GB, whole machine and apps" unit=" GB" window={win} refetching={m.busy && !!m.data} series={[
+                  { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.mem_mb / 1024]) },
+                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
+                ]} />
+              </CardBody>
+            </Card>
           </div>
-        </>
+        </section>
       )}
       {!server && (
-        <div className="card">
-          <h2>Join again</h2>
-          <p className="muted" style={{ marginTop: 0 }}>A fresh one-time key, for a machine that was reinstalled or removed. The old machine leaves when the new one joins.</p>
-          {join ? <pre>{join.cli}</pre> : <button className="ghost" onClick={newKey}>New join key</button>}
-        </div>
+        <Card>
+          <CardHeader title="Join again" description="A fresh one-time key, for a machine that was reinstalled or removed. The old machine leaves when the new one joins." />
+          <CardBody>
+            {join ? <CopyField prompt text={join.cli} label="Copy join command" /> : <Button variant="secondary" onClick={newKey} loading={keyBusy}><KeyRound />New join key</Button>}
+          </CardBody>
+        </Card>
       )}
-      <div className="card">
-        <h2>{server ? "Remove this server" : "Stop sharing"}</h2>
-        <p className="muted" style={{ marginTop: 0 }}>The machine leaves the pool and its apps move elsewhere at once.{server && " To bring it back, join it again with the server key."}</p>
-        <button className="danger" onClick={withdraw}>{server ? "Remove this server" : "Stop sharing this machine"}</button>
-      </div>
+      <Card className="border-bad/25">
+        <CardHeader
+          title={server ? "Remove this server" : "Stop sharing"}
+          description={`The machine leaves the pool and its apps move elsewhere at once.${server ? " To bring it back, join it again with the server key." : ""}`}
+        />
+        <CardBody>
+          <Button variant="danger-outline" onClick={withdraw}><Unplug />{server ? "Remove this server" : "Stop sharing this machine"}</Button>
+        </CardBody>
+      </Card>
     </>
   );
 }

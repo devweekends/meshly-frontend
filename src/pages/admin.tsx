@@ -1,18 +1,31 @@
+import { ArrowRight, Building2, Cpu, Layers, Receipt, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, TrendPoint, UserRow } from "../api";
-import { LineChart, Series } from "../chart";
-import { ago, cores, credits, mem, when } from "../format";
+import { CapacityMemory, MemoryBar } from "../components/capacity";
+import { LineChart, Series } from "../components/chart";
+import { PageHeader, Stat, Stats } from "../components/page";
+import { Button } from "../components/ui/button";
+import { Card, CardBody, CardHeader } from "../components/ui/card";
+import { Segmented } from "../components/ui/choice";
+import { useConfirm } from "../components/ui/confirm";
+import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
+import { Select } from "../components/ui/select";
+import { StatusBadge, toneVar } from "../components/ui/status";
+import { Switch } from "../components/ui/switch";
+import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { ago, cores, credits, day, mem, stamp, when } from "../format";
+import { usePoll } from "../lib/poll";
 import { useSession } from "../session";
-import { CapacityMem, Chip, Empty, FreeMem, PageHead, Stat, usePoll } from "../ui";
 import { DeploymentTable, FailoverTable } from "./deploy";
 
 const statuses: CapacityStatus[] = ["promised", "provisioned", "usable", "used", "offline"];
-const statusColor: Record<string, string> = { promised: "--you", provisioned: "--info", usable: "--ok", used: "--used", offline: "--bad" };
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Overview: each cloud's capacity through its lifecycle (what the mentor asked
-// to watch at every step), what runs on it, and trends over time. The
-// platform admin sees every cloud; an organization's admin sees theirs.
+// Overview: each cloud's capacity through its lifecycle, what runs on it, and
+// trends over time. The platform admin sees every cloud; an organization's
+// admin sees theirs.
 export function AdminOverview() {
   const { me } = useSession();
   const platform = !!me?.user.is_admin;
@@ -20,96 +33,169 @@ export function AdminOverview() {
   const tr = usePoll(() => api<{ mem_mb: Record<string, TrendPoint[]>; deployments: Record<string, TrendPoint[]> }>("/api/v1/admin/trends?minutes=360"), 60000);
   return (
     <>
-      <PageHead title={platform ? "Platform overview" : `${me?.user.org_name} overview`}
-        sub={platform ? "Capacity by status in each cloud, updated live." : "Your servers by status, their memory and your members' apps, updated live."} />
-      {(ov.data?.clouds ?? []).map((c) => (
-        <div className="card" key={c.org_id || "community"}>
-          <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-            <h2 style={{ margin: 0 }}>{c.cloud === "community" ? "Community cloud" : c.cloud}</h2>
-            <span className="muted small">{c.members} {c.members === 1 ? "person" : "people"} · {c.machines} {c.machines === 1 ? "machine" : "machines"} taking part</span>
-          </div>
-          <div className="stats five">
-            {statuses.map((s) => (
-              <div className="stat" key={s}>
-                <b>{c.capacity[s] ?? 0}</b>
-                <Chip s={s} />
-                <span>{mem(c.mem_mb[s] ?? 0)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="grid" style={{ marginTop: 14 }}>
-            <div>
-              <h3>Free memory</h3>
-              <FreeMem free={c.mem_free_mb} total={(c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0)} />
-            </div>
-            <div>
-              <h3>Apps</h3>
-              <div className="row">{Object.entries(c.deployments).map(([s, n]) => <Chip key={s} s={s} label={`${n} ${s}`} />)}
-                {!Object.keys(c.deployments).length && <span className="muted small">none</span>}</div>
-            </div>
-          </div>
-        </div>
-      ))}
+      <PageHeader
+        title={platform ? "Platform overview" : `${me?.user.org_name} overview`}
+        description={platform ? "Capacity by status in each cloud, updated live." : "Your servers by status, their memory and your members' apps, updated live."}
+      />
+      {ov.error && <Notice tone="bad" title="Could not load the overview" onRetry={ov.reload}>{ov.error}</Notice>}
       {ov.data && ov.data.failovers > 0 && (
-        <div className="card"><Chip s="warn" label={`${ov.data.failovers} failover(s) waiting for room`} /> <Link to={platform ? "/admin/failovers" : "/org/deployments"}>{platform ? "See failovers" : "See the apps"}</Link></div>
+        <Notice
+          tone="warn"
+          title={`${ov.data.failovers} ${ov.data.failovers === 1 ? "failover is" : "failovers are"} waiting for room`}
+          action={<Button size="sm" variant="secondary" asChild><Link to={platform ? "/admin/failovers" : "/org/deployments"}>{platform ? "See failovers" : "See the apps"}<ArrowRight /></Link></Button>}
+        >
+          An app lost its machine and no other machine has room for it yet.
+        </Notice>
       )}
-      <div className="grid two">
-        <div className="card"><h2>Memory shared by status (GB) · 6 h</h2>
-          <LineChart unit="" window={6 * 3600000} series={trend(tr.data?.mem_mb, statusColor, 1 / 1024)} /></div>
-        <div className="card"><h2>Apps by status · 6 h</h2>
-          <LineChart unit="" window={6 * 3600000} series={trend(tr.data?.deployments, { serving: "--ok", waiting: "--warn", starting: "--info", failed: "--bad", expired: "--you", active: "--ok" })} /></div>
+      {ov.loading && <Skeleton className="h-56 w-full rounded-xl" />}
+      {(ov.data?.clouds ?? []).map((c) => <CloudCard key={c.org_id || "community"} c={c} />)}
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="Memory shared by status" description="Gigabytes, last 6 hours" />
+          <CardBody>
+            <LineChart label="Memory shared by status, in GB" unit=" GB" window={6 * 3600000} series={trend(tr.data?.mem_mb, 1 / 1024)} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Apps by status" description="Count, last 6 hours" />
+          <CardBody>
+            <LineChart label="Apps by status" window={6 * 3600000} format={(v) => `${Math.round(v * 10) / 10}`} series={trend(tr.data?.deployments)} />
+          </CardBody>
+        </Card>
       </div>
-      {tr.error && <p className="note">Trends come from VictoriaMetrics: {tr.error}</p>}
+      {tr.error && <p className="text-sm text-fg-3">Trends come from VictoriaMetrics: {tr.error}</p>}
     </>
   );
 }
 
-function trend(data: Record<string, TrendPoint[]> | undefined, colors: Record<string, string>, scale = 1): Series[] {
-  return Object.entries(data ?? {}).map(([k, pts]) => ({ label: k || "all", color: colors[k] ?? "--accent", pts: pts.map((p) => [p.t, p.v * scale] as [number, number]) }));
+function CloudCard({ c }: { c: CloudSummary }) {
+  const total = statuses.reduce((a, s) => a + (c.mem_mb[s] ?? 0), 0);
+  const apps = Object.entries(c.deployments);
+  return (
+    <Card>
+      <CardHeader
+        title={c.cloud === "community" ? "Community cloud" : c.cloud}
+        description={`${c.members} ${c.members === 1 ? "person" : "people"} · ${c.machines} ${c.machines === 1 ? "machine" : "machines"} taking part`}
+      />
+      <CardBody className="flex flex-col gap-6">
+        <div className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="font-medium">Memory shared, by status</span>
+            <span className="text-fg-3 tnum">{mem(total)}</span>
+          </div>
+          {/* A part-to-whole bar: segments sized by memory, 2px apart. */}
+          <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={statuses.map((s) => `${s}: ${mem(c.mem_mb[s] ?? 0)}`).join(", ")}>
+            {total > 0 && statuses.filter((s) => (c.mem_mb[s] ?? 0) > 0).map((s) => (
+              <span key={s} className="h-full first:rounded-l-full last:rounded-r-full" style={{ flexGrow: c.mem_mb[s], flexBasis: 0, background: toneVar(s), minWidth: 3 }} title={`${sentence(s)}: ${mem(c.mem_mb[s] ?? 0)}`} />
+            ))}
+          </div>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+            {statuses.map((s) => (
+              <div key={s} className="flex flex-col gap-0.5">
+                <dt className="flex items-center gap-1.5 text-xs text-fg-3">
+                  <span className="size-2 rounded-[3px]" style={{ background: toneVar(s) }} aria-hidden />
+                  {sentence(s)}
+                </dt>
+                <dd className="flex flex-col">
+                  <span className="text-xl font-semibold tracking-[-0.02em]">{c.capacity[s] ?? 0}</span>
+                  <span className="text-xs text-fg-3">{mem(c.mem_mb[s] ?? 0)}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
+          <div className="flex flex-col gap-2.5">
+            <span className="text-sm font-medium">Free memory</span>
+            <MemoryBar free={c.mem_free_mb} total={(c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0)} />
+          </div>
+          <div className="flex flex-col gap-2.5">
+            <span className="text-sm font-medium">Apps</span>
+            <div className="flex flex-wrap gap-1.5">
+              {apps.length ? apps.map(([s, n]) => <StatusBadge key={s} s={s} label={`${n} ${s}`} />) : <span className="text-sm text-fg-3">None yet</span>}
+            </div>
+          </div>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+// trend: one series per status, coloured by what the status means.
+function trend(data: Record<string, TrendPoint[]> | undefined, scale = 1): Series[] {
+  return Object.entries(data ?? {}).map(([k, pts]) => ({
+    label: k ? sentence(k) : "All",
+    color: k === "active" ? toneVar("serving") : toneVar(k),
+    pts: pts.map((p) => [p.t, p.v * scale] as [number, number]),
+  }));
 }
 
 export function AdminCapacity() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
-  const [filter, setFilter] = useState<string>("");
-  const list = (caps.data ?? []).filter((c) => !filter || c.status === filter);
+  const confirm = useConfirm();
+  const [filter, setFilter] = useState("all");
+  const all = caps.data ?? [];
+  const list = all.filter((c) => filter === "all" || c.status === filter);
   const remove = async (c: Capacity) => {
-    if (!c.machine_id || !confirm(`Remove ${c.machine_name} from the pool? Its apps move elsewhere.`)) return;
-    await api(`/api/v1/admin/machines/${c.machine_id}`, { method: "DELETE" });
-    caps.reload();
+    if (!c.machine_id) return;
+    const ok = await confirm({ title: `Remove ${c.machine_name}?`, description: "It leaves the pool and its apps move elsewhere.", confirmLabel: "Remove machine", destructive: true });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/admin/machines/${c.machine_id}`, { method: "DELETE" });
+      toast.success(`${c.machine_name} was removed`);
+      caps.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   };
+  const count = (s: string) => all.filter((c) => c.status === s).length;
   return (
     <>
-      <PageHead title="Capacity" sub="Every promise and its machine: promised → provisioned → usable → used → offline." />
-      <div className="row">
-        <button className={filter ? "ghost" : ""} onClick={() => setFilter("")}>All {caps.data?.length ?? ""}</button>
-        {statuses.map((s) => (
-          <button key={s} className={filter === s ? "" : "ghost"} onClick={() => setFilter(s)}>
-            {s} {(caps.data ?? []).filter((c) => c.status === s).length}
-          </button>
-        ))}
+      <PageHeader title="Capacity" description="Every promise and its machine, through promised → provisioned → usable → used → offline." />
+      <div className="overflow-x-auto">
+        <Segmented
+          label="Filter by status"
+          value={filter}
+          onChange={setFilter}
+          options={[["all", <>All <span className="text-fg-4 tnum">{all.length}</span></>], ...statuses.map((s) => [s, <>{sentence(s)} <span className="text-fg-4 tnum">{count(s)}</span></>] as [string, JSX.Element])]}
+        />
       </div>
-      <div className="card flush">
-        {!list.length ? <Empty>Nothing here.</Empty> : (
-          <table>
-            <thead><tr><th>Machine</th><th>Provider</th><th>Cloud</th><th>Status</th><th>Free memory</th><th>OS</th><th>Last check-in</th><th className="num">Earned</th><th /></tr></thead>
+      {caps.error && <Notice tone="bad" title="Could not load capacity" onRetry={caps.reload}>{caps.error}</Notice>}
+      <Card>
+        {caps.loading ? (
+          <TableSkeleton rows={4} cols={7} />
+        ) : !list.length ? (
+          <EmptyState icon={<Cpu />} title={filter === "all" ? "No capacity yet" : `Nothing ${filter}`} description={filter === "all" ? "Machines appear here once someone promises one." : "No machine is in this state right now."} />
+        ) : (
+          <Table>
+            <thead><tr><Th>Machine</Th><Th>Provider</Th><Th>Cloud</Th><Th>Status</Th><Th>Free memory</Th><Th>OS</Th><Th>Last check-in</Th><Th num>Earned</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {list.map((c) => (
-                <tr key={c.id}>
-                  <td><b>{c.machine_name || c.name}</b><div className="small muted mono">{c.machine_id || c.id}</div></td>
-                  <td className="small">{c.provider || <span className="muted">server key</span>}</td>
-                  <td className="small">{c.org_name || "community"}</td>
-                  <td><Chip s={c.status} />{c.detail && <div className="small muted">{c.detail}</div>}</td>
-                  <td style={{ minWidth: 150 }}><CapacityMem c={c} /></td>
-                  <td className="small">{c.os || "—"}</td>
-                  <td className="small muted">{ago(c.last_seen)}</td>
-                  <td className="num">{credits(c.earned)}</td>
-                  <td>{c.machine_id && c.status !== "offline" && <button className="danger" onClick={() => remove(c)}>Remove</button>}</td>
-                </tr>
+                <Tr key={c.id}>
+                  <Td><Cell2 top={c.machine_name || c.name} sub={c.machine_id || c.id} mono /></Td>
+                  <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Server key</span>}</Td>
+                  <Td className="text-fg-2">{c.org_name || "Community"}</Td>
+                  <Td>
+                    <div className="flex flex-col items-start gap-1">
+                      <StatusBadge s={c.status} />
+                      {c.detail && <span className="max-w-56 truncate text-xs text-fg-3" title={c.detail}>{c.detail}</span>}
+                    </div>
+                  </Td>
+                  <Td><CapacityMemory c={c} /></Td>
+                  <Td className="text-fg-2">{c.os || "—"}</Td>
+                  <Td className="whitespace-nowrap text-fg-3">{ago(c.last_seen)}</Td>
+                  <Td num>{credits(c.earned)}</Td>
+                  <Td className="text-right">
+                    {c.machine_id && c.status !== "offline" && (
+                      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.machine_name}`} onClick={() => remove(c)}><Trash2 /></Button>
+                    )}
+                  </Td>
+                </Tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
-      </div>
+      </Card>
     </>
   );
 }
@@ -118,8 +204,11 @@ export function AdminDeployments() {
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments?all=1"), 4000);
   return (
     <>
-      <PageHead title="Deployments" sub="Every app in this cloud, with its copies and where they run." />
-      <div className="card flush">{deps.data && !deps.data.length ? <Empty>No apps yet.</Empty> : <DeploymentTable deps={deps.data ?? []} owner />}</div>
+      <PageHeader title="Deployments" description="Every app in this cloud, with its copies and where they run." />
+      {deps.error && <Notice tone="bad" title="Could not load deployments" onRetry={deps.reload}>{deps.error}</Notice>}
+      <Card>
+        {deps.loading ? <TableSkeleton rows={4} cols={6} /> : deps.data && !deps.data.length ? <EmptyState icon={<Layers />} title="No apps yet" description="Apps appear here as soon as anyone in this cloud deploys one." /> : <DeploymentTable deps={deps.data ?? []} owner />}
+      </Card>
     </>
   );
 }
@@ -128,24 +217,32 @@ export function AdminLeases() {
   const leases = usePoll(() => api<Lease[]>("/api/v1/leases"), 10000);
   return (
     <>
-      <PageHead title="Leases" sub="Who used which machine's CPU and memory, from when to when, and what it cost." />
-      <div className="card flush">
-        {leases.data && !leases.data.length ? <Empty>No leases yet: they start when an app's copy runs.</Empty> : (
-          <table>
-            <thead><tr><th>App</th><th>Role</th><th>Machine</th><th>Consumer</th><th>Provider</th><th>Cloud</th><th>Size</th><th>From</th><th>To</th><th className="num">Credits</th></tr></thead>
+      <PageHeader title="Leases" description="Who used which machine's CPU and memory, from when to when, and what it cost." />
+      {leases.error && <Notice tone="bad" title="Could not load leases" onRetry={leases.reload}>{leases.error}</Notice>}
+      <Card>
+        {leases.loading ? (
+          <TableSkeleton rows={4} cols={8} />
+        ) : leases.data && !leases.data.length ? (
+          <EmptyState icon={<Receipt />} title="No leases yet" description="A lease starts when an app's copy runs on a machine." />
+        ) : (
+          <Table>
+            <thead><tr><Th>App</Th><Th>Role</Th><Th>Machine</Th><Th>Consumer</Th><Th>Provider</Th><Th>Cloud</Th><Th>Size</Th><Th>From</Th><Th>To</Th><Th num>Credits</Th></tr></thead>
             <tbody>
               {(leases.data ?? []).map((l) => (
-                <tr key={l.id}>
-                  <td>{l.app}</td><td><Chip s={l.role} /></td><td>{l.machine}</td><td className="small">{l.consumer}</td><td className="small">{l.provider}</td>
-                  <td className="small">{l.org || "community"}</td><td className="small">{cores(l.cpu_milli)} core · {mem(l.mem_mb)}</td>
-                  <td className="small muted">{when(l.start)}</td><td className="small muted">{l.end ? when(l.end) : <Chip s="running" label="open" />}</td>
-                  <td className="num">{credits(l.credits)}</td>
-                </tr>
+                <Tr key={l.id}>
+                  <Td className="font-medium">{l.app}</Td><Td><StatusBadge s={l.role} /></Td><Td>{l.machine}</Td>
+                  <Td className="text-fg-2">{l.consumer}</Td><Td className="text-fg-2">{l.provider}</Td>
+                  <Td className="text-fg-2">{l.org || "Community"}</Td>
+                  <Td className="whitespace-nowrap text-fg-2 tnum">{cores(l.cpu_milli)} core · {mem(l.mem_mb)}</Td>
+                  <Td className="whitespace-nowrap text-fg-3" title={when(l.start)}>{stamp(l.start)}</Td>
+                  <Td className="whitespace-nowrap text-fg-3">{l.end ? <span title={when(l.end)}>{stamp(l.end)}</span> : <StatusBadge s="running" label="Open" />}</Td>
+                  <Td num>{credits(l.credits)}</Td>
+                </Tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
-      </div>
+      </Card>
     </>
   );
 }
@@ -156,13 +253,14 @@ export function AdminFailovers() {
   const avg = done.length ? done.reduce((a, f) => a + (f.seconds ?? 0), 0) / done.length : 0;
   return (
     <>
-      <PageHead title="Failovers" sub="When a serving copy was lost, how the app came back, and how long it took." />
-      <div className="stats">
-        <Stat value={fos.data?.length ?? "—"} label="failovers" />
-        <Stat value={done.length ? `${avg.toFixed(1)} s` : "—"} label="average time back to serving" />
-        <Stat value={done.length ? `${Math.min(...done.map((f) => f.seconds ?? 0)).toFixed(1)} s` : "—"} label="fastest" />
-      </div>
-      <FailoverTable fos={fos.data ?? []} />
+      <PageHeader title="Failovers" description="When a serving copy was lost, how the app came back, and how long it took." />
+      <Stats>
+        <Stat label="Failovers" value={fos.data?.length ?? "—"} loading={fos.loading} />
+        <Stat label="Average time back to serving" value={done.length ? `${avg.toFixed(1)} s` : "—"} loading={fos.loading} />
+        <Stat label="Fastest" value={done.length ? `${Math.min(...done.map((f) => f.seconds ?? 0)).toFixed(1)} s` : "—"} loading={fos.loading} />
+      </Stats>
+      {fos.error && <Notice tone="bad" title="Could not load failovers" onRetry={fos.reload}>{fos.error}</Notice>}
+      {fos.loading ? <Card><TableSkeleton rows={3} cols={6} /></Card> : <FailoverTable fos={fos.data ?? []} />}
     </>
   );
 }
@@ -170,56 +268,86 @@ export function AdminFailovers() {
 export function AdminUsers() {
   const users = usePoll(() => api<UserRow[]>("/api/v1/admin/users"), 15000);
   const { me } = useSession();
-  const set = async (u: UserRow, body: Record<string, unknown>) => {
-    await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
+  const set = async (u: UserRow, body: Record<string, unknown>, done: string) => {
+    try {
+      await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
+      toast.success(done);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
     users.reload();
   };
   return (
     <>
-      <PageHead title="People" sub="Everyone in this cloud, their role and credits." />
-      <div className="card flush">
-        <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Cloud</th><th>Role</th><th>Platform admin</th><th className="num">Balance</th><th>Joined</th></tr></thead>
-          <tbody>
-            {(users.data ?? []).map((u) => (
-              <tr key={u.id}>
-                <td>{u.name}</td><td className="small">{u.email}</td><td className="small">{u.org_name || "community"}</td>
-                <td>{u.org_id ? <span className="small">organization {u.org_role}</span> : (
-                  <select value={u.role} onChange={(e) => set(u, { role: e.target.value })}><option value="consumer">consumer</option><option value="provider">provider</option></select>
-                )}</td>
-                <td><input type="checkbox" checked={u.is_admin} disabled={u.id === me?.user.id} onChange={(e) => set(u, { admin: e.target.checked })} aria-label="admin" /></td>
-                <td className="num">{credits(u.credits.balance)}</td>
-                <td className="small muted">{when(u.created)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <PageHeader title="People" description="Everyone in this cloud, their role and credits." />
+      {users.error && <Notice tone="bad" title="Could not load people" onRetry={users.reload}>{users.error}</Notice>}
+      <Card>
+        {users.loading ? (
+          <TableSkeleton rows={4} cols={6} />
+        ) : !(users.data ?? []).length ? (
+          <EmptyState icon={<Users />} title="Nobody here yet" />
+        ) : (
+          <Table>
+            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th></tr></thead>
+            <tbody>
+              {(users.data ?? []).map((u) => (
+                <Tr key={u.id}>
+                  <Td><Cell2 top={u.name} sub={u.email} /></Td>
+                  <Td className="text-fg-2">{u.org_name || "Community"}</Td>
+                  <Td>
+                    {u.org_id ? (
+                      <span className="text-fg-2">Organization {u.org_role}</span>
+                    ) : (
+                      <Select size="sm" label={`${u.name}'s role`} value={u.role} className="w-32"
+                        options={[{ value: "consumer", label: "Consumer" }, { value: "provider", label: "Provider" }]}
+                        onChange={(v) => set(u, { role: v }, `${u.name} is now a ${v}`)} />
+                    )}
+                  </Td>
+                  <Td>
+                    <Switch checked={u.is_admin} disabled={u.id === me?.user.id} aria-label={`${u.name} is a platform admin`}
+                      onCheckedChange={(on) => set(u, { admin: on }, on ? `${u.name} is now a platform admin` : `${u.name} is no longer a platform admin`)} />
+                  </Td>
+                  <Td num>{credits(u.credits.balance)}</Td>
+                  <Td className="whitespace-nowrap text-fg-3">{day(u.created)}</Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
     </>
   );
 }
 
 // AdminOrgs: every organization. They are created at sign-up by whoever runs
-// them; picking one in the top bar shows its cloud.
+// them; picking one shows its cloud.
 export function AdminOrgs() {
   const orgs = usePoll(() => api<Org[]>("/api/v1/orgs"), 15000);
   const { switchCloud } = useSession();
   return (
     <>
-      <PageHead title="Organizations" sub="Each organization has its own cloud: its servers run only its members' apps. People create one when they sign up." />
-      <div className="card flush">
-        {orgs.data && !orgs.data.length ? <Empty>No organization yet.</Empty> : (
-          <table>
-            <thead><tr><th>Name</th><th className="num">People</th><th className="num">Servers</th><th>Id</th><th /></tr></thead>
-            <tbody>{(orgs.data ?? []).map((o) => (
-              <tr key={o.id}>
-                <td>{o.name}</td><td className="num">{o.members}</td><td className="num">{o.machines}</td><td className="mono small">{o.id}</td>
-                <td><button className="ghost" onClick={() => switchCloud(o.id)}>Look at its cloud</button></td>
-              </tr>
-            ))}</tbody>
-          </table>
+      <PageHeader title="Organizations" description="Each organization has its own cloud: its servers run only its members' apps. People create one when they sign up." />
+      {orgs.error && <Notice tone="bad" title="Could not load organizations" onRetry={orgs.reload}>{orgs.error}</Notice>}
+      <Card>
+        {orgs.loading ? (
+          <TableSkeleton rows={3} cols={4} />
+        ) : orgs.data && !orgs.data.length ? (
+          <EmptyState icon={<Building2 />} title="No organizations yet" description="An organization appears here when someone picks New organization at sign-up." />
+        ) : (
+          <Table>
+            <thead><tr><Th>Name</Th><Th num>People</Th><Th num>Servers</Th><Th>Id</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <tbody>
+              {(orgs.data ?? []).map((o) => (
+                <Tr key={o.id}>
+                  <Td className="font-medium">{o.name}</Td><Td num>{o.members}</Td><Td num>{o.machines}</Td>
+                  <Td className="font-mono text-[12px] text-fg-3">{o.id}</Td>
+                  <Td className="text-right"><Button variant="secondary" size="sm" onClick={() => switchCloud(o.id)}>View its cloud<ArrowRight /></Button></Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
         )}
-      </div>
+      </Card>
     </>
   );
 }

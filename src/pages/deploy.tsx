@@ -1,16 +1,33 @@
-import { FormEvent, useState } from "react";
+import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, Repeat, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { api, Deployment, Failover, Point, Pool } from "../api";
-import { LineChart } from "../chart";
-import { ago, cores, credits, mem, when } from "../format";
+import { LineChart } from "../components/chart";
+import { Details, PageHeader, Stat, Stats } from "../components/page";
+import { Button } from "../components/ui/button";
+import { Card, CardBody, CardFooter, CardHeader } from "../components/ui/card";
+import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
+import { useConfirm } from "../components/ui/confirm";
+import { InlineCopy } from "../components/ui/copy";
+import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
+import { Field, Input, InputAffix } from "../components/ui/input";
+import { Select } from "../components/ui/select";
+import { StatusBadge, Tag, toneOf } from "../components/ui/status";
+import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
+import { Tooltip } from "../components/ui/tooltip";
+import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
+import { ago, cores, credits, mem, stamp, when } from "../format";
+import { usePoll } from "../lib/poll";
+import { cn } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
-import { Chip, Empty, PageHead, Stat, Tabs, usePoll } from "../ui";
 
 const modeText: Record<string, [string, string]> = {
   spot: ["Spot", "One copy. If its machine goes away the app restarts elsewhere (seconds to minutes). Cheapest."],
   standby: ["Standby", "One copy serves, a warm copy waits on another provider's machine and takes over in seconds."],
   active: ["Active", "Several copies serve at once; losing one keeps the app up. Costs one copy each."],
 };
+const modeIcon: Record<string, ReactNode> = { spot: <Zap />, standby: <ShieldCheck />, active: <Repeat /> };
 
 // Cost, as the control plane bills it (createWorkload, leases.go): a copy pays
 // 1 credit a minute for every ¼ core or 256 MB its size reserves, whichever
@@ -19,6 +36,9 @@ const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuM
 const perHour = (units: number, mode: string, replicas: number) =>
   units * 60 * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * 15 : 0);
 
+const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
+const modeLabel = (d: Pick<Deployment, "mode" | "replicas">) => (modeText[d.mode]?.[0] ?? d.mode) + (d.mode === "active" ? ` × ${d.replicas}` : "");
+
 // --- overview: the cloud's free capacity and your apps
 
 export function DeployHome() {
@@ -26,62 +46,127 @@ export function DeployHome() {
   const pool = usePoll(() => api<Pool>("/api/v1/pool"), 5000);
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments"), 4000);
   const p = pool.data;
+  const fits = p ? Object.entries(p.fits).sort((a, b) => (p.sizes[a[0]]?.cpu_milli ?? 0) - (p.sizes[b[0]]?.cpu_milli ?? 0)) : [];
+  const where = cloud === "all" ? "every cloud has" : cloud === "community" ? "the community cloud has" : `${name}'s servers have`;
   return (
     <>
-      <PageHead title="My deployments" sub={`Your apps, and what ${cloud === "all" ? "every cloud has" : cloud === "community" ? "the community cloud has" : name + "'s servers have"} free for them.`}>
-        <Link className="btn" to="/deploy/new">New deployment</Link>
-      </PageHead>
-      <div className="stats">
-        <Stat value={p ? p.machines : "—"} label="machines taking work" />
-        <Stat value={p ? mem(p.mem_free_mb) : "—"} label={p ? `memory free, of ${mem(p.mem_total_mb)} shared` : "memory free"} />
-        {p && Object.entries(p.fits).sort((a, b) => p.sizes[a[0]].cpu_milli - p.sizes[b[0]].cpu_milli).map(([size, n]) => (
-          <Stat key={size} value={n} label={`${size} apps would fit now`} />
-        ))}
-      </div>
-      <div className="card flush">
-        {deps.data && deps.data.length === 0 ? (
-          <Empty>No apps yet. <Link to="/deploy/new">Deploy your first image</Link>: it gets a public URL at once.</Empty>
+      <PageHeader
+        title="Deployments"
+        description={`Your apps, and what ${where} free for them.`}
+        actions={
+          // With no apps yet, the empty state carries the one main action.
+          deps.data?.length === 0 ? undefined : (
+            <Button asChild>
+              <Link to="/deploy/new"><Plus />New deployment</Link>
+            </Button>
+          )
+        }
+      />
+      <Stats>
+        <Stat label="Machines taking work" value={p?.machines ?? "—"} loading={pool.loading} />
+        <Stat label="Memory free" value={p ? mem(p.mem_free_mb) : "—"} hint={p ? `of ${mem(p.mem_total_mb)} shared` : undefined} loading={pool.loading} />
+        <Stat
+          label="Room for now"
+          loading={pool.loading}
+          value={fits.length ? `${fits[0][1]} ${fits[0][0]}` : "—"}
+          hint={fits.length > 1 ? fits.slice(1).map(([s, n]) => `${n} ${s}`).join(" · ") : fits.length ? "apps of this size" : undefined}
+        />
+      </Stats>
+      {deps.error && <Notice tone="bad" title="Could not load your deployments" onRetry={deps.reload}>{deps.error}</Notice>}
+      <Card>
+        {deps.loading ? (
+          <TableSkeleton rows={3} cols={5} />
+        ) : deps.data && deps.data.length === 0 ? (
+          <EmptyState
+            icon={<Boxes />}
+            title="No deployments yet"
+            description="Deploy any container image. It gets a public URL as soon as a copy starts."
+            action={<Button asChild><Link to="/deploy/new"><Plus />New deployment</Link></Button>}
+          />
         ) : (
           <DeploymentTable deps={deps.data ?? []} />
         )}
-      </div>
-      {deps.error && <div className="err">{deps.error}</div>}
+      </Card>
     </>
   );
 }
 
 export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: boolean }) {
   const nav = useNavigate();
-  const { me } = useSession();
+  const { me, cloud } = useSession();
   const paid = !inOrg(me?.user); // nobody pays inside an organization
+  const showCloud = !!me?.user.is_admin && cloud === "all"; // one cloud: the column would repeat itself
   return (
-    <table>
+    <Table>
       <thead>
         <tr>
-          <th>App</th><th>Status</th><th>Mode</th><th>Size</th><th>Copies</th>{owner && <th>Owner</th>}{me?.user.is_admin && <th>Cloud</th>}{paid && <th className="num">Credits</th>}
+          <Th>App</Th>
+          <Th>Status</Th>
+          <Th className="hidden min-[1400px]:table-cell">Reliability</Th>
+          <Th>Size</Th>
+          <Th>Running on</Th>
+          {owner && <Th>Owner</Th>}
+          {showCloud && <Th>Cloud</Th>}
+          {paid && <Th num>Credits</Th>}
         </tr>
       </thead>
       <tbody>
-        {deps.map((d) => (
-          <tr key={d.name} className="link" onClick={() => nav(`/deploy/${d.name}`)}>
-            <td><b>{d.name}</b><div className="small muted mono">{d.image}</div></td>
-            <td><Chip s={d.status} />{d.detail && <div className="small muted">{d.detail}</div>}</td>
-            <td>{modeText[d.mode]?.[0] ?? d.mode}{d.mode === "active" && ` × ${d.replicas}`}</td>
-            <td>{d.size}<div className="small muted">{cores(d.cpu_milli)} core · {mem(d.mem_mb)}</div></td>
-            <td>{d.copies.filter((c) => ["running", "starting", "assigned"].includes(c.state)).map((c) => (
-              <span key={c.id} style={{ marginRight: 4 }}><Chip s={c.role} label={`${c.role} · ${c.machine}`} /></span>
-            ))}</td>
-            {owner && <td className="small">{d.owner}</td>}
-            {me?.user.is_admin && <td className="small">{d.org_name || "community"}</td>}
-            {paid && <td className="num">{credits(d.credits)}</td>}
-          </tr>
-        ))}
+        {deps.map((d) => {
+          const copies = d.copies.filter(liveCopy);
+          return (
+            <Tr key={d.name} onClick={() => nav(`/deploy/${d.name}`)}>
+              <Td className="max-w-52">
+                <Cell2 top={<Link to={`/deploy/${d.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{d.name}</Link>} sub={d.image} mono />
+              </Td>
+              <Td>
+                <div className="flex flex-col items-start gap-1">
+                  <StatusBadge s={d.status} />
+                  {d.detail && <span className="max-w-48 truncate text-xs text-fg-3" title={d.detail}>{d.detail}</span>}
+                </div>
+              </Td>
+              <Td className="hidden whitespace-nowrap text-fg-2 min-[1400px]:table-cell">{modeLabel(d)}</Td>
+              <Td><Cell2 top={<span className="capitalize">{d.size || "custom"}</span>} sub={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} /></Td>
+              <Td><RunningOn copies={copies} /></Td>
+              {owner && <Td className="text-fg-2">{d.owner}</Td>}
+              {showCloud && <Td className="text-fg-2">{d.org_name || "Community"}</Td>}
+              {paid && <Td num>{credits(d.credits)}</Td>}
+            </Tr>
+          );
+        })}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
-// --- new deployment: a short wizard, like a cloud console's "create resource"
+// RunningOn: the first machine an app runs on, and how many more, so every
+// row stays one line tall. The rest are in the tooltip.
+function RunningOn({ copies }: { copies: Deployment["copies"] }) {
+  if (!copies.length) return <span className="text-fg-4">—</span>;
+  const [first, ...rest] = copies;
+  const tag = (c: Deployment["copies"][number]) => (
+    <Tag className="gap-1.5">
+      <span className={cn("size-1.5 rounded-full", c.role === "primary" ? "bg-ok" : "bg-info")} aria-hidden />
+      {c.machine}
+      <span className="sr-only"> ({c.role})</span>
+    </Tag>
+  );
+  return (
+    <div className="flex items-center gap-1">
+      {tag(first)}
+      {rest.length > 0 && (
+        <Tooltip content={rest.map((c) => `${c.machine} (${c.role})`).join(", ")}>
+          <span tabIndex={0} className="inline-flex h-5 items-center rounded-sm border border-border bg-surface-2 px-1.5 text-xs text-fg-2 tnum" aria-label={`and ${rest.map((c) => c.machine).join(", ")}`}>
+            +{rest.length}
+          </span>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+// --- new deployment: a short wizard with a live summary beside it
+
+const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
 
 export function DeployNew() {
   const { me } = useSession();
@@ -106,27 +191,39 @@ export function DeployNew() {
     ? { cpu_milli: Math.round(customCores * 1000), mem_mb: Math.round(customMem) }
     : { cpu_milli: sizes[size]?.cpu_milli ?? 250, mem_mb: sizes[size]?.mem_mb ?? 256 };
   const toOrg = target !== "community"; // organization apps are free, and may have a lease
-  const cost = perHour(unitsFor(spec.cpu_milli, spec.mem_mb), mode, replicas);
+  const units = unitsFor(spec.cpu_milli, spec.mem_mb);
+  const cost = perHour(units, mode, replicas);
   const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  // A new step moves focus to its content, so keyboard and screen reader
+  // users start at the top of it (not on first load: the name field has it).
+  const head = useRef<HTMLDivElement>(null);
+  const shown = useRef(step);
+  useEffect(() => {
+    if (shown.current !== step) head.current?.focus({ preventScroll: true });
+    shown.current = step;
+  }, [step]);
 
+  const validate = (s: number) => {
+    if (s === 1) {
+      if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
+      if (!image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
+      if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
+    }
+    if (s === 2 && size === "custom" && lim) {
+      if (!(spec.cpu_milli >= lim.min_cpu_milli && spec.cpu_milli <= lim.max_cpu_milli)) return `CPU: ${cores(lim.min_cpu_milli)} to ${cores(lim.max_cpu_milli)} cores.`;
+      if (!(spec.mem_mb >= lim.min_mem_mb && spec.mem_mb <= lim.max_mem_mb)) return `Memory: ${lim.min_mem_mb} MB to ${mem(lim.max_mem_mb)}.`;
+    }
+    if (s === 3) {
+      const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
+      if (bad) return `"${bad[0]}" is not a valid variable name.`;
+    }
+    return "";
+  };
   const next = (e: FormEvent) => {
     e.preventDefault();
-    setErr("");
-    if (step === 1) {
-      if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.");
-      if (!image.trim()) return setErr("Enter an image, e.g. docker.io/library/nginx:1.27");
-      if (!(port > 0 && port < 65536)) return setErr("Enter the port the container listens on.");
-    }
-    if (step === 2 && size === "custom" && lim) {
-      if (!(spec.cpu_milli >= lim.min_cpu_milli && spec.cpu_milli <= lim.max_cpu_milli))
-        return setErr(`CPU: ${cores(lim.min_cpu_milli)} to ${cores(lim.max_cpu_milli)} cores.`);
-      if (!(spec.mem_mb >= lim.min_mem_mb && spec.mem_mb <= lim.max_mem_mb))
-        return setErr(`Memory: ${lim.min_mem_mb} MB to ${mem(lim.max_mem_mb)}.`);
-    }
-    if (step === 3) {
-      const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
-      if (bad) return setErr(`"${bad[0]}" is not a valid variable name.`);
-    }
+    const problem = validate(step);
+    setErr(problem);
+    if (problem) return;
     if (step < 4) return setStep(step + 1);
     create();
   };
@@ -137,277 +234,508 @@ export function DeployNew() {
         method: "POST",
         body: { name, image: image.trim(), port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, lease_minutes: lease },
       });
+      toast.success(`${name} is deploying`);
       nav(`/deploy/${name}`);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
     }
   };
-  const url = me?.app_url.replace("{name}", name || "your-app");
+  // Pasting NAME=value lines (a .env file) into a name fills the rows.
+  const pasteEnv = (i: number, text: string) => {
+    const rows = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("="));
+    if (!rows.length) return false;
+    const parsed = rows.map((l) => {
+      const at = l.indexOf("=");
+      return [l.slice(0, at).replace(/^export\s+/, "").trim(), l.slice(at + 1).trim().replace(/^(['"])(.*)\1$/, "$2")] as [string, string];
+    });
+    const next = [...env.slice(0, i), ...parsed, ...env.slice(i + 1)].filter(([k, v]) => k || v);
+    setEnv(next.length ? next : [["", ""]]);
+    return true;
+  };
+  const url = me?.app_url.replace("{name}", name || "your-app") ?? "";
+  const sizeLabel = `${size === "custom" ? "Custom" : size.charAt(0).toUpperCase() + size.slice(1)} · ${cores(spec.cpu_milli)} core · ${mem(spec.mem_mb)}`;
 
   return (
     <>
-      <PageHead title="New deployment" sub={`Into ${targetName}${toOrg ? "'s servers" : ""}.`} crumbs={<Link to="/deploy">Deployments</Link>} />
-      <form className="card form" onSubmit={next} style={{ maxWidth: 760 }}>
-        <div className="steps">
-          {["Basics", "Size & reliability", "Environment", "Review + create"].map((s, i) => (
-            <span key={s} className={step === i + 1 ? "on" : ""}>{i + 1}. {s}</span>
-          ))}
-        </div>
-        {step === 1 && (
-          <>
-            <label>Name<span className="hint">Becomes the address: {url}</span>
-              <input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoFocus /></label>
-            <label>Container image<span className="hint">Any public image, e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2</span>
-              <input value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="mono" /></label>
-            <label>Port<span className="hint">The port your app listens on inside the container.</span>
-              <input type="number" value={port} onChange={(e) => setPort(+e.target.value)} style={{ maxWidth: 160 }} /></label>
-          </>
-        )}
-        {step === 2 && (
-          <>
-            <h3>Size</h3>
-            <div className="options">
-              {Object.entries(sizes).sort((a, b) => a[1].cpu_milli - b[1].cpu_milli).map(([k, s]) => (
-                <button type="button" key={k} className={"option " + (size === k ? "on" : "")} onClick={() => setSize(k)}>
-                  <b>{k}</b><span>{cores(s.cpu_milli)} core · {mem(s.mem_mb)}</span>
-                </button>
-              ))}
-              <button type="button" className={"option " + (size === "custom" ? "on" : "")} onClick={() => setSize("custom")}>
-                <b>custom</b><span>Set the CPU and memory yourself.</span>
-              </button>
+      <PageHeader title="New deployment" back={{ to: "/deploy", label: "Deployments" }} description={`Into ${targetName}${toOrg ? "'s servers" : ""}.`} />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <Card>
+          <form onSubmit={next} noValidate>
+            <ol className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-5 py-4">
+              {wizardSteps.map((s, i) => {
+                const n = i + 1, done = n < step, now = n === step;
+                return (
+                  <li key={s}>
+                    <button
+                      type="button"
+                      disabled={!done}
+                      onClick={() => { setErr(""); setStep(n); }}
+                      className={cn("flex items-center gap-2 rounded-sm text-sm", now ? "font-medium text-fg" : done ? "text-fg-2 hover:text-fg" : "text-fg-3")}
+                      aria-current={now ? "step" : undefined}
+                    >
+                      <span className={cn("flex size-5 items-center justify-center rounded-full border text-xs font-medium tnum", now && "border-fg bg-fg text-primary-fg", done && "border-border-strong bg-surface-2 text-fg-2", !now && !done && "border-border-strong text-fg-3")}>
+                        {done ? <Check className="size-3" strokeWidth={2.5} aria-hidden /> : n}
+                      </span>
+                      {s}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            <div ref={head} tabIndex={-1} className="flex flex-col gap-6 p-5 outline-none sm:p-6">
+              {step === 1 && (
+                <>
+                  <Field label="Name" htmlFor="name" hint={<>Becomes the address: <span className="font-mono text-[12.5px] text-fg-2">{url}</span></>}>
+                    <Input id="name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoFocus autoComplete="off" spellCheck={false} />
+                  </Field>
+                  <Field label="Container image" htmlFor="image" hint="Any public image, e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
+                    <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                  </Field>
+                  <Field label="Port" htmlFor="port" hint="The port your app listens on inside the container.">
+                    <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => setPort(+e.target.value)} className="max-w-36 tnum" />
+                  </Field>
+                </>
+              )}
+              {step === 2 && (
+                <>
+                  <fieldset className="flex flex-col gap-3">
+                    <legend className="mb-3 text-sm font-medium">Size</legend>
+                    <ChoiceCards value={size} onChange={setSize} label="Size">
+                      {Object.entries(sizes).sort((a, b) => a[1].cpu_milli - b[1].cpu_milli).map(([k, s]) => (
+                        <ChoiceCard key={k} value={k} title={<span className="capitalize">{k}</span>} description={`${cores(s.cpu_milli)} core · ${mem(s.mem_mb)}`} />
+                      ))}
+                      <ChoiceCard value="custom" title="Custom" description="Set the CPU and memory yourself." />
+                    </ChoiceCards>
+                    {size === "custom" && lim && (
+                      <div className="grid gap-4 rounded-lg border border-border bg-surface-2/50 p-4 sm:grid-cols-2">
+                        <Field label="CPU" htmlFor="cpu" hint={`${cores(lim.min_cpu_milli)} to ${cores(lim.max_cpu_milli)} cores`}>
+                          <InputAffix suffix="cores">
+                            <Input id="cpu" type="number" min={lim.min_cpu_milli / 1000} max={lim.max_cpu_milli / 1000} step={0.05} value={customCores} onChange={(e) => setCustomCores(+e.target.value)} className="pr-14 tnum" />
+                          </InputAffix>
+                        </Field>
+                        <Field label="Memory" htmlFor="mem" hint={`${lim.min_mem_mb} MB to ${mem(lim.max_mem_mb)}${customMem >= 1024 ? ` · this is ${mem(customMem)}` : ""}`}>
+                          <InputAffix suffix="MB">
+                            <Input id="mem" type="number" min={lim.min_mem_mb} max={lim.max_mem_mb} step={64} value={customMem} onChange={(e) => setCustomMem(+e.target.value)} className="pr-12 tnum" />
+                          </InputAffix>
+                        </Field>
+                      </div>
+                    )}
+                  </fieldset>
+                  <fieldset className="flex flex-col gap-3">
+                    <legend className="mb-3 text-sm font-medium">Reliability</legend>
+                    <ChoiceCards value={mode} onChange={setMode} label="Reliability" className="sm:grid-cols-1">
+                      {(["spot", "standby", "active"] as const).map((m) => (
+                        <ChoiceCard key={m} value={m} icon={modeIcon[m]} title={modeText[m][0]} description={modeText[m][1]} meta={m === "standby" ? "Default" : undefined} />
+                      ))}
+                    </ChoiceCards>
+                    {mode === "active" && (
+                      <Field label="Copies" htmlFor="copies" hint="2 to 5 copies serve at once.">
+                        <Input id="copies" type="number" min={2} max={5} value={replicas} onChange={(e) => setReplicas(Math.min(5, Math.max(2, +e.target.value)))} className="max-w-24 tnum" />
+                      </Field>
+                    )}
+                  </fieldset>
+                  {toOrg && (
+                    <Field label="Lease" hint="Organization apps can hold capacity for a set time; the app stops when the lease ends.">
+                      <Select label="Lease" value={String(lease)} onChange={(v) => setLease(+v)} className="max-w-60"
+                        options={[["0", "No end"], ["60", "1 hour"], ["120", "2 hours"], ["480", "8 hours"], ["1440", "1 day"]].map(([value, label]) => ({ value, label }))} />
+                    </Field>
+                  )}
+                </>
+              )}
+              {step === 3 && (
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-1">
+                    <h2 className="text-sm font-medium">Environment variables</h2>
+                    <p className="text-sm text-fg-3">Values your app reads at start, such as a database URL. They reach the container as a file, never on its command line. Paste a .env file to fill several at once.</p>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    {env.map(([k, v], i) => (
+                      <div className="flex items-center gap-2" key={i}>
+                        <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-[13px]" value={k} spellCheck={false} autoComplete="off"
+                          onPaste={(e) => pasteEnv(i, e.clipboardData.getData("text")) && e.preventDefault()}
+                          onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+                        <Input aria-label={`Variable ${i + 1} value`} placeholder="value" className="flex-[3] font-mono text-[13px]" value={v} spellCheck={false} autoComplete="off"
+                          onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+                        <Button variant="ghost" size="icon" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label={`Remove variable ${i + 1}`}>
+                          <X />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <Button variant="secondary" size="sm" onClick={() => setEnv([...env, ["", ""]])}><Plus />Add variable</Button>
+                  </div>
+                </div>
+              )}
+              {step === 4 && (
+                <Details
+                  items={[
+                    ["Name", name],
+                    ["Address", <span className="font-mono text-[12.5px]">{url}</span>],
+                    ["Image", <span className="font-mono text-[12.5px]">{image}</span>],
+                    ["Port", port],
+                    ["Size", sizeLabel],
+                    ["Reliability", modeLabel({ mode, replicas })],
+                    ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
+                    ...(toOrg ? [["Lease", lease ? `${lease / 60} h` : "No end"] as [string, ReactNode]] : []),
+                    ["Estimated cost", toOrg ? "None · organization servers" : `${cost} credits an hour`],
+                  ]}
+                />
+              )}
+              {err && <Notice tone="bad">{err}</Notice>}
             </div>
-            {size === "custom" && lim && (
-              <div className="fields">
-                <label>CPU (cores)<span className="hint">{cores(lim.min_cpu_milli)} to {cores(lim.max_cpu_milli)}</span>
-                  <input type="number" min={lim.min_cpu_milli / 1000} max={lim.max_cpu_milli / 1000} step={0.05} value={customCores}
-                    onChange={(e) => setCustomCores(+e.target.value)} /></label>
-                <label>Memory (MB)<span className="hint">{lim.min_mem_mb} MB to {mem(lim.max_mem_mb)}{customMem >= 1024 ? ` · this is ${mem(customMem)}` : ""}</span>
-                  <input type="number" min={lim.min_mem_mb} max={lim.max_mem_mb} step={64} value={customMem}
-                    onChange={(e) => setCustomMem(+e.target.value)} /></label>
-              </div>
-            )}
-            <h3>Reliability</h3>
-            <div className="options">
-              {(["spot", "standby", "active"] as const).map((m) => (
-                <button type="button" key={m} className={"option " + (mode === m ? "on" : "")} onClick={() => setMode(m)}>
-                  <b>{modeText[m][0]}</b><span>{modeText[m][1]}</span>
-                </button>
-              ))}
+            <CardFooter>
+              {step > 1 ? <Button variant="secondary" onClick={() => { setErr(""); setStep(step - 1); }}>Back</Button> : <span />}
+              <Button type="submit" loading={busy}>
+                {step < 4 ? <>Continue<ArrowRight /></> : "Create deployment"}
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+        <Card className="lg:sticky lg:top-10">
+          <CardHeader title="Summary" />
+          <CardBody className="flex flex-col gap-4 pt-4">
+            <dl className="flex flex-col gap-3 text-sm">
+              <SummaryRow stack k="Address" v={<span className="font-mono text-[12px] [overflow-wrap:anywhere]">{url.replace(/^https?:\/\//, "")}</span>} />
+              <SummaryRow stack k="Image" v={image ? <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{image}</span> : <span className="text-fg-4">Not set</span>} />
+              <SummaryRow k="Size" v={sizeLabel} />
+              <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
+              <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
+            </dl>
+            <div className="border-t border-border pt-4">
+              {toOrg ? (
+                <p className="text-sm text-fg-3">No credits: it runs on {targetName}'s own servers. What it uses is recorded for your organization's admin.</p>
+              ) : (
+                <>
+                  <div className="text-sm text-fg-3">Estimated cost</div>
+                  <div className="mt-1 flex items-baseline gap-1.5">
+                    <span className="text-3xl font-semibold tracking-[-0.02em]">{cost}</span>
+                    <span className="text-sm text-fg-3">credits / hour</span>
+                  </div>
+                  <p className="mt-2 text-xs text-fg-3">
+                    {units} {units === 1 ? "unit" : "units"} a copy. A copy pays 1 credit a minute for every ¼ core or 256 MB it reserves, whichever needs more; a warm standby a quarter of that.
+                  </p>
+                </>
+              )}
             </div>
-            {mode === "active" && (
-              <label>Copies<input type="number" min={2} max={5} value={replicas} onChange={(e) => setReplicas(Math.min(5, Math.max(2, +e.target.value)))} style={{ maxWidth: 120 }} /></label>
-            )}
-            {toOrg && (
-              <label>Lease<span className="hint">Organization apps can hold capacity for a set time; the app stops when the lease ends.</span>
-                <select value={lease} onChange={(e) => setLease(+e.target.value)} style={{ maxWidth: 240 }}>
-                  <option value={0}>No end</option><option value={60}>1 hour</option><option value={120}>2 hours</option>
-                  <option value={480}>8 hours</option><option value={1440}>1 day</option>
-                </select></label>
-            )}
-            {toOrg ? (
-              <p className="note">No credits: it runs on {targetName}'s own servers. What it uses is recorded for your organization's admin.</p>
-            ) : (
-              <p className="note">Estimated cost: <b>{cost} credits per hour</b> while it runs. A copy pays 1 credit a minute for every ¼ core or 256 MB it reserves, whichever needs more; a warm standby a quarter of that.</p>
-            )}
-          </>
-        )}
-        {step === 3 && (
-          <>
-            <p className="muted" style={{ margin: 0 }}>Variables your app reads at start, such as a database connection string. They are passed to the container as a file, never on its command line.</p>
-            {env.map(([k, v], i) => (
-              <div className="row" key={i}>
-                <input placeholder="NAME" className="mono" value={k} onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} style={{ flex: 1 }} />
-                <input placeholder="value" className="mono" value={v} onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} style={{ flex: 2 }} />
-                <button type="button" className="ghost" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label="Remove">✕</button>
-              </div>
-            ))}
-            <div><button type="button" className="ghost" onClick={() => setEnv([...env, ["", ""]])}>Add variable</button></div>
-          </>
-        )}
-        {step === 4 && (
-          <dl className="kv">
-            <dt>Name</dt><dd>{name}</dd>
-            <dt>Address</dt><dd>{url}</dd>
-            <dt>Image</dt><dd className="mono">{image}</dd>
-            <dt>Port</dt><dd>{port}</dd>
-            <dt>Size</dt><dd>{size} · {cores(spec.cpu_milli)} core · {mem(spec.mem_mb)}</dd>
-            <dt>Reliability</dt><dd>{modeText[mode][0]}{mode === "active" ? ` × ${replicas}` : ""}</dd>
-            <dt>Environment</dt><dd>{Object.keys(envObj).length ? Object.keys(envObj).join(", ") : "none"}</dd>
-            {toOrg && <><dt>Lease</dt><dd>{lease ? `${lease / 60} h` : "no end"}</dd></>}
-            <dt>Estimated cost</dt><dd>{toOrg ? "none (organization servers)" : `${cost} credits / hour`}</dd>
-          </dl>
-        )}
-        {err && <div className="err" role="alert">{err}</div>}
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          {step > 1 ? <button type="button" className="ghost" onClick={() => setStep(step - 1)}>Back</button> : <span />}
-          <button disabled={busy}>{step < 4 ? "Next" : "Create"}</button>
-        </div>
-      </form>
+          </CardBody>
+        </Card>
+      </div>
     </>
+  );
+}
+
+function SummaryRow({ k, v, stack }: { k: string; v: ReactNode; stack?: boolean }) {
+  return (
+    <div className={cn("grid gap-3", stack ? "grid-cols-1 gap-1" : "grid-cols-[88px_1fr]")}>
+      <dt className="text-fg-3">{k}</dt>
+      <dd className="min-w-0 text-fg">{v}</dd>
+    </div>
   );
 }
 
 // --- one deployment
 
-type Tab = "overview" | "metrics" | "logs" | "events" | "settings";
-
 export function DeploymentPage() {
   const { name = "" } = useParams();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState("overview");
   const dep = usePoll(() => api<Deployment>(`/api/v1/deployments/${name}`), 3000, [name]);
   const d = dep.data;
-  if (dep.error && !d) return <div className="err">{dep.error}</div>;
-  if (!d) return null;
+  if (dep.error && !d)
+    return (
+      <Card>
+        <EmptyState icon={<Boxes />} title="Deployment not found" description={dep.error} action={<Button variant="secondary" asChild><Link to="/deploy">Back to deployments</Link></Button>} />
+      </Card>
+    );
+  if (!d)
+    return (
+      <div className="flex flex-col gap-6" aria-busy="true">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-7 w-56" />
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-48 w-full rounded-xl" />
+      </div>
+    );
+  const fo = d.failovers?.length ?? 0;
+  const tone = toneOf(d.status);
   return (
     <>
-      <PageHead title={<span className="row">{d.name} <Chip s={d.status} /></span>} crumbs={<Link to="/deploy">Deployments</Link>}
-        sub={d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.url}</a> : undefined} />
-      <Tabs<Tab> tabs={[["overview", "Overview"], ["metrics", "Metrics"], ["logs", "Logs"], ["events", "Events"], ["settings", "Settings"]]} value={tab} onChange={setTab} />
-      {tab === "overview" && <Overview d={d} />}
-      {tab === "metrics" && <Metrics d={d} />}
-      {tab === "logs" && <Logs name={d.name} />}
-      {tab === "events" && <FailoverTable fos={d.failovers ?? []} />}
-      {tab === "settings" && <Settings d={d} />}
+      <PageHeader
+        back={{ to: "/deploy", label: "Deployments" }}
+        title={<>{d.name}<StatusBadge s={d.status} /></>}
+        meta={
+          <>
+            {d.url && (
+              <span className="flex items-center gap-0.5">
+                <a href={d.url} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">{d.url.replace(/^https?:\/\//, "")}</a>
+                <InlineCopy text={d.url} label="Copy address" />
+              </span>
+            )}
+            <span className="font-mono text-[12.5px]">{d.image}</span>
+            <span>Created {ago(d.created)}</span>
+          </>
+        }
+        actions={d.url && (
+          <Button variant="secondary" asChild>
+            <a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a>
+          </Button>
+        )}
+      />
+      {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" ? "warn" : "info"}>{d.detail}</Notice>}
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
+        <TabList tabs={[
+          ["overview", "Overview"],
+          ["metrics", "Metrics"],
+          ["logs", "Logs"],
+          ["events", <>Failovers{fo > 0 && <span className="rounded-full bg-surface-3 px-1.5 text-xs text-fg-2 tnum">{fo}</span>}</>],
+          ["settings", "Settings"],
+        ]} />
+        <TabPanel value="overview"><Overview d={d} /></TabPanel>
+        <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
+        <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
+        <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
+        <TabPanel value="settings"><Settings d={d} /></TabPanel>
+      </Tabs>
     </>
   );
 }
 
 function Overview({ d }: { d: Deployment }) {
-  const live = d.copies.filter((c) => ["running", "starting", "assigned"].includes(c.state));
+  const live = d.copies.filter(liveCopy);
+  const serving = live.filter((c) => c.tunnel).length;
   return (
     <>
-      {d.detail && <div className="card">{d.detail}</div>}
-      <div className="stats">
-        <Stat value={modeText[d.mode]?.[0] + (d.mode === "active" ? ` × ${d.replicas}` : "")} label="reliability" />
-        <Stat value={d.size} label={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)} a copy`} />
-        <Stat value={live.filter((c) => c.tunnel).length} label="copies serving visitors" />
-        {!d.org_id && <Stat value={credits(d.credits)} label="credits spent" />}
-        {d.lease_until ? <Stat value={when(d.lease_until)} label="lease ends" /> : null}
-      </div>
-      <div className="card flush">
-        <table>
-          <thead><tr><th>Copy</th><th>Role</th><th>Machine</th><th>State</th><th>Visitors</th><th>Started</th></tr></thead>
-          <tbody>
-            {d.copies.map((c) => (
-              <tr key={c.id}>
-                <td className="mono small">{c.id}</td>
-                <td><Chip s={c.role} /></td>
-                <td>{c.machine}</td>
-                <td><Chip s={c.state} />{c.error && <div className="small err">{c.error}</div>}</td>
-                <td>{c.tunnel ? "✓ tunnel open" : c.role === "standby" && c.state === "running" ? "warm, waiting" : "—"}</td>
-                <td className="small muted">{c.started ? ago(c.started) : "—"}</td>
-              </tr>
-            ))}
-            {!d.copies.length && <tr><td colSpan={6}><Empty>No copy placed yet.</Empty></td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <Stats>
+        <Stat label="Reliability" value={modeLabel(d)} />
+        <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
+        <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies with an open tunnel" />
+        {!d.org_id && <Stat label="Credits spent" value={credits(d.credits)} />}
+        {d.lease_until ? <Stat label="Lease ends" value={stamp(d.lease_until)} /> : null}
+      </Stats>
+      <Card>
+        <CardHeader title="Copies" description="Where this app runs. A primary serves visitors; a standby waits warm to take over." />
+        <div className="mt-4">
+          {!d.copies.length ? (
+            <EmptyState title="No copy placed yet" description="The scheduler is looking for a machine with room for this size." className="py-10" />
+          ) : (
+            <Table>
+              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th>State</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
+              <tbody>
+                {d.copies.map((c) => (
+                  <Tr key={c.id}>
+                    <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
+                    <Td><StatusBadge s={c.role} /></Td>
+                    <Td className="font-medium">{c.machine}</Td>
+                    <Td>
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge s={c.state} />
+                        {c.error && <span className="max-w-72 text-xs text-bad-fg">{c.error}</span>}
+                      </div>
+                    </Td>
+                    <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">—</span>}</Td>
+                    <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "—"}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </div>
+      </Card>
     </>
   );
 }
 
+const windows: [string, string][] = [["30", "30 min"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
+
 function Metrics({ d }: { d: Deployment }) {
-  const [minutes, setMinutes] = useState(30);
+  const [minutes, setMinutes] = useState("30");
   const m = usePoll(() => api<{ usage: Point[]; cpu_milli: number; mem_mb: number }>(`/api/v1/deployments/${d.name}/metrics?minutes=${minutes}`), 10000, [minutes]);
   const pts = m.data?.usage ?? [];
-  const win = minutes * 60000;
+  const win = +minutes * 60000;
   const sizeLine = (v: number): [number, number][] => [[Date.now() - win, v], [Date.now(), v]];
   return (
     <>
-      <div className="row">
-        <span className="muted small">Window</span>
-        <select value={minutes} onChange={(e) => setMinutes(+e.target.value)}>
-          <option value={30}>30 minutes</option><option value={360}>6 hours</option><option value={1440}>24 hours</option><option value={10080}>7 days</option>
-        </select>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented label="Time window" value={minutes} onChange={setMinutes} options={windows} />
+        <span className="text-sm text-fg-3">All copies together</span>
       </div>
-      <div className="grid two">
-        <div className="card"><h2>CPU (cores, all copies)</h2>
-          <LineChart unit="" window={win} series={[
-            { label: "used", color: "--accent", fill: true, pts: pts.map((p) => [p.t, p.cpu_milli / 1000]) },
-            { label: "size limit per copy", color: "--you", dashed: true, pts: sizeLine(d.cpu_milli / 1000) },
-          ]} /></div>
-        <div className="card"><h2>Memory (MB, all copies)</h2>
-          <LineChart unit="" window={win} series={[
-            { label: "used", color: "--used", fill: true, pts: pts.map((p) => [p.t, p.mem_mb]) },
-            { label: "size limit per copy", color: "--you", dashed: true, pts: sizeLine(d.mem_mb) },
-          ]} /></div>
+      {m.error && <Notice tone="warn" title="Metrics are unavailable">{m.error}</Notice>}
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="CPU" description="Cores in use" />
+          <CardBody>
+            <LineChart label="CPU in cores" window={win} refetching={m.busy && !!m.data} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.cpu_milli / 1000]) },
+              { label: "Limit a copy", color: "var(--chart-muted)", dashed: true, pts: sizeLine(d.cpu_milli / 1000) },
+            ]} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Memory" description="Megabytes in use" />
+          <CardBody>
+            <LineChart label="Memory in MB" unit=" MB" window={win} refetching={m.busy && !!m.data} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.mem_mb]) },
+              { label: "Limit a copy", color: "var(--chart-muted)", dashed: true, pts: sizeLine(d.mem_mb) },
+            ]} />
+          </CardBody>
+        </Card>
       </div>
     </>
   );
 }
 
+interface LogBlock { instance: string; role: string; machine: string; state: string; logs: string; updated: number }
+
 function Logs({ name }: { name: string }) {
   // follow=1: while this tab is open, the agents send new lines every few seconds.
-  const logs = usePoll(() => api<{ instance: string; role: string; machine: string; state: string; logs: string; updated: number }[]>(`/api/v1/deployments/${name}/logs?follow=1`), 2500, [name]);
+  const logs = usePoll(() => api<LogBlock[]>(`/api/v1/deployments/${name}/logs?follow=1`), 2500, [name]);
   return (
     <>
-      <p className="note" style={{ margin: 0 }}>Live while this tab is open: new lines arrive every few seconds.</p>
-      {(logs.data ?? []).map((l) => (
-        <div className="card" key={l.instance}>
-          <h2 className="row">{l.machine} <Chip s={l.role} /> <Chip s={l.state} /> <span className="small muted mono">{l.instance}</span></h2>
-          <pre>{l.logs || "(no output yet)"}</pre>
-        </div>
-      ))}
-      {logs.data && !logs.data.length && <div className="card"><Empty>No copy has written logs yet.</Empty></div>}
+      <div className="flex items-center gap-2 text-sm text-fg-3">
+        <span className="relative flex size-2" aria-hidden>
+          <span className="absolute inset-0 animate-ping rounded-full bg-ok opacity-60 motion-reduce:hidden" />
+          <span className="relative size-2 rounded-full bg-ok" />
+        </span>
+        Live while this tab is open: new lines arrive every few seconds.
+      </div>
+      {logs.loading && <Skeleton className="h-64 w-full rounded-xl" />}
+      {(logs.data ?? []).map((l) => <LogView key={l.instance} l={l} />)}
+      {logs.data && !logs.data.length && (
+        <Card><EmptyState title="No logs yet" description="Lines appear here as soon as a copy writes to its output." /></Card>
+      )}
     </>
+  );
+}
+
+// LogView follows new lines while you are at the bottom, and stays put when
+// you scroll up to read.
+function LogView({ l }: { l: LogBlock }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const stick = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [l.logs]);
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
+        <span className="text-sm font-medium">{l.machine}</span>
+        <StatusBadge s={l.role} />
+        <StatusBadge s={l.state} />
+        <span className="ml-auto font-mono text-[11.5px] text-fg-3">{l.instance}</span>
+      </div>
+      <pre
+        ref={ref}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
+        className="max-h-[440px] min-h-24 overflow-auto whitespace-pre-wrap break-words bg-surface-2/50 px-4 py-3 font-mono text-[12px] leading-5 text-fg-2"
+        tabIndex={0}
+        aria-label={`Logs from ${l.machine}`}
+      >
+        {l.logs || <span className="text-fg-4">No output yet.</span>}
+      </pre>
+    </Card>
   );
 }
 
 export function FailoverTable({ fos }: { fos: Failover[] }) {
-  if (!fos.length) return <div className="card"><Empty>No failovers: every copy that served kept serving.</Empty></div>;
+  if (!fos.length)
+    return (
+      <Card>
+        <EmptyState icon={<Repeat />} title="No failovers" description="Every copy that served kept serving." />
+      </Card>
+    );
   return (
-    <div className="card flush">
-      <table>
-        <thead><tr><th>App</th><th>From</th><th>To</th><th>How</th><th>Why</th><th>When</th><th className="num">Back in</th></tr></thead>
+    <Card>
+      <Table>
+        <thead><tr><Th>App</Th><Th>From → to</Th><Th>How</Th><Th>Why</Th><Th>When</Th><Th num>Back in</Th></tr></thead>
         <tbody>
           {fos.map((f, i) => (
-            <tr key={i}>
-              <td>{f.app}</td><td>{f.from_machine}</td><td>{f.to_machine || "—"}</td><td>{f.how || "waiting for room"}</td>
-              <td className="small">{f.reason}</td><td className="small muted">{ago(f.detected_at)}</td>
-              <td className="num">{f.seconds != null && f.serving_at ? `${f.seconds.toFixed(1)} s` : <Chip s="waiting" label="not yet" />}</td>
-            </tr>
+            <Tr key={i}>
+              <Td className="font-medium">{f.app}</Td>
+              <Td className="whitespace-nowrap">
+                <span className="inline-flex items-center gap-1.5">
+                  {f.from_machine}
+                  <ArrowRight className="size-3.5 text-fg-4" aria-label="to" />
+                  {f.to_machine || <span className="text-fg-4">—</span>}
+                </span>
+              </Td>
+              <Td className="text-fg-2">{f.how || "Waiting for room"}</Td>
+              <Td className="max-w-72 text-fg-2">{f.reason}</Td>
+              <Td className="whitespace-nowrap text-fg-3" title={when(f.detected_at)}>{ago(f.detected_at)}</Td>
+              <Td num>{f.seconds != null && f.serving_at ? `${f.seconds.toFixed(1)} s` : <StatusBadge s="waiting" label="Not yet" />}</Td>
+            </Tr>
           ))}
         </tbody>
-      </table>
-    </div>
+      </Table>
+    </Card>
   );
 }
 
 function Settings({ d }: { d: Deployment }) {
   const nav = useNavigate();
+  const confirm = useConfirm();
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const remove = async () => {
-    if (!confirm(`Delete ${d.name}? Its copies stop and its address frees up.`)) return;
+    const ok = await confirm({
+      title: `Delete ${d.name}?`,
+      description: "Every copy stops, billing stops, and the address frees up for anyone to take. This cannot be undone.",
+      confirmLabel: "Delete deployment",
+      destructive: true,
+      typeToConfirm: d.name,
+    });
+    if (!ok) return;
     setBusy(true);
-    await api(`/api/v1/deployments/${d.name}`, { method: "DELETE" }).catch(() => {});
-    nav("/deploy");
+    try {
+      await api(`/api/v1/deployments/${d.name}`, { method: "DELETE" });
+      toast.success(`${d.name} was deleted`);
+      nav("/deploy");
+    } catch (e) {
+      toast.error((e as Error).message);
+      setBusy(false);
+    }
   };
+  const env = Object.entries(d.env ?? {});
   return (
     <>
-      <div className="card">
-        <dl className="kv">
-          <dt>Image</dt><dd className="mono">{d.image}</dd>
-          <dt>Port</dt><dd>{d.port}</dd>
-          <dt>Cloud</dt><dd>{d.org_name || "community"}</dd>
-          <dt>Created</dt><dd>{when(d.created)}</dd>
-          <dt>Environment</dt>
-          <dd>
-            {d.env ? (
-              <>
-                {Object.entries(d.env).map(([k, v]) => <div key={k} className="mono">{k}={show ? v : "••••••"}</div>)}
-                <button className="link" onClick={() => setShow(!show)}>{show ? "Hide values" : "Show values"}</button>
-              </>
-            ) : "none"}
-          </dd>
-        </dl>
-      </div>
-      <div className="card">
-        <h2>Delete this deployment</h2>
-        <p className="muted" style={{ marginTop: 0 }}>Stops every copy and frees the name. Billing stops at once.</p>
-        <button className="danger" onClick={remove} disabled={busy}>Delete {d.name}</button>
-      </div>
+      <Card>
+        <CardHeader title="Configuration" />
+        <CardBody>
+          <Details
+            items={[
+              ["Image", <span className="font-mono text-[12.5px]">{d.image}</span>],
+              ["Port", d.port ?? "—"],
+              ["Cloud", d.org_name || "Community cloud"],
+              ["Created", when(d.created)],
+              [
+                "Environment",
+                env.length ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-1 rounded-md border border-border bg-surface-2/50 px-3 py-2 font-mono text-[12.5px]">
+                      {env.map(([k, v]) => (
+                        <div key={k} className="break-all"><span className="text-fg">{k}</span><span className="text-fg-4">=</span><span className="text-fg-2">{show ? v : "••••••••"}</span></div>
+                      ))}
+                    </div>
+                    <div>
+                      <Button variant="ghost" size="sm" onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}{show ? "Hide values" : "Show values"}</Button>
+                    </div>
+                  </div>
+                ) : <span className="text-fg-3">None</span>,
+              ],
+            ]}
+          />
+        </CardBody>
+      </Card>
+      <Card className="border-bad/25">
+        <CardHeader title="Delete this deployment" description="Stops every copy and frees the name. Billing stops at once." />
+        <CardBody>
+          <Button variant="danger-outline" onClick={remove} loading={busy}><Trash2 />Delete {d.name}</Button>
+        </CardBody>
+      </Card>
     </>
   );
 }

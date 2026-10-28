@@ -22,3 +22,13 @@ export function dur(ms: number) {
 }
 
 export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "—");
+
+// stamp: a short date and time for tables ("Oct 29, 14:05").
+export const stamp = (ms?: number) =>
+  ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+
+// day: a date without the time ("Oct 29, 2026").
+export const day = (ms?: number) => (ms ? new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—");
+
+// signed: a credit amount with its sign, so direction never rests on colour.
+export const signed = (c: number) => (c > 0 ? "+" : c < 0 ? "−" : "") + credits(Math.abs(c));

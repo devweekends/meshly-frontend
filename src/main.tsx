@@ -1,9 +1,14 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import "./styles.css";
+import { Toaster } from "sonner";
+import "./index.css";
+import { Logo } from "./components/logo";
+import { ConfirmProvider } from "./components/ui/confirm";
+import { TooltipProvider } from "./components/ui/tooltip";
+import { useTheme } from "./lib/theme";
 import { inOrg, runsOrg, SessionProvider, useSession } from "./session";
-import { Shell } from "./shell";
+import { Shell, ThemeCtx } from "./shell";
 import { Login, Signup } from "./pages/auth";
 import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
@@ -25,16 +30,30 @@ function Home() {
 // admin, or a community account (providing machines and credits).
 function Guard({ admin, org, community, children }: { admin?: boolean; org?: boolean; community?: boolean; children: JSX.Element }) {
   const { me, loading } = useSession();
-  if (loading) return null;
+  if (loading) return <Splash />;
   if (!me) return <Navigate to="/login" replace />;
   const u = me.user;
   if ((admin && !u.is_admin) || (org && !runsOrg(u)) || (community && inOrg(u))) return <Navigate to="/" replace />;
   return <Shell>{children}</Shell>;
 }
 
+// Splash: shown only if the session takes a moment, so fast loads never flash.
+function Splash() {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), 250);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="grid h-full place-items-center" aria-busy="true" aria-label="Loading">
+      {show && <Logo className="size-8 animate-pulse" />}
+    </div>
+  );
+}
+
 function App() {
   const { loading } = useSession();
-  if (loading) return null;
+  if (loading) return <Splash />;
   return (
     <Routes>
       <Route path="/" element={<Home />} />
@@ -67,12 +86,26 @@ function App() {
   );
 }
 
+function Root() {
+  const { pref, setPref, resolved } = useTheme();
+  return (
+    <ThemeCtx.Provider value={{ pref, setPref }}>
+      <TooltipProvider>
+        <ConfirmProvider>
+          <BrowserRouter>
+            <SessionProvider>
+              <App />
+            </SessionProvider>
+          </BrowserRouter>
+        </ConfirmProvider>
+      </TooltipProvider>
+      <Toaster theme={resolved} position="bottom-right" closeButton={false} duration={2500} />
+    </ThemeCtx.Provider>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <BrowserRouter>
-      <SessionProvider>
-        <App />
-      </SessionProvider>
-    </BrowserRouter>
+    <Root />
   </StrictMode>,
 );

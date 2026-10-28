@@ -1,8 +1,34 @@
-import { FormEvent, useEffect, useState } from "react";
+import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { Logo } from "../components/logo";
+import { Button } from "../components/ui/button";
+import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
+import { Notice } from "../components/ui/feedback";
+import { Field, Input } from "../components/ui/input";
+import { cn } from "../lib/utils";
 import { useSession } from "../session";
-import { Logo } from "../shell";
+
+// AuthLayout: the brand in the corner, one form in the middle.
+function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
+  return (
+    <div className="flex min-h-full flex-col">
+      <header className="flex h-16 items-center px-6">
+        <span className="flex items-center gap-2.5 text-base font-semibold tracking-[-0.01em]">
+          <Logo className="size-6" />
+          Community Cloud
+        </span>
+      </header>
+      <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-[min(12vh,96px)]">
+        <div className="flex w-full max-w-[400px] flex-col gap-8">
+          {children}
+          <p className="text-center text-sm text-fg-3">{footer}</p>
+        </div>
+      </main>
+    </div>
+  );
+}
 
 export function Login() {
   const { me, refresh } = useSession();
@@ -26,17 +52,24 @@ export function Login() {
     setBusy(false);
   };
   return (
-    <div className="auth">
-      <form className="card form" onSubmit={submit}>
-        <div className="brand"><Logo />Community Cloud</div>
-        <p className="muted" style={{ margin: 0 }}>Deploy apps on capacity people share, or on your organization's own servers.</p>
-        <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        {err && <div className="err" role="alert">{err}</div>}
-        <button disabled={busy}>Log in</button>
-        <p className="note" style={{ textAlign: "center" }}>New here? <Link to="/signup">Create an account</Link></p>
+    <AuthLayout footer={<>New here? <Link to="/signup" className="link font-medium">Create an account</Link></>}>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-semibold tracking-[-0.025em]">Log in</h1>
+        <p className="text-base text-fg-3">Deploy apps on capacity people share, or on your organization's own servers.</p>
+      </div>
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Field label="Email" htmlFor="email">
+          <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+        </Field>
+        <Field label="Password" htmlFor="password">
+          <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </Field>
+        {err && <Notice tone="bad">{err}</Notice>}
+        <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>
+          Log in
+        </Button>
       </form>
-    </div>
+    </AuthLayout>
   );
 }
 
@@ -89,57 +122,78 @@ export function Signup() {
     setBusy(false);
   };
 
+  const heading = invite
+    ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"}: deploy apps on its own servers, at no cost.` }
+    : step === 1
+      ? { title: "Create your account", sub: "Deploy apps with a public URL, or share a machine's spare capacity." }
+      : step === 2
+        ? { title: "Choose your cloud", sub: "Where your apps run, and who you share capacity with." }
+        : { title: "How will you use it?", sub: "This sets where you start. You can do both later." };
+
   return (
-    <div className="auth">
-      <form className="card form" onSubmit={next}>
-        <div className="brand"><Logo />{invite ? `Join ${inviteOrg || "your organization"}` : "Create your account"}</div>
-        {invite ? (
-          <p className="muted" style={{ margin: 0 }}>You were invited to {inviteOrg || "an organization"}: deploy apps on its own servers, at no cost.</p>
-        ) : (
-          <div className="steps">
-            {steps.map((s, i) => (
-              <span key={s} className={step === i + 1 ? "on" : ""}>{i + 1}. {s}</span>
-            ))}
+    <AuthLayout footer={<>Have an account? <Link to="/login" className="link font-medium">Log in</Link></>}>
+      <div className="flex flex-col gap-4">
+        {steps.length > 1 && (
+          <div className="flex flex-col gap-2.5" aria-label={`Step ${step} of ${steps.length}: ${steps[step - 1]}`}>
+            <div className="flex gap-1.5" aria-hidden>
+              {steps.map((s, i) => (
+                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-fg" : "bg-surface-3")} />
+              ))}
+            </div>
+            <span className="text-xs text-fg-3 tnum">Step {step} of {steps.length} · {steps[step - 1]}</span>
           </div>
         )}
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-semibold tracking-[-0.025em]">{heading.title}</h1>
+          <p className="text-base text-fg-3">{heading.sub}</p>
+        </div>
+      </div>
+      <form className="flex flex-col gap-4" onSubmit={next}>
         {step === 1 && (
           <>
-            <label>Your name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required /></label>
-            <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-            <label>Password<span className="hint">At least 8 characters.</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+            <Field label="Your name" htmlFor="name">
+              <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            </Field>
+            <Field label="Email" htmlFor="email">
+              <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </Field>
+            <Field label="Password" htmlFor="password" hint="At least 8 characters.">
+              <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            </Field>
           </>
         )}
         {step === 2 && (
           <>
-            <div className="options">
-              <button type="button" className={"option " + (cloud === "community" ? "on" : "")} onClick={() => setCloud("community")}>
-                <b>Community cloud</b><span>Open to everyone: people share laptops and use what others share, for credits.</span>
-              </button>
-              <button type="button" className={"option " + (cloud === "create" ? "on" : "")} onClick={() => setCloud("create")}>
-                <b>New organization</b><span>A private cloud on your own servers for your team or lab. You run it.</span>
-              </button>
-            </div>
-            {cloud === "create" && <label>Organization name<input value={orgName} onChange={(e) => setOrgName(e.target.value)} autoComplete="organization" /></label>}
-            <p className="note">Joining an organization that exists? Ask its admin for the invite link.</p>
+            <ChoiceCards value={cloud} onChange={setCloud} label="Your cloud" className="sm:grid-cols-1">
+              <ChoiceCard value="community" icon={<Globe />} title="Community cloud" description="Open to everyone: people share laptops and use what others share, for credits." />
+              <ChoiceCard value="create" icon={<Building2 />} title="New organization" description="A private cloud on your own servers, for your team or lab. You run it." />
+            </ChoiceCards>
+            {cloud === "create" && (
+              <Field label="Organization name" htmlFor="org">
+                <Input id="org" value={orgName} onChange={(e) => setOrgName(e.target.value)} autoComplete="organization" autoFocus />
+              </Field>
+            )}
+            <p className="text-sm text-fg-3">Joining an organization that exists? Ask its admin for the invite link.</p>
           </>
         )}
         {step === 3 && (
-          <div className="options">
-            <button type="button" className={"option " + (role === "consumer" ? "on" : "")} onClick={() => setRole("consumer")}>
-              <b>Deploy apps</b><span>Run your images and APIs on shared capacity and get a public URL.</span>
-            </button>
-            <button type="button" className={"option " + (role === "provider" ? "on" : "")} onClick={() => setRole("provider")}>
-              <b>Provide capacity</b><span>Share a laptop or a server's spare CPU and memory, and earn credits.</span>
-            </button>
-          </div>
+          <ChoiceCards value={role} onChange={setRole} label="How you'll use it" className="sm:grid-cols-1">
+            <ChoiceCard value="consumer" icon={<Rocket />} title="Deploy apps" description="Run your images and APIs on shared capacity and get a public URL." />
+            <ChoiceCard value="provider" icon={<Laptop />} title="Provide capacity" description="Share a laptop or a server's spare CPU and memory, and earn credits." />
+          </ChoiceCards>
         )}
-        {err && <div className="err" role="alert">{err}</div>}
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          {step > 1 ? <button type="button" className="ghost" onClick={() => setStep(step - 1)}>Back</button> : <span />}
-          <button disabled={busy || (!!invite && !inviteOrg)}>{step < steps.length ? "Continue" : invite ? "Join" : "Create account"}</button>
+        {err && <Notice tone="bad">{err}</Notice>}
+        <div className="mt-2 flex items-center gap-2">
+          {step > 1 && (
+            <Button variant="secondary" size="lg" onClick={() => setStep(step - 1)} aria-label="Back">
+              <ArrowLeft />
+            </Button>
+          )}
+          <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={!!invite && !inviteOrg}>
+            {step < steps.length ? "Continue" : invite ? "Join" : "Create account"}
+          </Button>
         </div>
-        <p className="note" style={{ textAlign: "center" }}>Have an account? <Link to="/login">Log in</Link></p>
       </form>
-    </div>
+    </AuthLayout>
   );
 }

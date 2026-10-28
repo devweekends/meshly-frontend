@@ -1,0 +1,431 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/*
+ * Community Cloud design tokens.
+ *
+ * Neutral surfaces, ink for primary actions, one blue accent for links, focus
+ * and selection. Status hues are the chart palette (validated for colour
+ * blindness in both modes), so "usable" is the same green in a badge and on a
+ * chart line. The theme is set on <html data-theme> before first paint (see
+ * index.html); the media query only covers pages without script.
+ */
+
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f4;
+  --surface-3: #ebebeb;
+  --border: #ebebeb;
+  --border-strong: #dcdcdc;
+  --fg: #0a0a0a;
+  --fg-2: #525252;
+  --fg-3: #6b6b6b;
+  --fg-4: #a3a3a3;
+  --primary: #171717;
+  --primary-hover: #383838;
+  --primary-fg: #ffffff;
+  --accent: #2a78d6;
+  --link: #256abf;
+  --accent-soft: #eef4fc;
+  --ring: rgb(42 120 214 / 0.32);
+  --ok: #1baf7a;
+  --ok-fg: #0b7a4e;
+  --ok-soft: #eaf7f1;
+  --warn: #eda100;
+  --warn-fg: #8a5a00;
+  --warn-soft: #fdf6e4;
+  --bad: #e34948;
+  --bad-fg: #c4302f;
+  --bad-soft: #fdeeed;
+  --danger: #c4302f;
+  --danger-hover: #a92625;
+  --info: #2a78d6;
+  --info-fg: #256abf;
+  --info-soft: #eef4fc;
+  --neutral: #a3a3a3;
+  --chart-grid: #f0f0f0;
+  --chart-axis: #e2e2e2;
+  --chart-muted: #a3a3a3;
+  --overlay: rgb(10 10 10 / 0.4);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.03);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --shadow-lg: 0 16px 40px -12px rgb(0 0 0 / 0.18), 0 4px 10px -4px rgb(0 0 0 / 0.06);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --surface: #111111;
+  --surface-2: #1a1a1a;
+  --surface-3: #242424;
+  --border: #222222;
+  --border-strong: #303030;
+  --fg: #ededed;
+  --fg-2: #a3a3a3;
+  --fg-3: #8f8f8f;
+  --fg-4: #5c5c5c;
+  --primary: #ededed;
+  --primary-hover: #ffffff;
+  --primary-fg: #0a0a0a;
+  --accent: #3987e5;
+  --link: #6aa6ec;
+  --accent-soft: #0f1c2c;
+  --ring: rgb(57 135 229 / 0.45);
+  --ok: #199e70;
+  --ok-fg: #3cc18f;
+  --ok-soft: #0b2119;
+  --warn: #c98500;
+  --warn-fg: #e0a52b;
+  --warn-soft: #251a05;
+  --bad: #e66767;
+  --bad-fg: #f07a79;
+  --bad-soft: #2a1212;
+  --danger: #d13f3e;
+  --danger-hover: #b8302f;
+  --info: #3987e5;
+  --info-fg: #6aa6ec;
+  --info-soft: #0f1c2c;
+  --neutral: #6b6b6b;
+  --chart-grid: #1b1b1b;
+  --chart-axis: #2a2a2a;
+  --chart-muted: #7a7a7a;
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 18px 44px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --surface: #111111;
+    --surface-2: #1a1a1a;
+    --surface-3: #242424;
+    --border: #222222;
+    --border-strong: #303030;
+    --fg: #ededed;
+    --fg-2: #a3a3a3;
+    --fg-3: #8f8f8f;
+    --fg-4: #5c5c5c;
+    --primary: #ededed;
+    --primary-hover: #ffffff;
+    --primary-fg: #0a0a0a;
+    --accent: #3987e5;
+    --link: #6aa6ec;
+    --accent-soft: #0f1c2c;
+    --ring: rgb(57 135 229 / 0.45);
+    --ok: #199e70;
+    --ok-fg: #3cc18f;
+    --ok-soft: #0b2119;
+    --warn: #c98500;
+    --warn-fg: #e0a52b;
+    --warn-soft: #251a05;
+    --bad: #e66767;
+    --bad-fg: #f07a79;
+    --bad-soft: #2a1212;
+  --danger: #d13f3e;
+  --danger-hover: #b8302f;
+    --info: #3987e5;
+    --info-fg: #6aa6ec;
+    --info-soft: #0f1c2c;
+    --neutral: #6b6b6b;
+    --chart-grid: #1b1b1b;
+    --chart-axis: #2a2a2a;
+    --chart-muted: #7a7a7a;
+    --overlay: rgb(0 0 0 / 0.6);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-fg-4: var(--fg-4);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-accent: var(--accent);
+  --color-link: var(--link);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-fg: var(--ok-fg);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-fg: var(--warn-fg);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-fg: var(--bad-fg);
+  --color-bad-soft: var(--bad-soft);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-info: var(--info);
+  --color-info-fg: var(--info-fg);
+  --color-info-soft: var(--info-soft);
+  --color-neutral: var(--neutral);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+}
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+
+  /* Type scale: 14px UI text, tight headings. */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-md: 15px;
+  --text-md--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 18px;
+  --text-xl--line-height: 26px;
+  --text-2xl: 22px;
+  --text-2xl--line-height: 28px;
+  --text-3xl: 28px;
+  --text-3xl--line-height: 34px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+
+  /* Radii: controls 8, cards 12; anything nested uses outer − padding. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 22%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Text links inside prose and tables. */
+.link {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .link:hover {
+    text-decoration: underline;
+  }
+}
+
+/* Numbers that line up in columns (tables, axis ticks). Large standalone
+   figures keep proportional digits. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- motion: overlays only. Everything frequent (nav, tabs, rows) is instant. */
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.97);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -49%) scale(0.98);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes pulse-soft {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Popovers grow from their trigger (Radix sets the origin). */
+.ui-pop {
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin, var(--radix-select-content-transform-origin, var(--radix-tooltip-content-transform-origin, center)));
+}
+.ui-pop[data-state="open"],
+.ui-pop[data-state="delayed-open"] {
+  animation: pop-in 160ms var(--ease-out);
+}
+.ui-pop[data-state="instant-open"] {
+  animation: none;
+}
+.ui-pop[data-state="closed"] {
+  animation: pop-out 100ms var(--ease-out);
+}
+.ui-overlay[data-state="open"] {
+  animation: fade-in 200ms var(--ease-out);
+}
+.ui-overlay[data-state="closed"] {
+  animation: fade-out 150ms var(--ease-out);
+}
+.ui-dialog[data-state="open"] {
+  animation: dialog-in 220ms var(--ease-out);
+}
+.ui-dialog[data-state="closed"] {
+  animation: dialog-out 150ms var(--ease-out);
+}
+.ui-sheet[data-state="open"] {
+  animation: sheet-in 260ms var(--ease-out);
+}
+.ui-sheet[data-state="closed"] {
+  animation: sheet-out 180ms var(--ease-out);
+}
+
+.skeleton {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* Buttons press down a little (feedback, not decoration). */
+.press {
+  transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-out);
+}
+.press:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* Data that updates in place fades instead of flashing (charts on refetch). */
+.refetching {
+  opacity: 0.6;
+  transition: opacity 200ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .press:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* Sonner toasts, in the same tokens. */
+[data-sonner-toaster] {
+  --normal-bg: var(--surface);
+  --normal-text: var(--fg);
+  --normal-border: var(--border-strong);
+  --border-radius: var(--radius-lg);
+  font-family: var(--font-sans);
+}
+[data-sonner-toast] {
+  box-shadow: var(--shadow-lg) !important;
+  font-size: var(--text-sm) !important;
+}
