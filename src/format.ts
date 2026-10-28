@@ -1,0 +1,24 @@
+export const cores = (milli: number) => `${+(milli / 1000).toFixed(2)}`;
+export const mem = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
+export const credits = (c: number) => (Math.abs(c) >= 100 ? Math.round(c).toLocaleString() : (Math.round(c * 100) / 100).toString());
+
+export function ago(ms?: number) {
+  if (!ms) return "never";
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+export function dur(ms: number) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} h ${m % 60} min`;
+  return `${Math.floor(h / 24)} d ${h % 24} h`;
+}
+
+export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "—");

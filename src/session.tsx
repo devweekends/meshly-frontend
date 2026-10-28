@@ -1,0 +1,87 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { Account, api, ApiError, currentCloud, Me, Org, setCloud } from "./api";
+
+// The signed-in person and, for the platform admin, the clouds they switch
+// between and the one they look at now. Changing the cloud reloads every
+// page's data (key in Shell). Everyone else always sees their own cloud.
+interface Session {
+  me: Me | null;
+  loading: boolean;
+  orgs: Org[];
+  cloud: string;
+  switchCloud: (c: string) => void;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+const Ctx = createContext<Session>(null!);
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [orgs, setOrgs] = useState<Org[]>([]);
+  const [cloud, setCloudState] = useState(currentCloud());
+
+  const refresh = useCallback(async () => {
+    try {
+      const m = await api<Me>("/api/v1/me");
+      setMe(m);
+      const c = !m.user.is_admin ? "" : currentCloud() || "all";
+      if (c !== currentCloud()) {
+        setCloud(c);
+        setCloudState(c);
+      }
+      if (m.user.is_admin) api<Org[]>("/api/v1/orgs").then(setOrgs).catch(() => {});
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setMe(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const t = setInterval(refresh, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const switchCloud = (c: string) => {
+    setCloud(c);
+    setCloudState(c);
+  };
+  const logout = async () => {
+    await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
+    setCloud("");
+    setCloudState("");
+    setMe(null);
+  };
+  return <Ctx.Provider value={{ me, loading, orgs, cloud, switchCloud, refresh, logout }}>{children}</Ctx.Provider>;
+}
+
+export const useSession = () => useContext(Ctx);
+
+// Kinds of account: the community cloud's people, and an organization's
+// admins and members. The platform admin is is_admin on top of one of these.
+export const inOrg = (u?: Account) => !!u?.org_id;
+export const runsOrg = (u?: Account) => !!u?.org_id && u.org_role === "admin";
+
+// cloudName is how the top bar and pages name a cloud.
+export function cloudName(cloud: string, orgs: Org[]) {
+  if (cloud === "all") return "All clouds";
+  if (cloud === "community" || !cloud) return "Community cloud";
+  return orgs.find((o) => o.id === cloud)?.name ?? "Organization";
+}
+
+// useCloud is the cloud a page looks at (all, community or an organization's
+// id) and its name; new things go to target: the picked cloud, or the
+// person's own when the platform admin looks at all of them.
+export function useCloud() {
+  const { me, cloud, orgs } = useSession();
+  const u = me?.user;
+  if (!u?.is_admin) {
+    const own = u?.org_id || "community";
+    return { cloud: own, name: u?.org_name || "Community cloud", target: own, targetName: u?.org_name || "Community cloud" };
+  }
+  const target = cloud === "all" ? u.org_id || "community" : cloud;
+  return { cloud, name: cloudName(cloud, orgs), target, targetName: target === u.org_id ? u.org_name! : cloudName(target, orgs) };
+}

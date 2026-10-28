@@ -1,0 +1,271 @@
+// The dashboard's API client and the shapes it returns (see
+// contracts/openapi.yaml). The platform admin's calls carry the cloud picked
+// in the top bar as ?org=; everyone else always sees their own cloud.
+
+export type Role = "provider" | "consumer";
+
+export interface Account {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  org_id?: string;
+  org_name?: string;
+  org_role?: "admin" | "member"; // in an organization
+  is_admin: boolean; // the platform admin
+}
+
+// What an organization's admin hands out: the server key (with the commands
+// that use it) and the invite link.
+export interface OrgDetail {
+  id: string;
+  name: string;
+  server_key: string;
+  download: string;
+  join_command: string;
+  invite_url: string;
+  members: number;
+  servers: number;
+}
+
+export interface Member extends Account {
+  created: number;
+  apps: number;
+}
+
+export interface Usage {
+  app: string;
+  removed?: boolean;
+  owner: string;
+  org?: string;
+  cpu_milli: number;
+  mem_mb: number;
+  copies: number;
+  running: number;
+  minutes: number;
+  core_hours: number;
+  gb_hours: number;
+}
+
+export interface Credits {
+  balance: number;
+  earned: number;
+  spent: number;
+}
+
+export interface SizeSpec {
+  units: number;
+  cpu_milli: number;
+  mem_mb: number;
+}
+
+export interface Me {
+  user: Account;
+  credits: Credits;
+  app_url: string;
+  public_url: string;
+  downloads: Record<string, boolean>;
+  sizes: Record<string, SizeSpec>;
+  custom_size: { min_cpu_milli: number; max_cpu_milli: number; min_mem_mb: number; max_mem_mb: number };
+  modes: string[];
+}
+
+export interface Org {
+  id: string;
+  name: string;
+  members: number;
+  machines: number;
+}
+
+export type CapacityStatus = "promised" | "provisioned" | "usable" | "used" | "offline";
+
+export interface Capacity {
+  id: string;
+  name: string;
+  status: CapacityStatus;
+  detail?: string;
+  provider: string;
+  org_id?: string;
+  org_name?: string;
+  promised_cpu_milli: number;
+  promised_mem_mb: number;
+  created: number;
+  machine_id?: string;
+  machine_name?: string;
+  os?: string;
+  offer_cpu_milli: number;
+  offer_mem_mb: number;
+  hw_cpu_milli?: number;
+  hw_mem_mb?: number;
+  alloc_mem_mb: number; // shared: the machine's offer, or the promise before it joins
+  free_cpu_milli: number;
+  free_mem_mb: number; // of alloc_mem_mb, what apps can still get (0 unless taking work)
+  apps: number;
+  last_seen?: number;
+  pool_ms: number;
+  busy_pct: number;
+  runtime_error?: string;
+  earned: number;
+}
+
+export interface JoinInfo {
+  key: string;
+  expires_at: number;
+  server: string;
+  tunnel_url: string;
+  cli: string;
+}
+
+export interface Pool {
+  machines: number;
+  mem_total_mb: number;
+  mem_free_mb: number;
+  fits: Record<string, number>;
+  sizes: Record<string, SizeSpec>;
+}
+
+export interface Copy {
+  id: string;
+  role: "primary" | "standby";
+  machine: string;
+  state: string;
+  tunnel: boolean;
+  attempt: number;
+  error?: string;
+  started?: number;
+  updated: number;
+}
+
+export interface Failover {
+  app: string;
+  from_machine: string;
+  to_machine?: string;
+  how?: string;
+  reason: string;
+  down_at: number;
+  detected_at: number;
+  serving_at?: number;
+  seconds?: number;
+}
+
+export type DeployStatus = "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+
+export interface Deployment {
+  name: string;
+  kind: string;
+  image: string;
+  port?: number;
+  size?: string;
+  units: number;
+  cpu_milli: number;
+  mem_mb: number;
+  mode: "spot" | "standby" | "active";
+  replicas: number;
+  env?: Record<string, string>;
+  url?: string;
+  status: DeployStatus;
+  detail?: string;
+  owner?: string;
+  org_id?: string;
+  org_name?: string;
+  created: number;
+  lease_until?: number;
+  credits: number;
+  copies: Copy[];
+  logs?: string;
+  failovers?: Failover[];
+}
+
+export interface Point {
+  t: number;
+  cpu_pct: number;
+  cpu_milli: number;
+  mem_mb: number;
+  mem_total_mb?: number;
+}
+
+export interface Lease {
+  id: string;
+  app: string;
+  role: string;
+  machine: string;
+  consumer: string;
+  provider: string;
+  org?: string;
+  units: number;
+  cpu_milli: number;
+  mem_mb: number;
+  start: number;
+  end?: number;
+  credits: number;
+}
+
+export interface LedgerEntry {
+  at: number;
+  delta: number;
+  reason: string;
+}
+
+export interface CloudSummary {
+  cloud: string;
+  org_id?: string;
+  capacity: Record<CapacityStatus, number>;
+  mem_mb: Record<CapacityStatus, number>; // memory shared, by status
+  mem_free_mb: number;
+  machines: number;
+  deployments: Record<string, number>;
+  members: number;
+}
+
+export interface UserRow extends Account {
+  created: number;
+  credits: Credits;
+}
+
+export interface TrendPoint {
+  t: number;
+  v: number;
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+// The cloud picked in the top bar: "all" (admins), "community", or an org id.
+let cloud = "";
+try {
+  cloud = localStorage.getItem("cloud") ?? "";
+} catch {
+  /* storage blocked: start with the default cloud */
+}
+export function setCloud(c: string) {
+  cloud = c;
+  try {
+    localStorage.setItem("cloud", c);
+  } catch {
+    /* private mode: the choice lasts this visit */
+  }
+}
+export function currentCloud() {
+  return cloud;
+}
+
+function withOrg(path: string) {
+  if (!cloud || path.startsWith("/api/v1/auth") || path.startsWith("/api/v1/invites/") || path === "/api/v1/orgs") return path;
+  return path + (path.includes("?") ? "&" : "?") + "org=" + encodeURIComponent(cloud);
+}
+
+export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(withOrg(path), {
+    method: init?.method ?? "GET",
+    headers: init?.body !== undefined || (init?.method && init.method !== "GET") ? { "Content-Type": "application/json" } : {},
+    body: init?.body !== undefined ? JSON.stringify(init.body) : init?.method && init.method !== "GET" ? "{}" : undefined,
+    credentials: "same-origin",
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new ApiError(res.status, (data && data.error) || res.statusText);
+  return data as T;
+}
