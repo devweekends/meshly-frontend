@@ -2,7 +2,7 @@ import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Logo } from "../components/logo";
+import { Wordmark } from "../components/logo";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
 import { Notice } from "../components/ui/feedback";
@@ -15,10 +15,9 @@ function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNo
   return (
     <div className="flex min-h-full flex-col">
       <header className="flex h-16 items-center px-6">
-        <span className="flex items-center gap-2.5 text-base font-semibold tracking-[-0.01em]">
-          <Logo className="size-6" />
-          Community Cloud
-        </span>
+        <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
+          <Wordmark className="h-6" />
+        </Link>
       </header>
       <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-[min(12vh,96px)]">
         <div className="flex w-full max-w-[400px] flex-col gap-8">
@@ -54,7 +53,7 @@ export function Login() {
   return (
     <AuthLayout footer={<>New here? <Link to="/signup" className="link font-medium">Create an account</Link></>}>
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-[-0.025em]">Log in</h1>
+        <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">Log in</h1>
         <p className="text-base text-fg-3">Deploy apps on capacity people share, or on your organization's own servers.</p>
       </div>
       <form className="flex flex-col gap-4" onSubmit={submit}>
@@ -137,14 +136,14 @@ export function Signup() {
           <div className="flex flex-col gap-2.5" aria-label={`Step ${step} of ${steps.length}: ${steps[step - 1]}`}>
             <div className="flex gap-1.5" aria-hidden>
               {steps.map((s, i) => (
-                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-fg" : "bg-surface-3")} />
+                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-primary" : "bg-surface-3")} />
               ))}
             </div>
             <span className="text-xs text-fg-3 tnum">Step {step} of {steps.length} · {steps[step - 1]}</span>
           </div>
         )}
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-[-0.025em]">{heading.title}</h1>
+          <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">{heading.title}</h1>
           <p className="text-base text-fg-3">{heading.sub}</p>
         </div>
       </div>

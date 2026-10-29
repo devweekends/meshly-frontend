@@ -22,12 +22,12 @@ export function Lifecycle({ status, detail }: { status: CapacityStatus; detail?:
           const done = i < at, now = i === at;
           return (
             <li key={x.s} className="flex min-w-0 flex-col gap-2" aria-current={now ? "step" : undefined}>
-              <div className={cn("h-1 rounded-full", done || now ? "bg-fg" : "bg-surface-3", offline && "bg-surface-3")} />
+              <div className={cn("h-1 rounded-full", done || now ? "bg-primary" : "bg-surface-3", offline && "bg-surface-3")} />
               <div className="flex items-center gap-2">
                 <span
                   className={cn(
                     "flex size-4 shrink-0 items-center justify-center rounded-full border",
-                    done && "border-fg bg-fg text-primary-fg",
+                    done && "border-primary bg-primary text-primary-fg",
                     now && "border-accent bg-accent-soft",
                     !done && !now && "border-border-strong",
                   )}

@@ -274,7 +274,7 @@ export function DeployNew() {
                       className={cn("flex items-center gap-2 rounded-sm text-sm", now ? "font-medium text-fg" : done ? "text-fg-2 hover:text-fg" : "text-fg-3")}
                       aria-current={now ? "step" : undefined}
                     >
-                      <span className={cn("flex size-5 items-center justify-center rounded-full border text-xs font-medium tnum", now && "border-fg bg-fg text-primary-fg", done && "border-border-strong bg-surface-2 text-fg-2", !now && !done && "border-border-strong text-fg-3")}>
+                      <span className={cn("flex size-5 items-center justify-center rounded-full border text-xs font-medium tnum", now && "border-primary bg-primary text-primary-fg", done && "border-border-strong bg-surface-2 text-fg-2", !now && !done && "border-border-strong text-fg-3")}>
                         {done ? <Check className="size-3" strokeWidth={2.5} aria-hidden /> : n}
                       </span>
                       {s}
@@ -410,7 +410,7 @@ export function DeployNew() {
                 <>
                   <div className="text-sm text-fg-3">Estimated cost</div>
                   <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-semibold tracking-[-0.02em]">{cost}</span>
+                    <span className="font-display text-3xl font-bold tracking-[-0.02em]">{cost}</span>
                     <span className="text-sm text-fg-3">credits / hour</span>
                   </div>
                   <p className="mt-2 text-xs text-fg-3">

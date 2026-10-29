@@ -15,7 +15,7 @@ export function TabList({ tabs, className }: { tabs: [string, ReactNode][]; clas
         <T.Trigger
           key={k}
           value={k}
-          className="relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm text-sm font-medium text-fg-3 outline-none hover:text-fg-2 focus-visible:text-fg data-[state=active]:text-fg after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-fg after:opacity-0 data-[state=active]:after:opacity-100 pointer-coarse:h-11"
+          className="relative flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm text-sm font-medium text-fg-3 outline-none hover:text-fg-2 focus-visible:text-fg data-[state=active]:text-fg after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-primary after:opacity-0 data-[state=active]:after:opacity-100 pointer-coarse:h-11"
         >
           {label}
         </T.Trigger>

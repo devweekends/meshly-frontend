@@ -22,7 +22,7 @@ export function CreditsPage() {
       <Card className="grid overflow-hidden sm:grid-cols-[1.4fr_1fr_1fr]">
         <div className="flex flex-col gap-2 p-6">
           <span className="text-sm text-fg-3">Balance</span>
-          {d ? <span className="text-4xl font-semibold tracking-[-0.03em]">{credits(d.credits.balance)}</span> : <Skeleton className="h-10 w-32" />}
+          {d ? <span className="font-display text-4xl font-bold tracking-[-0.03em]">{credits(d.credits.balance)}</span> : <Skeleton className="h-10 w-32" />}
           <span className="text-sm text-fg-3">credits</span>
         </div>
         <Flow label="Earned by your machines" value={d?.credits.earned} icon={<ArrowDownRight className="text-ok-fg" />} />
@@ -59,7 +59,7 @@ function Flow({ label, value, icon }: { label: string; value?: number; icon: Rea
   return (
     <div className="flex flex-col justify-end gap-2 border-t border-border p-6 sm:border-l sm:border-t-0">
       <span className="flex items-center gap-1.5 text-sm text-fg-3 [&_svg]:size-4">{icon}{label}</span>
-      {value == null ? <Skeleton className="h-7 w-20" /> : <span className="text-2xl font-semibold tracking-[-0.02em]">{credits(value)}</span>}
+      {value == null ? <Skeleton className="h-7 w-20" /> : <span className="font-display text-2xl font-bold tracking-[-0.02em]">{credits(value)}</span>}
     </div>
   );
 }

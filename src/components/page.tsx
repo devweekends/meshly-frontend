@@ -22,7 +22,7 @@ export function PageHeader({ title, description, back, actions, meta }: {
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-semibold tracking-[-0.02em] text-fg">{title}</h1>
+          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-2xl font-bold tracking-[-0.02em] text-fg">{title}</h1>
           {description && <p className="max-w-[70ch] text-base text-fg-3">{description}</p>}
           {meta && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-3">{meta}</div>}
         </div>
@@ -48,7 +48,7 @@ export function Stat({ label, value, hint, loading, icon }: { label: ReactNode; 
         {icon}
         {label}
       </div>
-      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate text-2xl font-semibold tracking-[-0.02em] text-fg">{value}</div>}
+      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate font-display text-2xl font-bold tracking-[-0.02em] text-fg">{value}</div>}
       {hint && <div className="truncate text-xs text-fg-3">{hint}</div>}
     </div>
   );
@@ -94,7 +94,7 @@ export function StepList({ steps }: { steps: { title: ReactNode; body?: ReactNod
           <span
             className={cn(
               "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tnum",
-              s.done ? "border-fg bg-fg text-primary-fg" : "border-border-strong bg-surface text-fg-2",
+              s.done ? "border-primary bg-primary text-primary-fg" : "border-border-strong bg-surface text-fg-2",
             )}
           >
             {i + 1}

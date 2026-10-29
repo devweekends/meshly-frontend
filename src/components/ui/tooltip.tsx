@@ -12,7 +12,7 @@ export function Tooltip({ content, children, side = "top" }: { content: ReactNod
     <T.Root>
       <T.Trigger asChild>{children}</T.Trigger>
       <T.Portal>
-        <T.Content side={side} sideOffset={6} className="ui-pop z-50 max-w-xs rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-fg shadow-md">
+        <T.Content side={side} sideOffset={6} className="ui-pop z-50 max-w-xs rounded-md bg-inverse px-2 py-1 text-xs font-medium text-inverse-fg shadow-md">
           {content}
         </T.Content>
       </T.Portal>

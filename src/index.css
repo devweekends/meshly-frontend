@@ -1,36 +1,43 @@
 @import "tailwindcss";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/manrope";
 @import "@fontsource-variable/geist-mono";
 
 /*
- * Community Cloud design tokens.
+ * Meshly design tokens (from the Meshly brand kit).
  *
- * Neutral surfaces, ink for primary actions, one blue accent for links, focus
- * and selection. Status hues are the chart palette (validated for colour
- * blindness in both modes), so "usable" is the same green in a badge and on a
- * chart line. The theme is set on <html data-theme> before first paint (see
- * index.html); the media query only covers pages without script.
+ * Paper and slate neutrals, navy ink, and Meshly blue (#2563EB) for the main
+ * action, links, focus and selection. Dark mode is navy, not black. Status
+ * hues are the chart palette (validated for colour blindness in both modes),
+ * so "usable" is the same green in a badge and on a chart line. The theme is
+ * set on <html data-theme> before first paint (see index.html); the media
+ * query only covers pages without script.
  */
 
 :root {
   color-scheme: light;
-  --bg: #fafafa;
+  --bg: #f8fafc;
   --surface: #ffffff;
-  --surface-2: #f4f4f4;
-  --surface-3: #ebebeb;
-  --border: #ebebeb;
-  --border-strong: #dcdcdc;
-  --fg: #0a0a0a;
-  --fg-2: #525252;
-  --fg-3: #6b6b6b;
-  --fg-4: #a3a3a3;
-  --primary: #171717;
-  --primary-hover: #383838;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --fg: #0b1220;
+  --fg-2: #334155;
+  --fg-3: #556275;
+  --fg-4: #94a3b8;
+  --brand: #2563eb;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
   --primary-fg: #ffffff;
-  --accent: #2a78d6;
-  --link: #256abf;
-  --accent-soft: #eef4fc;
-  --ring: rgb(42 120 214 / 0.32);
+  --inverse: #0b1220;
+  --inverse-fg: #ffffff;
+  --accent: #2563eb;
+  --accent-fg: #1d4ed8;
+  --link: #2563eb;
+  --accent-soft: #eff6ff;
+  --sky: #dbeafe;
+  --ring: rgb(37 99 235 / 0.3);
   --ok: #1baf7a;
   --ok-fg: #0b7a4e;
   --ok-soft: #eaf7f1;
@@ -42,103 +49,117 @@
   --bad-soft: #fdeeed;
   --danger: #c4302f;
   --danger-hover: #a92625;
-  --info: #2a78d6;
-  --info-fg: #256abf;
-  --info-soft: #eef4fc;
-  --neutral: #a3a3a3;
-  --chart-grid: #f0f0f0;
-  --chart-axis: #e2e2e2;
-  --chart-muted: #a3a3a3;
-  --overlay: rgb(10 10 10 / 0.4);
-  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.03);
-  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.04);
-  --shadow-lg: 0 16px 40px -12px rgb(0 0 0 / 0.18), 0 4px 10px -4px rgb(0 0 0 / 0.06);
+  --info: #2563eb;
+  --info-fg: #1d4ed8;
+  --info-soft: #eff6ff;
+  --neutral: #94a3b8;
+  --chart-grid: #eef2f7;
+  --chart-axis: #e2e8f0;
+  --chart-muted: #94a3b8;
+  --overlay: rgb(11 18 32 / 0.45);
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 3px rgb(15 23 42 / 0.04);
+  --shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05);
+  --shadow-lg: 0 16px 40px -12px rgb(15 23 42 / 0.2), 0 4px 10px -4px rgb(15 23 42 / 0.06);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0a0a0a;
-  --surface: #111111;
-  --surface-2: #1a1a1a;
-  --surface-3: #242424;
-  --border: #222222;
-  --border-strong: #303030;
-  --fg: #ededed;
-  --fg-2: #a3a3a3;
-  --fg-3: #8f8f8f;
-  --fg-4: #5c5c5c;
-  --primary: #ededed;
-  --primary-hover: #ffffff;
-  --primary-fg: #0a0a0a;
-  --accent: #3987e5;
-  --link: #6aa6ec;
-  --accent-soft: #0f1c2c;
-  --ring: rgb(57 135 229 / 0.45);
+  --bg: #0b1220;
+  --surface: #101a2c;
+  --surface-2: #162135;
+  --surface-3: #1e2b42;
+  --border: #223048;
+  --border-strong: #2f3d57;
+  --fg: #f8fafc;
+  --fg-2: #cbd5e1;
+  --fg-3: #94a3b8;
+  --fg-4: #64748b;
+  --brand: #2563eb;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-fg: #ffffff;
+  --inverse: #f8fafc;
+  --inverse-fg: #0b1220;
+  --accent: #3b82f6;
+  --accent-fg: #93c5fd;
+  --link: #60a5fa;
+  --accent-soft: #14244a;
+  --sky: #1b3266;
+  --ring: rgb(59 130 246 / 0.5);
   --ok: #199e70;
   --ok-fg: #3cc18f;
-  --ok-soft: #0b2119;
+  --ok-soft: #0c2420;
   --warn: #c98500;
   --warn-fg: #e0a52b;
-  --warn-soft: #251a05;
+  --warn-soft: #2a2010;
   --bad: #e66767;
   --bad-fg: #f07a79;
-  --bad-soft: #2a1212;
+  --bad-soft: #2c1520;
   --danger: #d13f3e;
   --danger-hover: #b8302f;
-  --info: #3987e5;
-  --info-fg: #6aa6ec;
-  --info-soft: #0f1c2c;
-  --neutral: #6b6b6b;
-  --chart-grid: #1b1b1b;
-  --chart-axis: #2a2a2a;
-  --chart-muted: #7a7a7a;
-  --overlay: rgb(0 0 0 / 0.6);
-  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 18px 44px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.04);
+  --info: #3b82f6;
+  --info-fg: #93c5fd;
+  --info-soft: #14244a;
+  --neutral: #64748b;
+  --chart-grid: #18233a;
+  --chart-axis: #26334a;
+  --chart-muted: #64748b;
+  --overlay: rgb(2 6 23 / 0.7);
+  --shadow-xs: 0 1px 2px rgb(2 6 23 / 0.5);
+  --shadow-sm: 0 1px 2px rgb(2 6 23 / 0.5);
+  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.6);
+  --shadow-lg: 0 18px 44px -12px rgb(2 6 23 / 0.8), 0 0 0 1px rgb(148 163 184 / 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --bg: #0a0a0a;
-    --surface: #111111;
-    --surface-2: #1a1a1a;
-    --surface-3: #242424;
-    --border: #222222;
-    --border-strong: #303030;
-    --fg: #ededed;
-    --fg-2: #a3a3a3;
-    --fg-3: #8f8f8f;
-    --fg-4: #5c5c5c;
-    --primary: #ededed;
-    --primary-hover: #ffffff;
-    --primary-fg: #0a0a0a;
-    --accent: #3987e5;
-    --link: #6aa6ec;
-    --accent-soft: #0f1c2c;
-    --ring: rgb(57 135 229 / 0.45);
-    --ok: #199e70;
-    --ok-fg: #3cc18f;
-    --ok-soft: #0b2119;
-    --warn: #c98500;
-    --warn-fg: #e0a52b;
-    --warn-soft: #251a05;
-    --bad: #e66767;
-    --bad-fg: #f07a79;
-    --bad-soft: #2a1212;
+  --bg: #0b1220;
+  --surface: #101a2c;
+  --surface-2: #162135;
+  --surface-3: #1e2b42;
+  --border: #223048;
+  --border-strong: #2f3d57;
+  --fg: #f8fafc;
+  --fg-2: #cbd5e1;
+  --fg-3: #94a3b8;
+  --fg-4: #64748b;
+  --brand: #2563eb;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-fg: #ffffff;
+  --inverse: #f8fafc;
+  --inverse-fg: #0b1220;
+  --accent: #3b82f6;
+  --accent-fg: #93c5fd;
+  --link: #60a5fa;
+  --accent-soft: #14244a;
+  --sky: #1b3266;
+  --ring: rgb(59 130 246 / 0.5);
+  --ok: #199e70;
+  --ok-fg: #3cc18f;
+  --ok-soft: #0c2420;
+  --warn: #c98500;
+  --warn-fg: #e0a52b;
+  --warn-soft: #2a2010;
+  --bad: #e66767;
+  --bad-fg: #f07a79;
+  --bad-soft: #2c1520;
   --danger: #d13f3e;
   --danger-hover: #b8302f;
-    --info: #3987e5;
-    --info-fg: #6aa6ec;
-    --info-soft: #0f1c2c;
-    --neutral: #6b6b6b;
-    --chart-grid: #1b1b1b;
-    --chart-axis: #2a2a2a;
-    --chart-muted: #7a7a7a;
-    --overlay: rgb(0 0 0 / 0.6);
+  --info: #3b82f6;
+  --info-fg: #93c5fd;
+  --info-soft: #14244a;
+  --neutral: #64748b;
+  --chart-grid: #18233a;
+  --chart-axis: #26334a;
+  --chart-muted: #64748b;
+  --overlay: rgb(2 6 23 / 0.7);
+  --shadow-xs: 0 1px 2px rgb(2 6 23 / 0.5);
+  --shadow-sm: 0 1px 2px rgb(2 6 23 / 0.5);
+  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.6);
+  --shadow-lg: 0 18px 44px -12px rgb(2 6 23 / 0.8), 0 0 0 1px rgb(148 163 184 / 0.06);
   }
 }
 
@@ -156,7 +177,12 @@
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-fg: var(--primary-fg);
+  --color-brand: var(--brand);
+  --color-inverse: var(--inverse);
+  --color-inverse-fg: var(--inverse-fg);
   --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-sky: var(--sky);
   --color-link: var(--link);
   --color-accent-soft: var(--accent-soft);
   --color-ok: var(--ok);
@@ -181,7 +207,9 @@
 }
 
 @theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Inter for the interface, Manrope for headlines, Geist Mono for code. */
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Manrope Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
 
   /* Type scale: 14px UI text, tight headings. */
@@ -428,4 +456,45 @@
 [data-sonner-toast] {
   box-shadow: var(--shadow-lg) !important;
   font-size: var(--text-sm) !important;
+}
+
+/* --- landing page */
+
+/* Product images come in a light and a dark version; show the one that
+   matches the theme. */
+:root[data-theme="dark"] .only-light,
+:root:not([data-theme="dark"]) .only-dark {
+  display: none;
+}
+
+/* A faint grid behind the hero, fading out from the top. */
+.hero-grid {
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 0%, #000 30%, transparent 75%);
+}
+
+/* The hero enters once, on first load, in a short stagger. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.rise {
+  animation: rise 420ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* A product shot fades into the page at its foot. */
+.fade-foot {
+  mask-image: linear-gradient(to bottom, #000 58%, transparent 96%);
+}
+
+/* The reliability demo's copies appear in place. */
+.pop {
+  animation: pop-in 200ms var(--ease-out);
 }

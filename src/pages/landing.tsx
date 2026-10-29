@@ -1,0 +1,613 @@
+import {
+  ArrowRight,
+  Building2,
+  ChartColumn,
+  ChevronDown,
+  Cpu,
+  Gauge,
+  Globe,
+  KeyRound,
+  Laptop,
+  Layers,
+  MemoryStick,
+  Moon,
+  Server,
+  ShieldCheck,
+  Skull,
+  Sun,
+  UserPlus,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import deployDark from "../assets/landing/deployments-dark.webp";
+import deployLight from "../assets/landing/deployments-light.webp";
+import desktopDark from "../assets/landing/desktop-dark.webp";
+import desktopLight from "../assets/landing/desktop-light.webp";
+import { Wordmark } from "../components/logo";
+import { Button } from "../components/ui/button";
+import { Segmented } from "../components/ui/choice";
+import { cn } from "../lib/utils";
+import { ThemeCtx } from "../shell";
+
+// The public landing page: what Meshly is, who it is for, and one
+// thing to do next (create an account). Every number on it comes from the
+// platform itself (the billing rates, the welcome credits, the measured
+// failover), never from marketing.
+
+function Container({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn("mx-auto w-full max-w-[1200px] px-5 sm:px-8", className)}>{children}</div>;
+}
+
+function Eyebrow({ children }: { children: ReactNode }) {
+  return <p className="text-sm font-medium text-fg-2">{children}</p>;
+}
+
+function SectionHead({ eyebrow, title, children, center }: { eyebrow: string; title: ReactNode; children?: ReactNode; center?: boolean }) {
+  return (
+    <div className={cn("flex flex-col gap-4", center && "items-center text-center")}>
+      <Eyebrow>{eyebrow}</Eyebrow>
+      <h2 className="max-w-[22ch] font-display text-3xl font-bold tracking-[-0.03em] sm:text-[40px] sm:leading-[46px]">{title}</h2>
+      {children && <p className={cn("max-w-[60ch] text-lg text-fg-3", center && "mx-auto")}>{children}</p>}
+    </div>
+  );
+}
+
+// ProductShot: a real screen in a frame. Inner radius = outer radius − padding.
+function ProductShot({ light, dark, alt, className, fade, eager }: { light: string; dark: string; alt: string; className?: string; fade?: boolean; eager?: boolean }) {
+  return (
+    <div className={cn("rounded-2xl border border-border bg-surface-2/60 p-2 shadow-lg", fade && "fade-foot", className)}>
+      <img src={light} alt={alt} className="only-light block w-full rounded-lg border border-border" loading={eager ? "eager" : "lazy"} decoding="async" />
+      <img src={dark} alt={alt} className="only-dark block w-full rounded-lg border border-border" loading={eager ? "eager" : "lazy"} decoding="async" />
+    </div>
+  );
+}
+
+const nav: [string, string][] = [
+  ["How it works", "#how"],
+  ["Reliability", "#reliability"],
+  ["Organizations", "#organizations"],
+  ["Pricing", "#pricing"],
+  ["FAQ", "#faq"],
+];
+
+function ThemeButton() {
+  const { setPref } = useContext(ThemeCtx);
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  useEffect(() => {
+    const ob = new MutationObserver(() => setDark(document.documentElement.dataset.theme === "dark"));
+    ob.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => ob.disconnect();
+  }, []);
+  return (
+    <Button variant="ghost" size="icon-sm" onClick={() => setPref(dark ? "light" : "dark")} aria-label={dark ? "Use the light theme" : "Use the dark theme"}>
+      {dark ? <Sun /> : <Moon />}
+    </Button>
+  );
+}
+
+function Nav() {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8);
+    on();
+    addEventListener("scroll", on, { passive: true });
+    return () => removeEventListener("scroll", on);
+  }, []);
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-40 border-b transition-colors duration-200",
+        scrolled ? "border-border bg-[color-mix(in_oklab,var(--bg)_86%,transparent)] backdrop-blur-md" : "border-transparent bg-transparent",
+      )}
+    >
+      <Container className="flex h-16 items-center gap-6">
+        <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
+          <Wordmark className="h-[26px]" />
+        </Link>
+        <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
+          {nav.map(([label, href]) => (
+            <a key={href} href={href} className="rounded-md px-2.5 py-1.5 text-sm text-fg-2 transition-colors duration-100 hover:bg-surface-2 hover:text-fg">
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeButton />
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/login">Log in</Link>
+          </Button>
+          <Button size="sm" asChild>
+            <Link to="/signup">Get started</Link>
+          </Button>
+        </div>
+      </Container>
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="relative overflow-hidden">
+      <div aria-hidden className="hero-grid absolute inset-0 -z-10" />
+      <Container className="flex flex-col items-center pb-14 pt-16 text-center sm:pb-20 sm:pt-24">
+        <div className="rise inline-flex items-center gap-2.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-[0.14em] text-accent-fg shadow-xs" style={{ ["--d" as string]: "0ms" }}>
+          SHARE<span className="size-1 rounded-full bg-accent" aria-hidden />DEPLOY<span className="size-1 rounded-full bg-accent" aria-hidden />SCALE
+        </div>
+        <h1 className="rise mt-7 max-w-[15ch] font-display text-[44px] font-extrabold leading-[1.04] tracking-[-0.04em] sm:text-[68px]" style={{ ["--d" as string]: "70ms" }}>
+          A cloud made of the computers you already have
+        </h1>
+        <p className="rise mt-6 max-w-[62ch] text-lg text-fg-3 sm:text-xl sm:leading-8" style={{ ["--d" as string]: "140ms" }}>
+          Deploy any container image and get a public URL. It runs on laptops and servers people share with the community, or on your organization's own servers.
+        </p>
+        <div className="rise mt-9 flex flex-wrap justify-center gap-3" style={{ ["--d" as string]: "210ms" }}>
+          <Button size="lg" asChild>
+            <Link to="/signup">Get started<ArrowRight /></Link>
+          </Button>
+          <Button size="lg" variant="secondary" asChild>
+            <a href="#how">See how it works</a>
+          </Button>
+        </div>
+        <p className="rise mt-5 text-sm text-fg-3" style={{ ["--d" as string]: "280ms" }}>
+          Every new community account starts with 500 credits: enough for a small app to run for about 8 hours.
+        </p>
+      </Container>
+      <Container className="rise" >
+        <ProductShot eager fade light={deployLight} dark={deployDark} alt="The Meshly dashboard: a list of deployed apps with their status, size and the machines they run on." />
+      </Container>
+    </section>
+  );
+}
+
+const benefits: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: Globe, title: "A public URL for any image", body: "Bring a public container image and the port it listens on. It gets its own address the moment you deploy." },
+  { icon: ShieldCheck, title: "Reliability you choose", body: "Spot when cheap is fine, a warm standby that takes over in seconds, or several copies serving at once." },
+  { icon: Laptop, title: "Owners always come first", body: "Shared apps run at the lowest priority and leave the moment the owner needs the memory back." },
+  { icon: Building2, title: "A private cloud for your team", body: "Join your own Linux servers with one command. Only your members deploy on them, at no cost." },
+];
+
+function Problem() {
+  return (
+    <section className="py-24 sm:py-32">
+      <Container className="flex flex-col gap-14">
+        <div className="grid gap-6 md:grid-cols-2 md:items-end md:gap-16">
+          <div className="flex flex-col gap-4">
+            <Eyebrow>Why Meshly</Eyebrow>
+            <h2 className="max-w-[18ch] font-display text-3xl font-bold tracking-[-0.03em] sm:text-[40px] sm:leading-[46px]">Small apps pay for whole servers. Spare computers sit idle.</h2>
+          </div>
+          <p className="text-lg text-fg-3">
+            Side projects, demos and lab tools need a fraction of a core, yet they are billed by the server. Meanwhile laptops and lab machines spend much of the day waiting.
+            Meshly pools that spare capacity and runs apps on it, with each owner's own work always first.
+          </p>
+        </div>
+        <div className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border shadow-xs sm:grid-cols-2 lg:grid-cols-4">
+          {benefits.map((b) => (
+            <div key={b.title} className="flex flex-col gap-3 bg-surface p-6">
+              <span className="flex size-9 items-center justify-center rounded-lg border border-border bg-surface-2 text-fg-2">
+                <b.icon className="size-[18px]" aria-hidden />
+              </span>
+              <h3 className="mt-2 text-md font-semibold tracking-[-0.01em]">{b.title}</h3>
+              <p className="text-sm leading-[21px] text-fg-3">{b.body}</p>
+            </div>
+          ))}
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+function HowItWorks() {
+  const steps: { title: string; body: string; visual: ReactNode }[] = [
+    {
+      title: "Share capacity",
+      body: "Open the desktop app on a Windows laptop, or run one command on a Linux server. You choose how much CPU and memory to share.",
+      visual: (
+        <div className="rounded-lg border border-border bg-[#0a0a0a] px-3.5 py-3 font-mono text-[12px] leading-5 text-[#a3a3a3]">
+          <span className="text-[#5c5c5c]">$ </span>
+          <span className="text-[#ededed]">sudo ccloud join --key sk_4f0b…</span>
+          <div>CPU cores to share [7.2]: <span className="text-[#ededed]">6</span></div>
+          <div className="text-[#3cc18f]">joined: it now shows in the dashboard</div>
+        </div>
+      ),
+    },
+    {
+      title: "Deploy an image",
+      body: "Pick an image, a size and how reliable it must be. The scheduler places it on a machine with room for it.",
+      visual: (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
+            {["Small", "Medium", "Large", "Custom"].map((s) => (
+              <span key={s} className={cn("rounded-md border px-2 py-1.5 text-center text-xs", s === "Medium" ? "border-accent bg-accent-soft font-medium text-fg shadow-[0_0_0_1px_var(--accent)]" : "border-border-strong bg-surface text-fg-3")}>
+                {s}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs">
+            <span className="flex items-center gap-1.5 text-fg"><ShieldCheck className="size-3.5 text-accent" aria-hidden />Standby</span>
+            <span className="text-fg-3 tnum">150 credits / h</span>
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: "It stays up",
+      body: "Visitors reach it at its public URL through a tunnel. If a machine goes away, the app moves, or its standby takes over.",
+      visual: (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs">
+            <span className="inline-flex h-5 items-center gap-1.5 rounded-full border border-border px-2 font-medium text-fg-2"><span className="size-1.5 rounded-full bg-ok" />Serving</span>
+            <span className="truncate font-mono text-[11.5px] text-link">checkout-api.apps.example.com</span>
+          </div>
+          <div className="flex items-center justify-between rounded-md border border-border bg-surface px-2.5 py-2 text-xs text-fg-3">
+            <span>laptop-1 lost → laptop-2 promoted</span>
+            <span className="font-medium text-fg tnum">16.9 s</span>
+          </div>
+        </div>
+      ),
+    },
+  ];
+  return (
+    <section id="how" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+      <Container className="flex flex-col gap-14">
+        <SectionHead eyebrow="How it works" title="From a spare machine to a live app in three steps">
+          The same platform serves both sides: people who share capacity, and people who deploy on it.
+        </SectionHead>
+        <ol className="grid gap-6 lg:grid-cols-3">
+          {steps.map((s, i) => (
+            <li key={s.title} className="flex flex-col gap-5 rounded-2xl border border-border bg-bg p-6">
+              <div className="flex items-center gap-3">
+                <span className="flex size-7 items-center justify-center rounded-full border border-border-strong bg-surface text-sm font-medium tnum">{i + 1}</span>
+                <h3 className="text-md font-semibold tracking-[-0.01em]">{s.title}</h3>
+              </div>
+              <p className="text-sm leading-[21px] text-fg-3">{s.body}</p>
+              <div className="mt-auto">{s.visual}</div>
+            </li>
+          ))}
+        </ol>
+      </Container>
+    </section>
+  );
+}
+
+// --- reliability: pick a mode, then lose a machine and see what happens
+
+type Mode = "spot" | "standby" | "active";
+type CopyState = "primary" | "standby" | "promoted" | "starting";
+
+const machines: { name: string; icon: LucideIcon }[] = [
+  { name: "laptop-1", icon: Laptop },
+  { name: "laptop-2", icon: Laptop },
+  { name: "server-3", icon: Server },
+];
+
+const scenario: Record<Mode, { before: Record<string, CopyState>; after: Record<string, CopyState>; calm: string; lost: string }> = {
+  spot: {
+    before: { "laptop-1": "primary" },
+    after: { "server-3": "starting" },
+    calm: "One copy serves. The cheapest way to run an app.",
+    lost: "A new copy starts on another machine with room: seconds to minutes, while it pulls the image.",
+  },
+  standby: {
+    before: { "laptop-1": "primary", "laptop-2": "standby" },
+    after: { "laptop-2": "promoted" },
+    calm: "One copy serves; a warm copy waits on another provider's machine.",
+    lost: "The warm standby is promoted and its tunnel opens. Measured at about 17 seconds after an abrupt loss.",
+  },
+  active: {
+    before: { "laptop-1": "primary", "laptop-2": "primary" },
+    after: { "laptop-2": "primary", "server-3": "starting" },
+    calm: "Two to five copies serve at once, so losing one keeps the app up.",
+    lost: "Requests spread over the copies left, with no gap, while a replacement starts.",
+  },
+};
+
+const copyLabel: Record<CopyState, [string, string]> = {
+  primary: ["Serving", "bg-ok"],
+  standby: ["Standby · warm", "bg-info"],
+  promoted: ["Promoted · serving", "bg-ok"],
+  starting: ["Starting", "bg-info"],
+};
+
+function ReliabilityDemo() {
+  const [mode, setMode] = useState<Mode>("standby");
+  const [lost, setLost] = useState(false);
+  const sc = scenario[mode];
+  const copies = lost ? sc.after : sc.before;
+  return (
+    <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <Segmented label="Reliability mode" value={mode} onChange={(m) => { setMode(m); setLost(false); }}
+          options={[["spot", "Spot"], ["standby", "Standby"], ["active", "Active"]]} />
+        <Button variant={lost ? "secondary" : "danger-outline"} size="sm" onClick={() => setLost(!lost)} aria-pressed={lost}>
+          {lost ? "Bring laptop-1 back" : "Lose laptop-1"}
+        </Button>
+      </div>
+      <div className="grid gap-3 p-5 sm:grid-cols-3" aria-live="polite">
+        {machines.map((m) => {
+          const down = lost && m.name === "laptop-1";
+          const c = copies[m.name];
+          return (
+            <div key={m.name} className={cn("flex min-h-28 flex-col gap-3 rounded-xl border p-4 transition-[opacity,border-color,background-color] duration-200", down ? "border-bad/30 bg-bad-soft/60" : "border-border bg-bg")}>
+              <div className="flex items-center justify-between gap-2">
+                <span className={cn("flex items-center gap-2 text-sm font-medium", down && "text-fg-3")}>
+                  <m.icon className="size-4 text-fg-3" aria-hidden />
+                  {m.name}
+                </span>
+                <span className={cn("flex items-center gap-1.5 text-xs", down ? "text-bad-fg" : "text-fg-3")}>
+                  <span className={cn("size-1.5 rounded-full", down ? "bg-bad" : "bg-ok")} aria-hidden />
+                  {down ? "Offline" : "Online"}
+                </span>
+              </div>
+              {c ? (
+                <span key={`${mode}-${lost}-${c}`} className="pop inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-fg-2">
+                  <span className="relative flex size-1.5">
+                    {c === "starting" && <span className="absolute inset-0 animate-ping rounded-full bg-info opacity-60 motion-reduce:hidden" />}
+                    <span className={cn("relative size-1.5 rounded-full", copyLabel[c][1])} />
+                  </span>
+                  {copyLabel[c][0]}
+                </span>
+              ) : (
+                <span className="text-xs text-fg-4">{down ? "Its copy is gone" : "Free capacity"}</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex items-start gap-3 border-t border-border bg-surface-2/50 px-5 py-4 text-sm">
+        {lost ? <Zap className="mt-0.5 size-4 shrink-0 text-warn-fg" aria-hidden /> : <Gauge className="mt-0.5 size-4 shrink-0 text-fg-3" aria-hidden />}
+        <p className="text-fg-2">{lost ? sc.lost : sc.calm}</p>
+      </div>
+    </div>
+  );
+}
+
+function Reliability() {
+  return (
+    <section id="reliability" className="scroll-mt-20 py-24 sm:py-32">
+      <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
+        <div className="flex flex-col gap-8">
+          <SectionHead eyebrow="Reliability" title="Pick how much downtime you can live with">
+            Machines in a community cloud come and go. Every app picks a mode for that, and every failover is recorded: which machine was lost, where the app went, and how long it took to serve again.
+          </SectionHead>
+          <div className="flex flex-col gap-2 border-l-2 border-primary pl-5">
+            <span className="whitespace-nowrap font-display text-5xl font-extrabold tracking-[-0.04em]">~17 s</span>
+            <span className="max-w-[44ch] text-sm text-fg-3">Back to serving after an abrupt machine loss, in standby mode: 15 s to be sure the machine is gone, then about 1 s. Measured, not estimated.</span>
+          </div>
+        </div>
+        <ReliabilityDemo />
+      </Container>
+    </section>
+  );
+}
+
+const protections: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: Cpu, title: "Lowest CPU priority", body: "Shared containers get the smallest CPU weight, so your own programs always win." },
+  { icon: MemoryStick, title: "A memory reserve", body: "The agent offers only what is free beyond a reserve: the larger of 512 MB and a tenth of the memory." },
+  { icon: Zap, title: "Instant eviction", body: "Below the reserve, the newest shared app stops at once and moves to another machine." },
+  { icon: Skull, title: "First to go, if it comes to that", body: "Shared containers are first in line when the kernel runs out of memory." },
+  { icon: Layers, title: "Hard caps", body: "Every container has CPU, memory and process limits, and the offer never exceeds the hardware." },
+];
+
+function ShareLaptop() {
+  return (
+    <section id="share" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+      <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-16">
+        <ProductShot light={desktopLight} dark={desktopDark} alt="The Meshly desktop app: this laptop is sharing 2 cores and 4 GB, with live CPU and memory charts." className="order-2 lg:order-1" />
+        <div className="order-1 flex flex-col gap-8 lg:order-2">
+          <SectionHead eyebrow="For laptop owners" title="Share a laptop without noticing">
+            The Meshly desktop app sets everything up on Windows, shows what runs on your laptop, and pauses with one click. Credits come in for every minute apps run.
+          </SectionHead>
+          <ul className="flex flex-col gap-5">
+            {protections.map((p) => (
+              <li key={p.title} className="flex gap-3.5">
+                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-bg text-fg-2">
+                  <p.icon className="size-3.5" aria-hidden />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">{p.title}</span>
+                  <span className="text-sm text-fg-3">{p.body}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+// The terminal shows what ccloud join really prints (cmd/ccloud).
+function Terminal() {
+  const dim = "text-[#7a7a7a]", ink = "text-[#ededed]";
+  return (
+    <div className="overflow-hidden rounded-2xl border border-[#262626] bg-[#0a0a0a] shadow-lg">
+      <div className="flex items-center gap-2 border-b border-[#1f1f1f] px-4 py-3 text-xs text-[#8f8f8f]">
+        <Server className="size-3.5" aria-hidden />
+        root@lab-server-1
+      </div>
+      <pre className="whitespace-pre-wrap px-5 py-4 font-mono text-[12.5px] leading-[22px] text-[#a3a3a3] [overflow-wrap:anywhere]">
+        <span className="text-[#5c5c5c]">$ </span><span className={ink}>sudo ccloud join --server https://cloud.example.com --key sk_4f0b9a2e71c3</span>{"\n"}
+        This server has 8 cores and 31.3 GB of memory. It can share up to 7.2 cores and 28.2 GB; the rest stays for the system.{"\n"}
+        CPU cores to share [7.2]: <span className={ink}>6</span>{"\n"}
+        Memory to share, in GB [28.2]: <span className={ink}>24</span>{"\n"}
+        <span className={dim}>downloading the agent…</span>{"\n"}
+        <span className={dim}>agent installed and started; waiting for it to join…</span>{"\n"}
+        <span className="text-[#3cc18f]">joined as m_7f3a9c2e: it now shows in the dashboard</span>
+      </pre>
+    </div>
+  );
+}
+
+const orgPoints: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: KeyRound, title: "One key for every server", body: "Servers join with your organization's reusable server key, without an account. Replace it any time; servers that joined stay." },
+  { icon: UserPlus, title: "An invite link for people", body: "Whoever signs up through it becomes a member and can deploy. Admins also run the servers and the members." },
+  { icon: ChartColumn, title: "Usage, without bills", body: "Apps cost no credits inside an organization, and the CPU and memory hours of every app are still recorded." },
+];
+
+function Organizations() {
+  return (
+    <section id="organizations" className="scroll-mt-20 py-24 sm:py-32">
+      <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16">
+        <div className="flex flex-col gap-8">
+          <SectionHead eyebrow="For organizations" title="Your own cloud, on your own servers">
+            Create an organization and you are its admin. It gets a cloud of its own: its servers run only its members' apps, and other users of the platform never see it.
+          </SectionHead>
+          <ul className="flex flex-col gap-5">
+            {orgPoints.map((p) => (
+              <li key={p.title} className="flex gap-3.5">
+                <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-fg-2">
+                  <p.icon className="size-3.5" aria-hidden />
+                </span>
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium">{p.title}</span>
+                  <span className="text-sm text-fg-3">{p.body}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <Terminal />
+      </Container>
+    </section>
+  );
+}
+
+function Pricing() {
+  const row = (t: ReactNode) => (
+    <li className="flex gap-2.5 text-sm text-fg-2">
+      <span className="mt-[7px] size-1.5 shrink-0 rounded-full bg-fg-4" aria-hidden />
+      <span>{t}</span>
+    </li>
+  );
+  return (
+    <section id="pricing" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+      <Container className="flex flex-col gap-14">
+        <SectionHead center eyebrow="Pricing" title="Credits, not invoices">
+          In the community cloud, what one person's app spends, the machine's owner earns. In an organization, nobody pays.
+        </SectionHead>
+        <div className="mx-auto grid w-full max-w-4xl gap-6 md:grid-cols-2">
+          <div className="flex flex-col gap-6 rounded-2xl border border-border bg-bg p-7 shadow-sm">
+            <div className="flex items-center gap-2.5 text-sm font-medium"><Globe className="size-4 text-fg-3" aria-hidden />Community cloud</div>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-extrabold tracking-[-0.04em]">500</span><span className="text-fg-3">credits to start</span></div>
+              <p className="text-sm text-fg-3">Given to every new community account, so you can deploy at once.</p>
+            </div>
+            <ul className="flex flex-col gap-3">
+              {row(<>1 credit a minute for each unit an app reserves: ¼ core or 256 MB, whichever needs more</>)}
+              {row(<>A warm standby copy costs a quarter of that</>)}
+              {row(<>Earn the same rate when apps run on your machines</>)}
+            </ul>
+            <Button size="lg" className="mt-auto w-full" asChild><Link to="/signup">Get started</Link></Button>
+          </div>
+          <div className="flex flex-col gap-6 rounded-2xl border border-border bg-bg p-7">
+            <div className="flex items-center gap-2.5 text-sm font-medium"><Building2 className="size-4 text-fg-3" aria-hidden />Organization cloud</div>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-extrabold tracking-[-0.04em]">Free</span><span className="text-fg-3">on your servers</span></div>
+              <p className="text-sm text-fg-3">For a team, a lab or a class with machines of its own.</p>
+            </div>
+            <ul className="flex flex-col gap-3">
+              {row(<>Runs only on your organization's servers</>)}
+              {row(<>Members join through an invite link</>)}
+              {row(<>Every app's usage is recorded for the admin</>)}
+            </ul>
+            <Button size="lg" variant="secondary" className="mt-auto w-full" asChild><Link to="/signup">Create an organization</Link></Button>
+          </div>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+const faqs: [string, ReactNode][] = [
+  ["Is it safe to share my laptop?", "Shared apps run in their own containers at the lowest CPU priority, with CPU, memory and process limits. The agent keeps a memory reserve for you and stops the newest app the moment you need it. You see sizes and usage, not whose apps they are or what they contain."],
+  ["Can a machine's owner see my app?", "Apps run in isolated containers, but the owner of a machine has root on it, so environment variables are visible to them. Keep secrets out of community deployments, or deploy those apps on your organization's own servers."],
+  ["What happens when a machine goes offline?", "A machine counts as offline after 30 seconds without checking in. A spot app restarts on another machine, a standby app's warm copy takes over in about 17 seconds, and an active app keeps serving from its other copies."],
+  ["What can I deploy?", "Any public container image that listens on a port: an API, a website, a small service. The sizes go from small (¼ core, 256 MB) to large (1 core, 1 GB), and a custom size can be anything from 0.1 core and 128 MB up to 16 cores and 64 GB."],
+  ["Which machines can share capacity?", "Windows laptops and PCs, through the Meshly desktop app (it runs the agent in WSL), and Linux servers with Podman and systemd, through the ccloud command."],
+  ["What does it cost?", "In the community cloud, an app spends 1 credit a minute for each unit it reserves, and new community accounts start with 500 credits. You earn credits by sharing a machine. Inside an organization, apps cost nothing."],
+];
+
+function Faq() {
+  return (
+    <section id="faq" className="scroll-mt-20 py-24 sm:py-32">
+      <Container className="grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-16">
+        <SectionHead eyebrow="FAQ" title="Questions people ask first" />
+        <div className="divide-y divide-border border-y border-border">
+          {faqs.map(([q, a]) => (
+            <details key={q} className="group py-1">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-4 text-md font-medium [&::-webkit-details-marker]:hidden">
+                {q}
+                <ChevronDown className="size-4 shrink-0 text-fg-3 transition-transform duration-200 group-open:rotate-180" aria-hidden />
+              </summary>
+              <p className="pb-5 pr-8 text-base leading-6 text-fg-3">{a}</p>
+            </details>
+          ))}
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+function FinalCta() {
+  return (
+    <section className="pb-24 sm:pb-32">
+      <Container>
+        <div className="relative overflow-hidden rounded-3xl border border-border bg-surface px-6 py-16 text-center shadow-sm sm:py-20">
+          <div className="relative flex flex-col items-center gap-5">
+            <h2 className="max-w-[20ch] font-display text-4xl font-extrabold tracking-[-0.035em] sm:text-[56px] sm:leading-[60px]">Compute together.</h2>
+            <p className="max-w-[52ch] text-lg text-fg-3">Deploy your first image and get its URL, or share a machine and start earning credits.</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-3">
+              <Button size="lg" asChild><Link to="/signup">Get started<ArrowRight /></Link></Button>
+              <Button size="lg" variant="ghost" asChild><Link to="/login">Log in</Link></Button>
+            </div>
+          </div>
+        </div>
+      </Container>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="border-t border-border">
+      <Container className="flex flex-col gap-6 py-10 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col items-start gap-2">
+          <Wordmark className="h-5" />
+          <span className="text-sm text-fg-3">Built from unused capacity. Designed for developers.</span>
+        </div>
+        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-3">
+          {nav.map(([label, href]) => <a key={href} href={href} className="hover:text-fg">{label}</a>)}
+          <Link to="/login" className="hover:text-fg">Log in</Link>
+          <Link to="/signup" className="hover:text-fg">Sign up</Link>
+        </nav>
+      </Container>
+    </footer>
+  );
+}
+
+export function Landing() {
+  useEffect(() => {
+    document.title = "Meshly — Compute together";
+    return () => {
+      document.title = "Meshly";
+    };
+  }, []);
+  return (
+    <div className="min-h-full bg-bg">
+      <Nav />
+      <main>
+        <Hero />
+        <Problem />
+        <HowItWorks />
+        <Reliability />
+        <ShareLaptop />
+        <Organizations />
+        <Pricing />
+        <Faq />
+        <FinalCta />
+      </main>
+      <Footer />
+    </div>
+  );
+}

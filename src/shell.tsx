@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { Logo } from "./components/logo";
+import { Logo, Wordmark } from "./components/logo";
 import { Button } from "./components/ui/button";
 import { Sheet } from "./components/ui/dialog";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, MenuSeparator, MenuTrigger } from "./components/ui/menu";
@@ -69,9 +69,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label="Open navigation">
             <MenuIcon />
           </Button>
-          <Link to="/" className="flex items-center gap-2 font-semibold tracking-[-0.01em]">
-            <Logo className="size-6" />
-            Community Cloud
+          <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
+            <Wordmark className="h-[22px]" />
           </Link>
         </header>
         <main className="min-w-0 flex-1">
@@ -126,9 +125,8 @@ function Sidebar() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 shrink-0 items-center px-4">
-        <Link to="/" className="flex items-center gap-2.5 rounded-md text-base font-semibold tracking-[-0.01em]">
-          <Logo className="size-6" />
-          Community Cloud
+        <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
+          <Wordmark className="h-[22px]" />
         </Link>
       </div>
       <div className="px-3 pb-2">
@@ -147,13 +145,13 @@ function Sidebar() {
                     className={({ isActive }) =>
                       cn(
                         "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium transition-colors duration-100 pointer-coarse:h-11",
-                        isActive ? "bg-surface-3 text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+                        isActive ? "bg-accent-soft text-accent-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
                       )
                     }
                   >
                     {({ isActive }) => (
                       <>
-                        <it.icon className={cn("size-4 shrink-0", isActive ? "text-fg" : "text-fg-3")} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden />
+                        <it.icon className={cn("size-4 shrink-0", isActive ? "text-accent-fg" : "text-fg-3")} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden />
                         {it.label}
                       </>
                     )}
