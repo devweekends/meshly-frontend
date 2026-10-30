@@ -2,7 +2,7 @@ import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, Repeat, Shie
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Deployment, Failover, Point, Pool } from "../api";
+import { api, Deployment, Failover, Point, Pool, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -164,6 +164,189 @@ function RunningOn({ copies }: { copies: Deployment["copies"] }) {
   );
 }
 
+// --- secrets: where each one goes depends on the cloud (internal/cp/secrets.go).
+// An organization's servers get every secret in the container. In the community
+// cloud an API key stays in Meshly (the app gets a stand-in key and its calls go
+// through /egress); a secret the app uses itself goes in, readable by the
+// machine's owner.
+
+interface SecretRow { name: string; value: string; api: boolean; host: string; urlEnv: string; urlPath: string }
+
+const blankSecret = (api: boolean): SecretRow => ({ name: "", value: "", api, host: "", urlEnv: "", urlPath: "" });
+
+// Well-known APIs: the usual name of their key, their host, and the variable
+// their SDK reads for its address (where it has one).
+const keyPresets: [string, Omit<SecretRow, "value" | "api">][] = [
+  ["OpenAI", { name: "OPENAI_API_KEY", host: "api.openai.com", urlEnv: "OPENAI_BASE_URL", urlPath: "/v1" }],
+  ["Anthropic", { name: "ANTHROPIC_API_KEY", host: "api.anthropic.com", urlEnv: "ANTHROPIC_BASE_URL", urlPath: "" }],
+  ["Gemini", { name: "GEMINI_API_KEY", host: "generativelanguage.googleapis.com", urlEnv: "", urlPath: "" }],
+  ["Stripe", { name: "STRIPE_SECRET_KEY", host: "api.stripe.com", urlEnv: "", urlPath: "" }],
+];
+
+const varName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const hostName = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const cleanHost = (h: string) => h.trim().toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, "");
+
+function secretProblem(rows: SecretRow[], envNames: string[]): string {
+  const taken = new Set(envNames);
+  for (const r of rows) {
+    const n = r.name.trim();
+    if (!varName.test(n)) return `"${n || "(empty)"}" is not a valid secret name.`;
+    if (taken.has(n)) return `${n} is set twice.`;
+    taken.add(n);
+    if (!r.value) return `${n} has no value.`;
+    if (!r.api) continue;
+    if (!hostName.test(cleanHost(r.host))) return `${n}: enter the API's host, such as api.openai.com.`;
+    const v = r.urlEnv.trim();
+    if (!v) continue;
+    if (!varName.test(v)) return `"${v}" is not a valid variable name.`;
+    if (taken.has(v)) return `${v} is set twice.`;
+    taken.add(v);
+    if (r.urlPath.trim() && !/^\/\S*$/.test(r.urlPath.trim())) return `${n}: the address path starts with /, such as /v1.`;
+  }
+  return "";
+}
+
+const secretBody = (rows: SecretRow[]) =>
+  rows.map((r) => ({
+    name: r.name.trim(),
+    value: r.value,
+    ...(r.api ? { host: cleanHost(r.host), ...(r.urlEnv.trim() ? { url_env: r.urlEnv.trim(), url_path: r.urlPath.trim() } : {}) } : {}),
+  }));
+
+function SecretsEditor({ rows, onChange, toOrg, cloudName, egress }: {
+  rows: SecretRow[];
+  onChange: (rows: SecretRow[]) => void;
+  toOrg: boolean;
+  cloudName: string;
+  egress: string;
+}) {
+  const set = (i: number, patch: Partial<SecretRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-sm font-medium">Secrets</h2>
+        <p className="text-sm text-fg-3">
+          {toOrg
+            ? `Stored encrypted and never shown again. They go into your app's container on ${cloudName}'s own servers.`
+            : "Stored encrypted and never shown again. An API key stays in Meshly: your app gets a stand-in key, and Meshly adds the real one to its calls. A secret your app uses itself, such as a signing key or a database password, goes into the container."}
+        </p>
+      </div>
+      {rows.map((r, i) => (
+        <div key={i} className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
+          <div className="flex items-center gap-2">
+            <Segmented label={`Secret ${i + 1}: kind`} value={r.api ? "api" : "app"} onChange={(v) => set(i, { api: v === "api" })}
+              options={[["api", "API key"], ["app", "Used by the app"]]} />
+            <Button variant="ghost" size="icon" className="ml-auto" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={`Remove secret ${i + 1}`}>
+              <X />
+            </Button>
+          </div>
+          {r.api && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
+              Fill in for
+              {keyPresets.map(([label, p]) => (
+                <Button key={label} variant="secondary" size="sm" onClick={() => set(i, p)}>{label}</Button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input aria-label={`Secret ${i + 1} name`} placeholder="NAME" className="font-mono text-[13px] sm:flex-[2]" value={r.name} spellCheck={false} autoComplete="off"
+              onChange={(e) => set(i, { name: e.target.value })} />
+            <Input aria-label={`Secret ${i + 1} value`} type="password" placeholder="value" className="font-mono text-[13px] sm:flex-[3]" value={r.value} spellCheck={false} autoComplete="new-password"
+              onChange={(e) => set(i, { value: e.target.value })} />
+          </div>
+          {r.api && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="API host" htmlFor={`secret-host-${i}`} hint="The only place this key is ever sent." className="sm:col-span-3">
+                <Input id={`secret-host-${i}`} placeholder="api.openai.com" className="font-mono text-[13px]" value={r.host} spellCheck={false} autoComplete="off"
+                  onChange={(e) => set(i, { host: e.target.value })} />
+              </Field>
+              <Field label="Address variable" optional htmlFor={`secret-urlenv-${i}`} hint="Set to the API's address, for SDKs that read one." className="sm:col-span-2">
+                <Input id={`secret-urlenv-${i}`} placeholder="OPENAI_BASE_URL" className="font-mono text-[13px]" value={r.urlEnv} spellCheck={false} autoComplete="off"
+                  onChange={(e) => set(i, { urlEnv: e.target.value })} />
+              </Field>
+              <Field label="Path" optional htmlFor={`secret-urlpath-${i}`}>
+                <Input id={`secret-urlpath-${i}`} placeholder="/v1" className="font-mono text-[13px]" value={r.urlPath} spellCheck={false} autoComplete="off"
+                  onChange={(e) => set(i, { urlPath: e.target.value })} />
+              </Field>
+            </div>
+          )}
+          {r.api && !toOrg && (
+            <p className="text-xs text-fg-3 [overflow-wrap:anywhere]">
+              Your app sees a stand-in key.{" "}
+              {r.urlEnv.trim()
+                ? <><span className="font-mono">{r.urlEnv.trim()}</span> is set to <span className="font-mono">{egress}{r.urlPath.trim()}</span>, so its calls reach the API through Meshly.</>
+                : <>Point your SDK at <span className="font-mono">{egress}</span> instead of <span className="font-mono">https://{cleanHost(r.host) || "the API's host"}</span>.</>}
+            </p>
+          )}
+          {!r.api && !toOrg && (
+            <Notice tone="warn">The owner of the machine running your app can read this value. For private data, deploy to an organization's own servers.</Notice>
+          )}
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" size="sm" onClick={() => onChange([...rows, blankSecret(true)])}><Plus />Add API key</Button>
+        <Button variant="secondary" size="sm" onClick={() => onChange([...rows, blankSecret(false)])}><Plus />Add secret</Button>
+      </div>
+    </div>
+  );
+}
+
+const secretWhere: Record<SecretInfo["where"], string> = {
+  "control-plane": "Kept in Meshly",
+  container: "In the container",
+  visible: "Readable by the machine's owner",
+};
+
+// SecretList: an app's secrets after deployment. An API key kept in Meshly can
+// be changed in place: the next call uses the new value, with no restart.
+function SecretList({ d }: { d: Deployment }) {
+  const [editing, setEditing] = useState("");
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (name: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/v1/deployments/${d.name}/secrets/${name}`, { method: "PUT", body: { value } });
+      toast.success(`${name} changed: the next call uses it`);
+      setEditing("");
+      setValue("");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {(d.secrets ?? []).map((x) => (
+        <div key={x.name} className="flex flex-col gap-2 rounded-md border border-border bg-surface-2/50 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-[12.5px] text-fg">{x.name}</span>
+            <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
+            {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
+            {x.where === "control-plane" && (
+              <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
+            )}
+            {x.where === "control-plane" && editing !== x.name && (
+              <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setEditing(x.name); setValue(""); }}>Change key</Button>
+            )}
+          </div>
+          {editing === x.name && (
+            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (value) save(x.name); }}>
+              <Input type="password" aria-label={`New value for ${x.name}`} placeholder="New value" className="font-mono text-[13px] sm:flex-1" value={value}
+                autoComplete="new-password" autoFocus onChange={(e) => setValue(e.target.value)} />
+              <div className="flex gap-2">
+                <Button type="submit" size="sm" loading={busy} disabled={!value}>Save</Button>
+                <Button variant="ghost" size="sm" onClick={() => setEditing("")}>Cancel</Button>
+              </div>
+            </form>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // --- new deployment: a short wizard with a live summary beside it
 
 const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
@@ -182,6 +365,7 @@ export function DeployNew() {
   const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
   const [replicas, setReplicas] = useState(2);
   const [env, setEnv] = useState<[string, string][]>([["", ""]]);
+  const [secrets, setSecrets] = useState<SecretRow[]>([]);
   const [lease, setLease] = useState(0);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -216,6 +400,8 @@ export function DeployNew() {
     if (s === 3) {
       const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
       if (bad) return `"${bad[0]}" is not a valid variable name.`;
+      const problem = secretProblem(secrets, Object.keys(envObj));
+      if (problem) return problem;
     }
     return "";
   };
@@ -232,7 +418,7 @@ export function DeployNew() {
     try {
       await api("/api/v1/deployments", {
         method: "POST",
-        body: { name, image: image.trim(), port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, lease_minutes: lease },
+        body: { name, image: image.trim(), port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(secrets), lease_minutes: lease },
       });
       toast.success(`${name} is deploying`);
       nav(`/deploy/${name}`);
@@ -366,6 +552,9 @@ export function DeployNew() {
                   <div>
                     <Button variant="secondary" size="sm" onClick={() => setEnv([...env, ["", ""]])}><Plus />Add variable</Button>
                   </div>
+                  <div className="mt-2 border-t border-border pt-6">
+                    <SecretsEditor rows={secrets} onChange={setSecrets} toOrg={toOrg} cloudName={targetName} egress={`${me?.public_url ?? ""}/egress`} />
+                  </div>
                 </div>
               )}
               {step === 4 && (
@@ -378,6 +567,16 @@ export function DeployNew() {
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
                     ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
+                    ["Secrets", secrets.length ? (
+                      <div className="flex flex-col gap-1">
+                        {secrets.map((r) => (
+                          <div key={r.name} className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[12.5px]">{r.name.trim()}</span>
+                            <Tag>{toOrg ? secretWhere.container : r.api ? secretWhere["control-plane"] : secretWhere.visible}</Tag>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <span className="text-fg-3">None</span>],
                     ...(toOrg ? [["Lease", lease ? `${lease / 60} h` : "No end"] as [string, ReactNode]] : []),
                     ["Estimated cost", toOrg ? "None · organization servers" : `${cost} credits an hour`],
                   ]}
@@ -402,6 +601,7 @@ export function DeployNew() {
               <SummaryRow k="Size" v={sizeLabel} />
               <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
               <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
+              <SummaryRow k="Secrets" v={secrets.length || <span className="text-fg-4">None</span>} />
             </dl>
             <div className="border-t border-border pt-4">
               {toOrg ? (
@@ -726,6 +926,7 @@ function Settings({ d }: { d: Deployment }) {
                   </div>
                 ) : <span className="text-fg-3">None</span>,
               ],
+              ["Secrets", d.secrets?.length ? <SecretList d={d} /> : <span className="text-fg-3">None</span>],
             ]}
           />
         </CardBody>

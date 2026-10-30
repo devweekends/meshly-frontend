@@ -162,6 +162,7 @@ export interface Deployment {
   mode: "spot" | "standby" | "active";
   replicas: number;
   env?: Record<string, string>;
+  secrets?: SecretInfo[];
   url?: string;
   status: DeployStatus;
   detail?: string;
@@ -174,6 +175,20 @@ export interface Deployment {
   copies: Copy[];
   logs?: string;
   failovers?: Failover[];
+}
+
+// A secret as the control plane shows it: never its value. Where it is:
+// control-plane (a community API key: the app has a stand-in key and calls go
+// through /egress), container (an organization's own servers), or visible (a
+// community app uses it itself: the machine's owner can read it).
+export interface SecretInfo {
+  name: string;
+  host?: string;
+  url_env?: string;
+  url_path?: string;
+  where: "control-plane" | "container" | "visible";
+  uses: number;
+  last_used?: number;
 }
 
 export interface Point {
