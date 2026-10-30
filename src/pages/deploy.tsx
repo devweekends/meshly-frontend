@@ -1,8 +1,8 @@
-import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, Repeat, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Deployment, Failover, Point, Pool, SecretInfo } from "../api";
+import { api, Deployment, Failover, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -17,7 +17,7 @@ import { StatusBadge, Tag, toneOf } from "../components/ui/status";
 import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
-import { ago, cores, credits, mem, stamp, when } from "../format";
+import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
@@ -659,6 +659,7 @@ export function DeploymentPage() {
     );
   const fo = d.failovers?.length ?? 0;
   const tone = toneOf(d.status);
+  const canRedeploy = d.kind === "service" && d.status !== "expired";
   return (
     <>
       <PageHeader
@@ -676,13 +677,18 @@ export function DeploymentPage() {
             <span>Created {ago(d.created)}</span>
           </>
         }
-        actions={d.url && (
-          <Button variant="secondary" asChild>
-            <a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a>
-          </Button>
+        actions={(canRedeploy || d.url) && (
+          <>
+            {canRedeploy && <RedeployButton d={d} />}
+            {d.url && (
+              <Button variant="secondary" asChild>
+                <a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a>
+              </Button>
+            )}
+          </>
         )}
       />
-      {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" ? "warn" : "info"}>{d.detail}</Notice>}
+      {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" || d.update_error ? "warn" : "info"}>{d.detail}</Notice>}
       <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
         <TabList tabs={[
           ["overview", "Overview"],
@@ -720,13 +726,21 @@ function Overview({ d }: { d: Deployment }) {
             <EmptyState title="No copy placed yet" description="The scheduler is looking for a machine with room for this size." className="py-10" />
           ) : (
             <Table>
-              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th>State</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
+              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
               <tbody>
                 {d.copies.map((c) => (
                   <Tr key={c.id}>
                     <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
                     <Td><StatusBadge s={c.role} /></Td>
                     <Td className="font-medium">{c.machine}</Td>
+                    <Td className="hidden md:table-cell">
+                      {c.digest ? (
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
+                          {build(c.digest)}
+                          {d.rollout && c.digest === d.digest && liveCopy(c) && <Tag>new</Tag>}
+                        </span>
+                      ) : <span className="text-fg-4">—</span>}
+                    </Td>
                     <Td>
                       <div className="flex flex-col items-start gap-1">
                         <StatusBadge s={c.state} />
@@ -875,6 +889,33 @@ export function FailoverTable({ fos }: { fos: Failover[] }) {
   );
 }
 
+// RedeployButton asks the registry again what the image's tag points to: a new
+// build replaces the copies one at a time, at the same address.
+function RedeployButton({ d }: { d: Deployment }) {
+  const [busy, setBusy] = useState(false);
+  const redeploy = async () => {
+    setBusy(true);
+    try {
+      const r = await api<RedeployResult>(`/api/v1/deployments/${d.name}/redeploy`, { method: "POST" });
+      if (r.updated && r.rolling)
+        toast.success(`Updating ${d.name} to build ${build(r.digest)}`, {
+          description: "Each new copy serves before an old one stops, at the same address. If the new build fails, the app stays on the old one.",
+        });
+      else if (r.updated) toast.success(`${d.name} starts on build ${build(r.digest)}`);
+      else if (r.rolling) toast(`${d.name} is already updating to build ${build(r.digest)}`);
+      else toast(`${d.name} already runs the newest build of ${d.image}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Tooltip content="Check the image again: if its tag points to a new build, switch to it at the same address">
+      <Button variant="secondary" onClick={redeploy} loading={busy}><RefreshCw />Redeploy</Button>
+    </Tooltip>
+  );
+}
+
 function Settings({ d }: { d: Deployment }) {
   const nav = useNavigate();
   const confirm = useConfirm();
@@ -908,6 +949,18 @@ function Settings({ d }: { d: Deployment }) {
           <Details
             items={[
               ["Image", <span className="font-mono text-[12.5px]">{d.image}</span>],
+              [
+                "Build",
+                d.digest ? (
+                  <span className="flex flex-wrap items-center gap-x-2">
+                    <span className="flex items-center gap-0.5">
+                      <span className="font-mono text-[12.5px]" title={d.digest}>{build(d.digest)}</span>
+                      <InlineCopy text={d.digest} label="Copy digest" />
+                    </span>
+                    {d.digest_at ? <span className="text-fg-3">since {when(d.digest_at)}</span> : null}
+                  </span>
+                ) : <span className="text-fg-3">Not pinned: machines run the image's tag</span>,
+              ],
               ["Port", d.port ?? "—"],
               ["Cloud", d.org_name || "Community cloud"],
               ["Created", when(d.created)],
