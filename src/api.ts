@@ -134,6 +134,7 @@ export interface Copy {
   error?: string;
   started?: number;
   updated: number;
+  digest?: string; // the build it runs
 }
 
 export interface Failover {
@@ -175,6 +176,16 @@ export interface Deployment {
   copies: Copy[];
   logs?: string;
   failovers?: Failover[];
+  digest?: string; // the build every copy should run; absent: never pinned
+  digest_at?: number;
+  rollout?: { done: number; of: number; since: number }; // a redeploy under way
+  update_error?: string; // why the last redeploy was rolled back
+}
+
+export interface RedeployResult {
+  updated: boolean;
+  rolling: boolean;
+  digest: string;
 }
 
 // A secret as the control plane shows it: never its value. Where it is:

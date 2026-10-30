@@ -22,6 +22,8 @@ export function dur(ms: number) {
 }
 
 export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "—");
+// build is an image digest as people read it: its first 12 hex digits.
+export const build = (digest?: string) => (digest ? digest.replace(/^sha256:/, "").slice(0, 12) : "");
 
 // stamp: a short date and time for tables ("Oct 29, 14:05").
 export const stamp = (ms?: number) =>
