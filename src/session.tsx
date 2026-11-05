@@ -61,9 +61,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 export const useSession = () => useContext(Ctx);
 
 // Kinds of account: the community cloud's people, and an organization's
-// admins and members. The platform admin is is_admin on top of one of these.
+// admins, server maintainers and members. The platform admin is is_admin on
+// top of one of these.
 export const inOrg = (u?: Account) => !!u?.org_id;
 export const runsOrg = (u?: Account) => !!u?.org_id && u.org_role === "admin";
+export const maintainsServers = (u?: Account) => !!u?.org_id && u.org_role === "maintainer";
+
+// orgRoleName is how pages name a role in an organization.
+export const orgRoleName = (u?: Account) =>
+  u?.org_role === "admin" ? "Organization admin" : u?.org_role === "maintainer" ? "Server maintainer" : "Member";
 
 // cloudName is how the top bar and pages name a cloud.
 export function cloudName(cloud: string, orgs: Org[]) {

@@ -7,7 +7,7 @@ import { Logo } from "./components/logo";
 import { ConfirmProvider } from "./components/ui/confirm";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { useTheme } from "./lib/theme";
-import { inOrg, runsOrg, SessionProvider, useSession } from "./session";
+import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
 import { Login, Signup } from "./pages/auth";
 import { Landing } from "./pages/landing";
@@ -15,26 +15,30 @@ import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
-import { OrgMembers, OrgServers, UsagePage } from "./pages/org";
+import { MyServers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 
 // Home: visitors see the landing page; an organization's admin lands on its
-// overview, a member on their apps, and in the community cloud the role picks.
+// overview, a server maintainer on their servers, a member on their apps, and
+// in the community cloud the role picks.
 function Home() {
   const { me } = useSession();
   if (!me) return <Landing />;
   const u = me.user;
   if (runsOrg(u)) return <Navigate to="/org" replace />;
+  if (maintainsServers(u)) return <Navigate to="/servers" replace />;
   return <Navigate to={!inOrg(u) && u.role === "provider" ? "/provide" : "/deploy"} replace />;
 }
 
 // Guard: signed in, and for some pages the platform admin, an organization's
-// admin, or a community account (providing machines and credits).
-function Guard({ admin, org, community, children }: { admin?: boolean; org?: boolean; community?: boolean; children: JSX.Element }) {
+// admin, a server maintainer, or a community account (providing machines and
+// credits).
+function Guard({ admin, org, maintainer, community, children }: { admin?: boolean; org?: boolean; maintainer?: boolean; community?: boolean; children: JSX.Element }) {
   const { me, loading } = useSession();
   if (loading) return <Splash />;
   if (!me) return <Navigate to="/login" replace />;
   const u = me.user;
-  if ((admin && !u.is_admin) || (org && !runsOrg(u)) || (community && inOrg(u))) return <Navigate to="/" replace />;
+  if ((admin && !u.is_admin) || (org && !runsOrg(u)) || (maintainer && !maintainsServers(u)) || (community && inOrg(u)))
+    return <Navigate to="/" replace />;
   return <Shell>{children}</Shell>;
 }
 
@@ -68,6 +72,8 @@ function App() {
       <Route path="/provide/add" element={<Guard community><AddMachine /></Guard>} />
       <Route path="/provide/:id" element={<Guard community><MachinePage /></Guard>} />
       <Route path="/credits" element={<Guard community><CreditsPage /></Guard>} />
+      <Route path="/servers" element={<Guard maintainer><MyServers /></Guard>} />
+      <Route path="/servers/:id" element={<Guard maintainer><MachinePage server /></Guard>} />
       <Route path="/org" element={<Guard org><AdminOverview /></Guard>} />
       <Route path="/org/servers" element={<Guard org><OrgServers /></Guard>} />
       <Route path="/org/servers/:id" element={<Guard org><MachinePage server /></Guard>} />

@@ -17,7 +17,7 @@ import { StatusBadge } from "../components/ui/status";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, dur, mem, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { useSession } from "../session";
+import { runsOrg, useSession } from "../session";
 
 export function ProvideHome() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 4000);
@@ -201,10 +201,12 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
 const windows: [string, string][] = [["60", "1 h"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
 
 // MachinePage: one shared machine, for its provider; with server, one of an
-// organization's servers, for its admin (servers join again with the server key).
+// organization's servers, for its admin or the server maintainer whose key it
+// joined with (servers join again with that key).
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
-  const back = server ? { to: "/org/servers", label: "Servers" } : { to: "/provide", label: "Machines" };
+  const { me } = useSession();
+  const back = !server ? { to: "/provide", label: "Machines" } : runsOrg(me?.user) ? { to: "/org/servers", label: "Servers" } : { to: "/servers", label: "My servers" };
   const nav = useNavigate();
   const confirm = useConfirm();
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000, [id]);
@@ -245,7 +247,7 @@ export function MachinePage({ server }: { server?: boolean }) {
   const withdraw = async () => {
     const ok = await confirm({
       title: server ? `Remove ${label}?` : `Stop sharing ${label}?`,
-      description: `The machine leaves the pool and its apps move to other machines at once.${server ? " To bring it back, join it again with the server key." : ""}`,
+      description: `The machine leaves the pool and its apps move to other machines at once.${server ? " To bring it back, join it again with a server key." : ""}`,
       confirmLabel: server ? "Remove server" : "Stop sharing",
       destructive: true,
     });
@@ -267,7 +269,7 @@ export function MachinePage({ server }: { server?: boolean }) {
           <>
             <span>{c.os || "Not joined yet"}</span>
             <span>{c.org_name || "Community cloud"}</span>
-            <span>{c.provider ? `Provided by ${c.provider}` : "Joined with the server key"}</span>
+            <span>{c.provider ? `${server ? "Maintained" : "Provided"} by ${c.provider_name || c.provider}` : server ? "Nobody maintains it" : "No provider"}</span>
             {c.last_seen ? <span>Checked in {ago(c.last_seen)}</span> : null}
           </>
         }
@@ -323,7 +325,7 @@ export function MachinePage({ server }: { server?: boolean }) {
       <Card className="border-bad/25">
         <CardHeader
           title={server ? "Remove this server" : "Stop sharing"}
-          description={`The machine leaves the pool and its apps move elsewhere at once.${server ? " To bring it back, join it again with the server key." : ""}`}
+          description={`The machine leaves the pool and its apps move elsewhere at once.${server ? " To bring it back, join it again with a server key." : ""}`}
         />
         <CardBody>
           <Button variant="danger-outline" onClick={withdraw}><Unplug />{server ? "Remove this server" : "Stop sharing this machine"}</Button>

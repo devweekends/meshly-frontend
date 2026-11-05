@@ -1,7 +1,8 @@
 import { Activity, RefreshCw, Server, Trash2, Users } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Capacity, Member, OrgDetail, Usage } from "../api";
+import { api, Capacity, Member, OrgDetail, OrgRole, ServerKey, Usage } from "../api";
 import { CapacityMemory, taking } from "../components/capacity";
 import { PageHeader, Stat, Stats, StepList } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -16,37 +17,79 @@ import { ago, cores, day, mem } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, runsOrg, useSession } from "../session";
 
-// An organization's admin: its servers (joined with the server key through
-// the CLI), its members (joined with the invite link), and what everyone used.
+// An organization. Its admin sees every server (whoever's key it joined with),
+// every person (server maintainers and members, joined through the invite
+// links) and what everyone used. A server maintainer sees the servers they
+// joined with their own key. The admin may bring servers too, with theirs.
 
-export function OrgServers() {
+// ServerKeyCard: how a person adds their own servers, with their own key.
+function ServerKeyCard({ description }: { description: string }) {
   const { me } = useSession();
-  const nav = useNavigate();
   const confirm = useConfirm();
-  const org = usePoll(() => api<OrgDetail>("/api/v1/org"), 60000);
-  const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
-  const d = org.data;
-  const list = caps.data ?? [];
-  const live = list.filter(taking);
+  const k = usePoll(() => api<ServerKey>("/api/v1/org/server-key"), 60000);
+  const d = k.data;
   const replace = async () => {
     const ok = await confirm({
-      title: "Replace the server key?",
-      description: "Servers that already joined stay. The old key stops working, so update any scripts that use it.",
+      title: "Replace your server key?",
+      description: "Your servers that already joined stay. The old key stops working, so update any scripts that use it.",
       confirmLabel: "Replace key",
     });
     if (!ok) return;
     try {
       await api("/api/v1/org/server-key", { method: "POST" });
-      toast.success("The server key was replaced");
-      org.reload();
+      toast.success("Your server key was replaced");
+      k.reload();
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
+  return (
+    <Card>
+      <CardHeader title="Add a server" description={description} />
+      <CardBody className="p-6">
+        {k.error ? (
+          <Notice tone="bad" title="Could not load your server key" onRetry={k.reload}>{k.error}</Notice>
+        ) : !d ? (
+          <div className="flex flex-col gap-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10 w-full" /><Skeleton className="h-4 w-32" /><Skeleton className="h-10 w-full" /></div>
+        ) : (
+          <StepList
+            steps={[
+              {
+                title: "Install the CLI",
+                body: me?.downloads["ccloud-linux-amd64"] ? <CopyField prompt text={d.download} label="Copy install command" /> : <p className="text-fg-3">This control plane has no CLI to download yet: build it with scripts/package-provider.sh.</p>,
+              },
+              { title: <>Join {d.org_name} with your key</>, body: <CopyField prompt text={d.join_command} label="Copy join command" /> },
+            ]}
+          />
+        )}
+      </CardBody>
+      <CardFooter>
+        <span className="text-sm text-fg-3">Your key works for any number of servers until you replace it. It is yours alone: don't share it.</span>
+        <Button variant="secondary" size="sm" onClick={replace} disabled={!d}><RefreshCw />Replace my key</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+// ServersList: servers with their health and use; owners adds whose key each
+// joined with. Rows open the server's page under base.
+function ServersList({ list, loading, error, reload, base, owners }: {
+  list: Capacity[];
+  loading: boolean;
+  error?: string;
+  reload: () => void;
+  base: string;
+  owners?: boolean;
+}) {
+  const { me } = useSession();
+  const nav = useNavigate();
+  const confirm = useConfirm();
+  const live = list.filter(taking);
   const remove = async (c: Capacity) => {
+    const mine = c.provider === me?.user.email;
     const ok = await confirm({
       title: `Remove ${c.machine_name || c.name}?`,
-      description: "Its apps move to your other servers. To bring it back, join it again with the server key.",
+      description: `Its apps move to the organization's other servers. To bring it back, join it again with ${mine ? "your" : `${c.provider_name || "its owner"}'s`} server key.`,
       confirmLabel: "Remove server",
       destructive: true,
     });
@@ -54,57 +97,40 @@ export function OrgServers() {
     try {
       await api(`/api/v1/capacity/${c.id}`, { method: "DELETE" });
       toast.success(`${c.machine_name || c.name} was removed`);
-      caps.reload();
+      reload();
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
   return (
     <>
-      <PageHeader title="Servers" description={`${d?.name ?? "Your organization"}'s own pool: your members' apps run only on these servers.`} />
-      <Card>
-        <CardHeader
-          title="Add a server"
-          description="On any Linux server with Podman and systemd, as root. Give these commands to whoever runs the server: it asks how much CPU and memory to share, and shows up below once it joins."
-        />
-        <CardBody className="p-6">
-          {!d ? (
-            <div className="flex flex-col gap-3"><Skeleton className="h-4 w-32" /><Skeleton className="h-10 w-full" /><Skeleton className="h-4 w-32" /><Skeleton className="h-10 w-full" /></div>
-          ) : (
-            <StepList
-              steps={[
-                {
-                  title: "Install the CLI",
-                  body: me?.downloads["ccloud-linux-amd64"] ? <CopyField prompt text={d.download} label="Copy install command" /> : <p className="text-fg-3">This control plane has no CLI to download yet: build it with scripts/package-provider.sh.</p>,
-                },
-                { title: <>Join {d.name}</>, body: <CopyField prompt text={d.join_command} label="Copy join command" /> },
-              ]}
-            />
-          )}
-        </CardBody>
-        <CardFooter>
-          <span className="text-sm text-fg-3">The key works for any number of servers until you replace it.</span>
-          <Button variant="secondary" size="sm" onClick={replace} disabled={!d}><RefreshCw />Replace the key</Button>
-        </CardFooter>
-      </Card>
       <Stats>
-        <Stat label="Servers taking work" value={live.length} hint={`of ${list.length}`} loading={caps.loading} />
-        <Stat label="Memory free" value={mem(live.reduce((a, c) => a + c.free_mem_mb, 0))} hint={`of ${mem(live.reduce((a, c) => a + c.alloc_mem_mb, 0))} shared`} loading={caps.loading} />
-        <Stat label="App copies running" value={list.reduce((a, c) => a + c.apps, 0)} loading={caps.loading} />
+        <Stat label="Servers taking work" value={live.length} hint={`of ${list.length}`} loading={loading} />
+        <Stat label="Memory free" value={mem(live.reduce((a, c) => a + c.free_mem_mb, 0))} hint={`of ${mem(live.reduce((a, c) => a + c.alloc_mem_mb, 0))} shared`} loading={loading} />
+        <Stat label="App copies running" value={list.reduce((a, c) => a + c.apps, 0)} loading={loading} />
       </Stats>
-      {caps.error && <Notice tone="bad" title="Could not load the servers" onRetry={caps.reload}>{caps.error}</Notice>}
+      {error && <Notice tone="bad" title="Could not load the servers" onRetry={reload}>{error}</Notice>}
       <Card>
-        {caps.loading ? (
-          <TableSkeleton rows={3} cols={6} />
+        {loading ? (
+          <TableSkeleton rows={3} cols={owners ? 7 : 6} />
         ) : !list.length ? (
           <EmptyState icon={<Server />} title="No servers yet" description="Run the two commands above on a server. It shows up here as soon as it joins." />
         ) : (
           <Table>
-            <thead><tr><Th>Server</Th><Th>Status</Th><Th>Free memory</Th><Th>CPU shared</Th><Th num>Apps</Th><Th>Last check-in</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>Server</Th>{owners && <Th>Maintained by</Th>}<Th>Status</Th><Th>Free memory</Th><Th>CPU shared</Th><Th num>Apps</Th><Th>Last check-in</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {list.map((c) => (
-                <Tr key={c.id} onClick={() => nav(`/org/servers/${c.id}`)}>
-                  <Td><Cell2 top={<Link to={`/org/servers/${c.id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{c.machine_name || c.name}</Link>} sub={c.os || "Not joined yet"} /></Td>
+                <Tr key={c.id} onClick={() => nav(`${base}/${c.id}`)}>
+                  <Td><Cell2 top={<Link to={`${base}/${c.id}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{c.machine_name || c.name}</Link>} sub={c.os || "Not joined yet"} /></Td>
+                  {owners && (
+                    <Td>
+                      {c.provider ? (
+                        <Cell2 top={<>{c.provider_name || c.provider}{c.provider === me?.user.email && <Tag className="ml-2">You</Tag>}</>} sub={c.provider} />
+                      ) : (
+                        <span className="text-fg-3">Nobody</span>
+                      )}
+                    </Td>
+                  )}
                   <Td>
                     <div className="flex flex-col items-start gap-1">
                       <StatusBadge s={c.status} />
@@ -130,12 +156,100 @@ export function OrgServers() {
   );
 }
 
+// OrgServers: every server of the organization, for its admin, who can pick
+// one person's.
+export function OrgServers() {
+  const { me } = useSession();
+  const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
+  const [owner, setOwner] = useState("all");
+  const all = caps.data ?? [];
+  const owners = [...new Map(all.filter((c) => c.provider).map((c) => [c.provider, c.provider_name || c.provider])).entries()];
+  const list = owner === "all" ? all : all.filter((c) => c.provider === owner);
+  const org = me?.user.org_name ?? "Your organization";
+  return (
+    <>
+      <PageHeader
+        title="Servers"
+        description={`${org}'s own pool: every server its people joined. Everyone's apps run only on these servers.`}
+        actions={owners.length > 1 && (
+          <Select size="sm" label="Whose servers" value={owner} onChange={setOwner} className="w-56"
+            options={[{ value: "all", label: "Everyone's servers" }, ...owners.map(([email, name]) => ({ value: email, label: email === me?.user.email ? `${name} (you)` : name }))]} />
+        )}
+      />
+      <ServerKeyCard description={`On any Linux server with Podman and systemd, as root: it asks how much CPU and memory to share and shows up below once it joins, as yours. Server maintainers add theirs with their own key: invite them under Members.`} />
+      <ServersList list={list} loading={caps.loading} error={caps.error} reload={caps.reload} base="/org/servers" owners />
+    </>
+  );
+}
+
+// MyServers: a server maintainer's own servers, and their key to add more.
+export function MyServers() {
+  const { me } = useSession();
+  const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
+  const org = me?.user.org_name ?? "your organization";
+  return (
+    <>
+      <PageHeader title="My servers" description={`The servers you joined to ${org}. Everyone in ${org} deploys onto them, and onto its other servers.`} />
+      <ServerKeyCard description="On any Linux server with Podman and systemd, as root: it asks how much CPU and memory to share and shows up below once it joins. Run it on each of your servers." />
+      <ServersList list={caps.data ?? []} loading={caps.loading} error={caps.error} reload={caps.reload} base="/servers" />
+    </>
+  );
+}
+
+const roleOptions: { value: OrgRole; label: string }[] = [
+  { value: "member", label: "Member" },
+  { value: "maintainer", label: "Server maintainer" },
+  { value: "admin", label: "Admin" },
+];
+
+const roleDone: Record<OrgRole, string> = { member: "a member", maintainer: "a server maintainer", admin: "an admin" };
+
+// InviteCard: one of the organization's invite links, which its admin can replace.
+function InviteCard({ title, description, url, replacePath, onReplaced }: {
+  title: string;
+  description: string;
+  url?: string;
+  replacePath: string;
+  onReplaced: () => void;
+}) {
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const replace = async () => {
+    const ok = await confirm({
+      title: "Replace this invite link?",
+      description: "People who joined stay. The old link stops working for anyone who has not used it yet.",
+      confirmLabel: "Replace link",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api(replacePath, { method: "POST" });
+      toast.success("The invite link was replaced");
+      onReplaced();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Card>
+      <CardHeader title={title} description={description} />
+      <CardBody>{url ? <CopyField text={url} label="Copy invite link" /> : <Skeleton className="h-10 w-full" />}</CardBody>
+      <CardFooter>
+        <span className="text-sm text-fg-3">People who joined stay when you replace the link.</span>
+        <Button variant="secondary" size="sm" onClick={replace} disabled={!url} loading={busy}><RefreshCw />Replace the link</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
 export function OrgMembers() {
   const { me } = useSession();
   const confirm = useConfirm();
   const org = usePoll(() => api<OrgDetail>("/api/v1/org"), 60000);
   const members = usePoll(() => api<Member[]>("/api/v1/org/members"), 10000);
   const d = org.data;
+  const name = d?.name ?? "your organization";
   const act = async (f: () => Promise<unknown>, done: string) => {
     try {
       await f();
@@ -145,26 +259,23 @@ export function OrgMembers() {
     }
     members.reload();
   };
-  const replace = async () => {
-    const ok = await confirm({
-      title: "Replace the invite link?",
-      description: "People who joined stay. The old link stops working for anyone who has not used it yet.",
-      confirmLabel: "Replace link",
-    });
-    if (!ok) return;
-    try {
-      await api("/api/v1/org/invite", { method: "POST" });
-      toast.success("The invite link was replaced");
-      org.reload();
-    } catch (e) {
-      toast.error((e as Error).message);
+  const setRole = async (m: Member, role: OrgRole) => {
+    if (role === "member" && m.servers > 0) {
+      const ok = await confirm({
+        title: `Make ${m.name} a member?`,
+        description: `Members bring no servers, so ${m.name}'s server key stops working. Their ${m.servers} ${m.servers === 1 ? "server stays" : "servers stay"} in the pool until you remove ${m.servers === 1 ? "it" : "them"} under Servers.`,
+        confirmLabel: "Make member",
+      });
+      if (!ok) return;
     }
+    act(() => api(`/api/v1/org/members/${m.id}`, { method: "PUT", body: { org_role: role } }), `${m.name} is now ${roleDone[role]}`);
   };
   const remove = async (m: Member) => {
+    const servers = m.servers ? ` Their ${m.servers === 1 ? "server leaves" : `${m.servers} servers leave`} the pool, and the apps on ${m.servers === 1 ? "it" : "them"} move to your other servers.` : "";
     const ok = await confirm({
       title: `Remove ${m.name}?`,
-      description: `Their account is deleted and their apps stop. They can only come back through a new invite to ${d?.name ?? "the organization"}.`,
-      confirmLabel: "Remove member",
+      description: `Their account is deleted and their apps stop.${servers} They can only come back through a new invite to ${name}.`,
+      confirmLabel: "Remove person",
       destructive: true,
       typeToConfirm: m.name,
     });
@@ -172,26 +283,32 @@ export function OrgMembers() {
   };
   return (
     <>
-      <PageHeader title="Members" description="People who deploy on your organization's servers. Admins also run its servers and members." />
-      <Card>
-        <CardHeader title="Invite people" description={`Whoever signs up through this link joins ${d?.name ?? "your organization"} as a member.`} />
-        <CardBody>{d ? <CopyField text={d.invite_url} label="Copy invite link" /> : <Skeleton className="h-10 w-full" />}</CardBody>
-        <CardFooter>
-          <span className="text-sm text-fg-3">People who joined stay when you replace the link.</span>
-          <Button variant="secondary" size="sm" onClick={replace} disabled={!d}><RefreshCw />Replace the link</Button>
-        </CardFooter>
-      </Card>
-      {members.error && <Notice tone="bad" title="Could not load the members" onRetry={members.reload}>{members.error}</Notice>}
+      <PageHeader title="Members" description={`${name}'s people. Server maintainers bring their own servers, each with their own key; members deploy. Everyone deploys onto all of the servers.`} />
+      <InviteCard
+        title="Invite server maintainers"
+        description={`For people who look after servers, such as a lab's maintainer. Whoever signs up through this link joins ${name} as a server maintainer: they get their own server key, join their servers with it, and see them under My servers.`}
+        url={d?.maintainer_url}
+        replacePath="/api/v1/org/maintainer-invite"
+        onReplaced={org.reload}
+      />
+      <InviteCard
+        title="Invite members"
+        description={`For people who deploy apps. Whoever signs up through this link joins ${name} as a member: they deploy on its servers, at no cost.`}
+        url={d?.invite_url}
+        replacePath="/api/v1/org/invite"
+        onReplaced={org.reload}
+      />
+      {members.error && <Notice tone="bad" title="Could not load the people" onRetry={members.reload}>{members.error}</Notice>}
       <Card>
         <CardHeader title="People" description={members.data ? `${members.data.length} ${members.data.length === 1 ? "person" : "people"}` : undefined} />
         <div className="mt-4">
           {members.loading ? (
-            <TableSkeleton rows={3} cols={5} />
+            <TableSkeleton rows={3} cols={6} />
           ) : !(members.data ?? []).length ? (
-            <EmptyState icon={<Users />} title="Nobody yet" description="Share the invite link above. People who sign up through it appear here." />
+            <EmptyState icon={<Users />} title="Nobody yet" description="Share an invite link above. People who sign up through it appear here." />
           ) : (
             <Table>
-              <thead><tr><Th>Name</Th><Th>Role</Th><Th num>Apps</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+              <thead><tr><Th>Name</Th><Th>Role</Th><Th num>Servers</Th><Th num>Apps</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
               <tbody>
                 {(members.data ?? []).map((m) => {
                   const self = m.id === me?.user.id;
@@ -199,10 +316,10 @@ export function OrgMembers() {
                     <Tr key={m.id}>
                       <Td><Cell2 top={<>{m.name}{self && <Tag className="ml-2">You</Tag>}</>} sub={m.email} /></Td>
                       <Td>
-                        <Select size="sm" label={`${m.name}'s role`} value={m.org_role ?? "member"} className="w-32"
-                          options={[{ value: "member", label: "Member" }, { value: "admin", label: "Admin" }]}
-                          onChange={(v) => act(() => api(`/api/v1/org/members/${m.id}`, { method: "PUT", body: { org_role: v } }), `${m.name} is now ${v === "admin" ? "an admin" : "a member"}`)} />
+                        <Select size="sm" label={`${m.name}'s role`} value={m.org_role ?? "member"} className="w-44"
+                          options={roleOptions} onChange={(v) => setRole(m, v)} />
                       </Td>
+                      <Td num>{m.servers}</Td>
                       <Td num>{m.apps}</Td>
                       <Td className="whitespace-nowrap text-fg-3">{day(m.created)}</Td>
                       <Td className="text-right">
