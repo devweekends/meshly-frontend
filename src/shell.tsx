@@ -31,7 +31,7 @@ import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, 
 import { credits } from "./format";
 import type { ThemePref } from "./lib/theme";
 import { cn } from "./lib/utils";
-import { inOrg, runsOrg, useSession } from "./session";
+import { inOrg, maintainsServers, orgRoleName, runsOrg, useSession } from "./session";
 
 export { Logo };
 
@@ -48,8 +48,9 @@ interface Item {
 
 // Shell: the sidebar, grouped by what you do. Everyone deploys. In the
 // community cloud people also provide machines and earn credits; in an
-// organization, servers join with the CLI, so its admin runs servers and
-// members instead, and nobody pays. The platform admin also runs everything.
+// organization, servers join with the CLI and their person's key: its admin
+// runs every server and person, a server maintainer their own servers, and
+// nobody pays. The platform admin also runs everything.
 export function Shell({ children }: { children: ReactNode }) {
   const { me, cloud } = useSession();
   const [open, setOpen] = useState(false);
@@ -102,6 +103,7 @@ function Sidebar() {
         { to: "/org/usage", label: "Usage", icon: ChartColumn },
       ],
     ]);
+  if (maintainsServers(u)) groups.push(["Organization", [{ to: "/servers", label: "My servers", icon: Server }]]);
   if (!org) groups.push(["Provide", [{ to: "/provide", label: "Machines", icon: Laptop }]]);
   if (!runsOrg(u))
     groups.push([
@@ -192,7 +194,7 @@ function CloudSwitcher() {
         <CloudIcon icon={Icon} />
         <div className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">{u.org_name || "Community cloud"}</span>
-          <span className="truncate text-xs text-fg-3">{inOrg(u) ? (runsOrg(u) ? "Organization admin" : "Member") : "Open to everyone"}</span>
+          <span className="truncate text-xs text-fg-3">{inOrg(u) ? orgRoleName(u) : "Open to everyone"}</span>
         </div>
       </div>
     );
@@ -246,7 +248,7 @@ function AccountMenu() {
   const { me, logout } = useSession();
   const { pref, setPref } = useContext(ThemeCtx);
   const u = me!.user;
-  const role = inOrg(u) ? (runsOrg(u) ? "Organization admin" : "Member") : u.role === "provider" ? "Provider" : "Consumer";
+  const role = inOrg(u) ? orgRoleName(u) : u.role === "provider" ? "Provider" : "Consumer";
   return (
     <Menu>
       <MenuTrigger asChild>

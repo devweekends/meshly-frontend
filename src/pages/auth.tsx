@@ -1,7 +1,7 @@
 import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { api } from "../api";
+import { api, OrgRole } from "../api";
 import { Wordmark } from "../components/logo";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
@@ -75,13 +75,14 @@ export function Login() {
 // Signup: who you are, then which cloud. The community cloud asks one more
 // thing, whether you deploy or provide; a new organization makes you its
 // admin. An invite link (/signup?invite=…) skips the choice: you join that
-// organization as a member.
+// organization as a server maintainer or a member, whichever link it is.
 export function Signup() {
   const { me, refresh } = useSession();
   const nav = useNavigate();
   const [params] = useSearchParams();
   const invite = params.get("invite") ?? "";
   const [inviteOrg, setInviteOrg] = useState("");
+  const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -93,8 +94,11 @@ export function Signup() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!invite) return;
-    api<{ org_name: string }>(`/api/v1/invites/${encodeURIComponent(invite)}`)
-      .then((r) => setInviteOrg(r.org_name))
+    api<{ org_name: string; org_role: OrgRole }>(`/api/v1/invites/${encodeURIComponent(invite)}`)
+      .then((r) => {
+        setInviteOrg(r.org_name);
+        setInviteRole(r.org_role);
+      })
       .catch((e) => setErr((e as Error).message));
   }, [invite]);
   if (me) return <Navigate to="/" replace />;
@@ -114,7 +118,7 @@ export function Signup() {
       const org = invite ? { mode: "invite", invite } : cloud === "create" ? { mode: "create", name: orgName.trim() } : { mode: "community" };
       await api("/api/v1/auth/signup", { method: "POST", body: { name, email, password, role, org } });
       await refresh();
-      nav(invite ? "/deploy" : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy");
+      nav(invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy");
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -122,7 +126,9 @@ export function Signup() {
   };
 
   const heading = invite
-    ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"}: deploy apps on its own servers, at no cost.` }
+    ? inviteRole === "maintainer"
+      ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a server maintainer: join your servers to its pool with your own key, and deploy apps on it at no cost.` }
+      : { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"}: deploy apps on its own servers, at no cost.` }
     : step === 1
       ? { title: "Create your account", sub: "Deploy apps with a public URL, or share a machine's spare capacity." }
       : step === 2

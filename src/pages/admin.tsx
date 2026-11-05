@@ -173,7 +173,7 @@ export function AdminCapacity() {
               {list.map((c) => (
                 <Tr key={c.id}>
                   <Td><Cell2 top={c.machine_name || c.name} sub={c.machine_id || c.id} mono /></Td>
-                  <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Server key</span>}</Td>
+                  <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
                   <Td className="text-fg-2">{c.org_name || "Community"}</Td>
                   <Td>
                     <div className="flex flex-col items-start gap-1">

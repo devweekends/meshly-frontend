@@ -11,26 +11,38 @@ export interface Account {
   role: Role;
   org_id?: string;
   org_name?: string;
-  org_role?: "admin" | "member"; // in an organization
+  org_role?: OrgRole; // in an organization
   is_admin: boolean; // the platform admin
 }
 
-// What an organization's admin hands out: the server key (with the commands
-// that use it) and the invite link.
+// In an organization: its admin runs it, a server maintainer brings their own
+// servers, a member (a consumer) deploys. Everyone deploys.
+export type OrgRole = "admin" | "maintainer" | "member";
+
+// What an organization's admin hands out: the invite links for server
+// maintainers and for members.
 export interface OrgDetail {
   id: string;
   name: string;
-  server_key: string;
-  download: string;
-  join_command: string;
+  maintainer_url: string;
   invite_url: string;
   members: number;
   servers: number;
 }
 
+// The own server key of an organization's admin or server maintainer, with
+// the commands that use it.
+export interface ServerKey {
+  org_name: string;
+  server_key: string;
+  download: string;
+  join_command: string;
+}
+
 export interface Member extends Account {
   created: number;
   apps: number;
+  servers: number;
 }
 
 export interface Usage {
@@ -84,7 +96,8 @@ export interface Capacity {
   name: string;
   status: CapacityStatus;
   detail?: string;
-  provider: string;
+  provider: string; // email; in an organization, whose key the server joined with
+  provider_name: string;
   org_id?: string;
   org_name?: string;
   promised_cpu_milli: number;
