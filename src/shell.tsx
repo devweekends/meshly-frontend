@@ -19,6 +19,7 @@ import {
   Repeat,
   Server,
   Sun,
+  UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -99,6 +100,7 @@ function Sidebar() {
         { to: "/org", label: "Overview", icon: LayoutDashboard, end: true },
         { to: "/org/servers", label: "Servers", icon: Server },
         { to: "/org/members", label: "Members", icon: Users },
+        { to: "/org/consumers", label: "Consumers", icon: UserRound },
         { to: "/org/deployments", label: "All deployments", icon: Layers },
         { to: "/org/usage", label: "Usage", icon: ChartColumn },
       ],
