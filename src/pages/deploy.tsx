@@ -1,4 +1,4 @@
-import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -800,9 +800,20 @@ function Metrics({ d }: { d: Deployment }) {
 }
 
 interface LogBlock { instance: string; role: string; machine: string; state: string; logs: string; updated: number }
+interface LogLine { at: number; instance: string; machine: string; text: string }
 
 function Logs({ name }: { name: string }) {
-  // follow=1: while this tab is open, the agents send new lines every few seconds.
+  const [view, setView] = useState<"live" | "history">("live");
+  return (
+    <>
+      <Segmented label="Logs view" value={view} onChange={setView} options={[["live", "Live"], ["history", "History"]]} className="self-start" />
+      {view === "live" ? <LiveLogs name={name} /> : <LogHistory name={name} />}
+    </>
+  );
+}
+
+function LiveLogs({ name }: { name: string }) {
+  // follow=1: while this view is open, the agents send new lines every few seconds.
   const logs = usePoll(() => api<LogBlock[]>(`/api/v1/deployments/${name}/logs?follow=1`), 2500, [name]);
   return (
     <>
@@ -811,7 +822,7 @@ function Logs({ name }: { name: string }) {
           <span className="absolute inset-0 animate-ping rounded-full bg-ok opacity-60 motion-reduce:hidden" />
           <span className="relative size-2 rounded-full bg-ok" />
         </span>
-        Live while this tab is open: new lines arrive every few seconds.
+        Live while this view is open: each copy's latest lines, new ones every few seconds.
       </div>
       {logs.loading && <Skeleton className="h-64 w-full rounded-xl" />}
       {(logs.data ?? []).map((l) => <LogView key={l.instance} l={l} />)}
@@ -852,6 +863,78 @@ function LogView({ l }: { l: LogBlock }) {
         {l.logs || <span className="text-fg-4">No output yet.</span>}
       </pre>
     </Card>
+  );
+}
+
+const logWindows: [string, string][] = [["15", "15 min"], ["60", "1 h"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
+
+// clock: a line's time to the second, with the day when the window is a day or more.
+const clock = (ms: number, withDay: boolean) =>
+  new Date(ms).toLocaleString([], { ...(withDay ? { month: "short", day: "numeric" } : {}), hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+// LogHistory searches every line the app's copies wrote (kept 7 days on the
+// server): the newest in the window, oldest first.
+function LogHistory({ name }: { name: string }) {
+  const [minutes, setMinutes] = useState("60");
+  const [draft, setDraft] = useState("");
+  const [q, setQ] = useState("");
+  const h = usePoll(
+    () => api<{ lines: LogLine[]; limit: number }>(`/api/v1/deployments/${name}/logs/history?minutes=${minutes}&q=${encodeURIComponent(q)}`),
+    30000,
+    [name, minutes, q],
+  );
+  const lines = h.data?.lines ?? [];
+  const full = !!h.data && lines.length === h.data.limit;
+  const copies = new Set(lines.map((l) => l.instance)).size;
+  const find = (e: FormEvent) => {
+    e.preventDefault();
+    setQ(draft.trim());
+  };
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented label="Time window" value={minutes} onChange={setMinutes} options={logWindows} />
+        <form onSubmit={find} role="search" className="flex min-w-0 flex-1 basis-64 items-center gap-2 sm:max-w-md">
+          <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Find text in the lines" aria-label="Find text in the lines" maxLength={200} className="min-w-0 flex-1" />
+          <Button type="submit" variant="secondary"><Search />Find</Button>
+        </form>
+      </div>
+      {h.error &&
+        (h.error.includes("no log history") ? (
+          <Notice title="No log history on this server">It keeps only each copy's latest lines: see Live.</Notice>
+        ) : (
+          <Notice tone="warn" title="The log history is unavailable" onRetry={h.reload}>{h.error}</Notice>
+        ))}
+      {h.loading && <Skeleton className="h-64 w-full rounded-xl" />}
+      {h.data &&
+        (lines.length ? (
+          <Card className="overflow-hidden">
+            <div className="border-b border-border px-4 py-2.5 text-sm text-fg-3">
+              {full ? `The newest ${lines.length} lines` : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
+              {q && <> containing “{q}”</>} from {copies} {copies === 1 ? "copy" : "copies"}
+              {full && ". Narrow the window or search to see others."}
+            </div>
+            <div role="log" tabIndex={0} aria-label="Log history" className="max-h-[560px] overflow-auto bg-surface-2/50 py-2 font-mono text-[12px] leading-5">
+              {lines.map((l, i) => (
+                <div key={i} className="grid grid-cols-[auto_1fr] gap-x-3 px-4 hover:bg-surface-2 sm:grid-cols-[auto_8rem_1fr]">
+                  <time className="whitespace-nowrap text-fg-3 tabular-nums" dateTime={new Date(l.at).toISOString()} title={when(l.at)}>
+                    {clock(l.at, +minutes >= 1440)}
+                  </time>
+                  <span className="hidden truncate text-fg-3 sm:block" title={`${l.machine}, copy ${l.instance}`}>{l.machine}</span>
+                  <span className="min-w-0 whitespace-pre-wrap break-words text-fg-2">{l.text}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        ) : (
+          <Card>
+            <EmptyState
+              title={q ? "No lines match" : "No lines in this window"}
+              description={q ? `Nothing containing “${q}” in this window. Try a longer one.` : "Lines show up here a few seconds after a copy writes them."}
+            />
+          </Card>
+        ))}
+    </>
   );
 }
 
