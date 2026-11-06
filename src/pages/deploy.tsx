@@ -2,7 +2,7 @@ import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, R
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Deployment, Failover, Point, Pool, RedeployResult, SecretInfo } from "../api";
+import { api, Build, Deployment, Failover, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -357,8 +357,15 @@ export function DeployNew() {
   const nav = useNavigate();
   const [step, setStep] = useState(1);
   const [name, setName] = useState("");
+  const [from, setFrom] = useState<"image" | "github">("image");
   const [image, setImage] = useState("");
+  const [repo, setRepo] = useState("");
+  const [branch, setBranch] = useState("");
+  const [folder, setFolder] = useState("");
+  const [buildCmd, setBuildCmd] = useState("");
+  const [startCmd, setStartCmd] = useState("");
   const [port, setPort] = useState(80);
+  const github = from === "github";
   const [size, setSize] = useState("small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
@@ -390,7 +397,8 @@ export function DeployNew() {
   const validate = (s: number) => {
     if (s === 1) {
       if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
-      if (!image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
+      if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a public GitHub repository, e.g. https://github.com/you/app";
+      if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
     if (s === 2 && size === "custom" && lim) {
@@ -415,12 +423,15 @@ export function DeployNew() {
   };
   const create = async () => {
     setBusy(true);
+    const what = github
+      ? { source: { repo: repo.trim(), branch: branch.trim() || undefined, folder: folder.trim() || undefined, build_cmd: buildCmd.trim() || undefined, start_cmd: startCmd.trim() || undefined } }
+      : { image: image.trim() };
     try {
       await api("/api/v1/deployments", {
         method: "POST",
-        body: { name, image: image.trim(), port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(secrets), lease_minutes: lease },
+        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(secrets), lease_minutes: lease },
       });
-      toast.success(`${name} is deploying`);
+      toast.success(github ? `${name} is building` : `${name} is deploying`);
       nav(`/deploy/${name}`);
     } catch (e) {
       setErr((e as Error).message);
@@ -475,10 +486,44 @@ export function DeployNew() {
                   <Field label="Name" htmlFor="name" hint={<>Becomes the address: <span className="font-mono text-[12.5px] text-fg-2">{url}</span></>}>
                     <Input id="name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoFocus autoComplete="off" spellCheck={false} />
                   </Field>
-                  <Field label="Container image" htmlFor="image" hint="Any public image, e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
-                    <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
-                  </Field>
-                  <Field label="Port" htmlFor="port" hint="The port your app listens on inside the container.">
+                  {me?.builds && (
+                    <Field label="Deploy from">
+                      <Segmented label="Deploy from" value={from} onChange={(v) => { setFrom(v); setPort(v === "github" ? 8080 : 80); setErr(""); }}
+                        options={[["image", "Container image"], ["github", "GitHub repository"]]} className="self-start" />
+                    </Field>
+                  )}
+                  {github ? (
+                    <>
+                      <Field label="Repository" htmlFor="repo" hint="A public GitHub repository. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
+                        <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                      </Field>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Branch" htmlFor="branch" hint="Empty: the repository's default branch.">
+                          <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                        </Field>
+                        <Field label="Folder" htmlFor="folder" hint="Only when the app is in a subfolder.">
+                          <Input id="folder" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="apps/web" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                        </Field>
+                      </div>
+                      <details className="rounded-lg border border-border px-4 py-3" open={!!(buildCmd || startCmd)}>
+                        <summary className="cursor-pointer text-sm font-medium">Build and start commands</summary>
+                        <p className="mt-2 text-sm text-fg-3">Only when the ones worked out are wrong. A Dockerfile has its own.</p>
+                        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                          <Field label="Build command" htmlFor="build-cmd">
+                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder="npm run build" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                          </Field>
+                          <Field label="Start command" htmlFor="start-cmd">
+                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder="node dist/main.js" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                          </Field>
+                        </div>
+                      </details>
+                    </>
+                  ) : (
+                    <Field label="Container image" htmlFor="image" hint="Any public image, e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
+                      <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                    </Field>
+                  )}
+                  <Field label="Port" htmlFor="port" hint={github ? "Your app should listen on the port in $PORT, which is set to this." : "The port your app listens on inside the container."}>
                     <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => setPort(+e.target.value)} className="max-w-36 tnum" />
                   </Field>
                 </>
@@ -533,7 +578,10 @@ export function DeployNew() {
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1">
                     <h2 className="text-sm font-medium">Environment variables</h2>
-                    <p className="text-sm text-fg-3">Values your app reads at start, such as a database URL. They reach the container as a file, never on its command line. Paste a .env file to fill several at once.</p>
+                    <p className="text-sm text-fg-3">
+                      Values your app reads at start, such as a database URL. They reach the container as a file, never on its command line. Paste a .env file to fill several at once.
+                      {github && " They are also there while it builds (for NEXT_PUBLIC_… and the like); secrets never are, since a build keeps what it is given."}
+                    </p>
                   </div>
                   <div className="flex flex-col gap-2">
                     {env.map(([k, v], i) => (
@@ -562,7 +610,10 @@ export function DeployNew() {
                   items={[
                     ["Name", name],
                     ["Address", <span className="font-mono text-[12.5px]">{url}</span>],
-                    ["Image", <span className="font-mono text-[12.5px]">{image}</span>],
+                    (github
+                      ? ["Source", <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{[repo.trim(), branch.trim(), folder.trim()].filter(Boolean).join(" · ")}</span>]
+                      : ["Image", <span className="font-mono text-[12.5px]">{image}</span>]) as [string, ReactNode],
+                    ...(github && (buildCmd || startCmd) ? [["Commands", <span className="font-mono text-[12.5px]">{[buildCmd && `build: ${buildCmd}`, startCmd && `start: ${startCmd}`].filter(Boolean).join(" · ")}</span>] as [string, ReactNode]] : []),
                     ["Port", port],
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
@@ -597,7 +648,7 @@ export function DeployNew() {
           <CardBody className="flex flex-col gap-4 pt-4">
             <dl className="flex flex-col gap-3 text-sm">
               <SummaryRow stack k="Address" v={<span className="font-mono text-[12px] [overflow-wrap:anywhere]">{url.replace(/^https?:\/\//, "")}</span>} />
-              <SummaryRow stack k="Image" v={image ? <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{image}</span> : <span className="text-fg-4">Not set</span>} />
+              <SummaryRow stack k={github ? "Source" : "Image"} v={(github ? repo : image) ? <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{github ? repo : image}</span> : <span className="text-fg-4">Not set</span>} />
               <SummaryRow k="Size" v={sizeLabel} />
               <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
               <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
@@ -673,7 +724,11 @@ export function DeploymentPage() {
                 <InlineCopy text={d.url} label="Copy address" />
               </span>
             )}
-            <span className="font-mono text-[12.5px]">{d.image}</span>
+            {d.source ? (
+              <a href={d.source.repo} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
+                {d.source.repo.replace("https://github.com/", "")}{d.source.branch && ` · ${d.source.branch}`}{d.source.folder && ` · ${d.source.folder}`}
+              </a>
+            ) : <span className="font-mono text-[12.5px]">{d.image}</span>}
             <span>Created {ago(d.created)}</span>
           </>
         }
@@ -692,12 +747,14 @@ export function DeploymentPage() {
       <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
         <TabList tabs={[
           ["overview", "Overview"],
+          ...(d.source ? [["builds", "Builds"] as [string, ReactNode]] : []),
           ["metrics", "Metrics"],
           ["logs", "Logs"],
           ["events", <>Failovers{fo > 0 && <span className="rounded-full bg-surface-3 px-1.5 text-xs text-fg-2 tnum">{fo}</span>}</>],
           ["settings", "Settings"],
         ]} />
         <TabPanel value="overview"><Overview d={d} /></TabPanel>
+        {d.source && <TabPanel value="builds"><Builds d={d} /></TabPanel>}
         <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
         <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
         <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
@@ -710,8 +767,10 @@ export function DeploymentPage() {
 function Overview({ d }: { d: Deployment }) {
   const live = d.copies.filter(liveCopy);
   const serving = live.filter((c) => c.tunnel).length;
+  const building = d.build && (d.build.status === "queued" || d.build.status === "building");
   return (
     <>
+      {building && <BuildLog name={d.name} id={d.build!.id} />}
       <Stats>
         <Stat label="Reliability" value={modeLabel(d)} />
         <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
@@ -846,7 +905,7 @@ function LogView({ l }: { l: LogBlock }) {
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
         <span className="text-sm font-medium">{l.machine}</span>
-        <StatusBadge s={l.role} />
+        {l.role && <StatusBadge s={l.role} />}
         <StatusBadge s={l.state} />
         <span className="ml-auto font-mono text-[11.5px] text-fg-3">{l.instance}</span>
       </div>
@@ -864,6 +923,87 @@ function LogView({ l }: { l: LogBlock }) {
       </pre>
     </Card>
   );
+}
+
+// took: how long a build ran, in plain words.
+const took = (b: Build) => {
+  if (!b.started) return "—";
+  const s = Math.round(((b.finished || Date.now()) - b.started) / 1000);
+  return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
+};
+
+// Builds: an app built from source's builds, newest first. Any finished one
+// can be deployed again (the same rollout as a new build).
+function Builds({ d }: { d: Deployment }) {
+  const list = usePoll(() => api<Build[]>(`/api/v1/deployments/${d.name}/builds`), 4000, [d.name]);
+  const [open, setOpen] = useState("");
+  const [busy, setBusy] = useState("");
+  const bs = list.data ?? [];
+  const shown = open || bs[0]?.id;
+  const src = d.source!;
+  const deployBuild = async (b: Build) => {
+    setBusy(b.id);
+    try {
+      const r = await api<RedeployResult>(`/api/v1/deployments/${d.name}/builds/${b.id}/deploy`, { method: "POST" });
+      if (r.updated) toast.success(`${d.name} is moving to build ${b.id}`, { description: "Each new copy serves before an old one stops, at the same address." });
+      else toast(`${d.name} already runs build ${b.id}`);
+      list.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy("");
+  };
+  return (
+    <>
+      <Card>
+        <CardHeader title="Builds" description={<>From <a href={src.repo} target="_blank" rel="noreferrer" className="link">{src.repo.replace("https://github.com/", "")}</a>{src.branch ? `, branch ${src.branch}` : ", its default branch"}. Redeploy builds the newest commit.</>} />
+        <div className="mt-4">
+          {list.loading ? <TableSkeleton /> : !bs.length ? (
+            <EmptyState title="No builds yet" className="py-10" />
+          ) : (
+            <Table>
+              <thead><tr><Th>Build</Th><Th>Commit</Th><Th>Status</Th><Th className="hidden md:table-cell">Started</Th><Th className="hidden md:table-cell">Took</Th><Th className="hidden lg:table-cell">Image</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+              <tbody>
+                {bs.map((b) => (
+                  <Tr key={b.id} className={cn(b.id === shown && "bg-surface-2/60")}>
+                    <Td className="font-mono text-[12px] text-fg-2">{b.id}</Td>
+                    <Td><a href={`${src.repo}/commit/${b.commit}`} target="_blank" rel="noreferrer" className="link font-mono text-[12px]">{b.commit.slice(0, 7)}</a></Td>
+                    <Td>
+                      <div className="flex flex-col items-start gap-1">
+                        <span className="flex items-center gap-1.5"><StatusBadge s={b.status} />{b.current && <Tag>running</Tag>}</span>
+                        {b.error && <span className="max-w-80 text-xs text-bad-fg">{b.error}</span>}
+                      </div>
+                    </Td>
+                    <Td className="hidden whitespace-nowrap text-fg-3 md:table-cell">{b.started ? ago(b.started) : "—"}</Td>
+                    <Td className="hidden whitespace-nowrap text-fg-3 tnum md:table-cell">{took(b)}</Td>
+                    <Td className="hidden whitespace-nowrap text-fg-3 tnum lg:table-cell">{b.size_mb ? `${b.size_mb} MB` : "—"}</Td>
+                    <Td>
+                      <div className="flex justify-end gap-2">
+                        <Button variant="ghost" size="sm" onClick={() => setOpen(b.id)} aria-pressed={b.id === shown}>Log</Button>
+                        {b.status === "done" && !b.current && (
+                          <Button variant="secondary" size="sm" loading={busy === b.id} onClick={() => deployBuild(b)}>Deploy</Button>
+                        )}
+                      </div>
+                    </Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </div>
+      </Card>
+      {shown && <BuildLog name={d.name} id={shown} />}
+    </>
+  );
+}
+
+// BuildLog is one build's latest lines, followed while it runs.
+function BuildLog({ name, id }: { name: string; id: string }) {
+  const b = usePoll(() => api<Build>(`/api/v1/deployments/${name}/builds/${id}`), 2500, [name, id]);
+  if (!b.data) return b.loading ? <Skeleton className="h-48 w-full rounded-xl" /> : null;
+  const state = b.data.status;
+  return <LogView l={{ instance: b.data.commit.slice(0, 7), role: "", machine: `Build ${id}`, state, updated: 0,
+    logs: b.data.logs || (state === "queued" ? "Waiting for a builder…" : "") }} />;
 }
 
 const logWindows: [string, string][] = [["15", "15 min"], ["60", "1 h"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
@@ -980,7 +1120,11 @@ function RedeployButton({ d }: { d: Deployment }) {
     setBusy(true);
     try {
       const r = await api<RedeployResult>(`/api/v1/deployments/${d.name}/redeploy`, { method: "POST" });
-      if (r.updated && r.rolling)
+      if (r.build)
+        toast.success(`Building ${d.name} from the newest commit`, {
+          description: "When the build is done its copies are replaced one at a time, at the same address. If it fails, the app keeps the build it runs.",
+        });
+      else if (r.updated && r.rolling)
         toast.success(`Updating ${d.name} to build ${build(r.digest)}`, {
           description: "Each new copy serves before an old one stops, at the same address. If the new build fails, the app stays on the old one.",
         });
@@ -993,7 +1137,7 @@ function RedeployButton({ d }: { d: Deployment }) {
     setBusy(false);
   };
   return (
-    <Tooltip content="Check the image again: if its tag points to a new build, switch to it at the same address">
+    <Tooltip content={d.source ? "Build the branch's newest commit and switch to it at the same address" : "Check the image again: if its tag points to a new build, switch to it at the same address"}>
       <Button variant="secondary" onClick={redeploy} loading={busy}><RefreshCw />Redeploy</Button>
     </Tooltip>
   );

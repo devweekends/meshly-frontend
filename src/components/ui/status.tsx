@@ -9,13 +9,15 @@ const tones: Record<string, Tone> = {
   promised: "neutral", provisioned: "warn", usable: "ok", used: "info", offline: "bad",
   // deployments
   serving: "ok", starting: "info", waiting: "warn", retrying: "warn", failed: "bad", expired: "neutral", done: "neutral",
+  // builds
+  building: "info", queued: "neutral",
   // machines and copies
   online: "ok", unhealthy: "bad", running: "ok", assigned: "info", lost: "bad", evicted: "warn", stopped: "neutral", exited: "neutral",
   primary: "ok", standby: "info", paused: "neutral",
 };
 
 // States still on their way somewhere get a soft pulse.
-const moving = new Set(["starting", "assigned", "retrying", "provisioned"]);
+const moving = new Set(["starting", "assigned", "retrying", "provisioned", "building"]);
 
 const dot: Record<Tone, string> = {
   ok: "bg-ok", info: "bg-info", warn: "bg-warn", bad: "bg-bad", neutral: "bg-neutral",

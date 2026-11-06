@@ -12,7 +12,7 @@ import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { Select } from "../components/ui/select";
-import { StatusBadge, toneVar } from "../components/ui/status";
+import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, day, mem, stamp, when } from "../format";
@@ -131,6 +131,7 @@ function trend(data: Record<string, TrendPoint[]> | undefined, scale = 1): Serie
 }
 
 export function AdminCapacity() {
+  const { me } = useSession();
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
   const confirm = useConfirm();
   const [filter, setFilter] = useState("all");
@@ -143,6 +144,22 @@ export function AdminCapacity() {
     try {
       await api(`/api/v1/admin/machines/${c.machine_id}`, { method: "DELETE" });
       toast.success(`${c.machine_name} was removed`);
+      caps.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+  // A builder turns apps' source into images and runs no apps: only the
+  // platform admin makes one, of a community machine it trusts like the platform.
+  const setRole = async (c: Capacity, role: "" | "builder") => {
+    if (!c.machine_id) return;
+    const ok = await confirm(role
+      ? { title: `Make ${c.machine_name} a builder?`, description: "It builds apps from source and runs no apps: the apps it runs move elsewhere. What it builds runs on every machine, so make only a machine you trust like the platform itself a builder.", confirmLabel: "Make builder" }
+      : { title: `Let ${c.machine_name} run apps again?`, description: "It stops building; a build it was running goes to another builder.", confirmLabel: "Run apps" });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/admin/machines/${c.machine_id}/role`, { method: "PUT", body: { role } });
+      toast.success(role ? `${c.machine_name} is a builder` : `${c.machine_name} runs apps again`);
       caps.reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -172,7 +189,7 @@ export function AdminCapacity() {
             <tbody>
               {list.map((c) => (
                 <Tr key={c.id}>
-                  <Td><Cell2 top={c.machine_name || c.name} sub={c.machine_id || c.id} mono /></Td>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{c.machine_name || c.name}{c.role === "builder" && <Tag>Builder</Tag>}</span>} sub={c.machine_id || c.id} mono /></Td>
                   <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
                   <Td className="text-fg-2">{c.org_name || "Community"}</Td>
                   <Td>
@@ -186,9 +203,16 @@ export function AdminCapacity() {
                   <Td className="whitespace-nowrap text-fg-3">{ago(c.last_seen)}</Td>
                   <Td num>{credits(c.earned)}</Td>
                   <Td className="text-right">
-                    {c.machine_id && c.status !== "offline" && (
-                      <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.machine_name}`} onClick={() => remove(c)}><Trash2 /></Button>
-                    )}
+                    <div className="flex items-center justify-end gap-1">
+                      {me?.user.is_admin && c.machine_id && !c.org_name && (
+                        <Button variant="ghost" size="sm" onClick={() => setRole(c, c.role === "builder" ? "" : "builder")}>
+                          {c.role === "builder" ? "Run apps" : "Make builder"}
+                        </Button>
+                      )}
+                      {c.machine_id && c.status !== "offline" && (
+                        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.machine_name}`} onClick={() => remove(c)}><Trash2 /></Button>
+                      )}
+                    </div>
                   </Td>
                 </Tr>
               ))}

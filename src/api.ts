@@ -80,6 +80,7 @@ export interface Me {
   sizes: Record<string, SizeSpec>;
   custom_size: { min_cpu_milli: number; max_cpu_milli: number; min_mem_mb: number; max_mem_mb: number };
   modes: string[];
+  builds: boolean; // this control plane builds apps from GitHub repositories
 }
 
 export interface Org {
@@ -105,6 +106,7 @@ export interface Capacity {
   created: number;
   machine_id?: string;
   machine_name?: string;
+  role?: "builder"; // builds apps' images, runs no apps
   os?: string;
   offer_cpu_milli: number;
   offer_mem_mb: number;
@@ -162,7 +164,31 @@ export interface Failover {
   seconds?: number;
 }
 
-export type DeployStatus = "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+
+// Where an app built from source comes from: a public GitHub repository.
+export interface BuildSource {
+  repo: string;
+  branch?: string;
+  folder?: string;
+  build_cmd?: string;
+  start_cmd?: string;
+}
+
+export interface Build {
+  id: string;
+  commit: string;
+  branch?: string;
+  status: "queued" | "building" | "done" | "failed";
+  error?: string;
+  digest?: string;
+  size_mb?: number;
+  current?: boolean; // the build the app runs
+  created: number;
+  started?: number;
+  finished?: number;
+  logs?: string; // one build only: its latest lines
+}
 
 export interface Deployment {
   name: string;
@@ -193,12 +219,15 @@ export interface Deployment {
   digest_at?: number;
   rollout?: { done: number; of: number; since: number }; // a redeploy under way
   update_error?: string; // why the last redeploy was rolled back
+  source?: BuildSource; // built from source: where from
+  build?: Build; // built from source: its newest build
 }
 
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;
   digest: string;
+  build?: string; // an app built from source: the build started (or already waiting)
 }
 
 // A secret as the control plane shows it: never its value. Where it is:
