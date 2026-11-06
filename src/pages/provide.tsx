@@ -201,8 +201,8 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
 const windows: [string, string][] = [["60", "1 h"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
 
 // MachinePage: one shared machine, for its provider; with server, one of an
-// organization's servers, for its admin or the server maintainer whose key it
-// joined with (servers join again with that key).
+// organization's servers, for its admin or the member whose key it joined with
+// (servers join again with that key).
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
   const { me } = useSession();

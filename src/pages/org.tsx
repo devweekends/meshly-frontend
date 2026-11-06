@@ -1,4 +1,4 @@
-import { Activity, RefreshCw, Server, Trash2, Users } from "lucide-react";
+import { Activity, RefreshCw, Server, Trash2, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -8,19 +8,21 @@ import { PageHeader, Stat, Stats, StepList } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
-import { CopyField } from "../components/ui/copy";
+import { CopyField, InlineCopy } from "../components/ui/copy";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag } from "../components/ui/status";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { Tooltip } from "../components/ui/tooltip";
 import { ago, cores, day, mem } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, runsOrg, useSession } from "../session";
 
 // An organization. Its admin sees every server (whoever's key it joined with),
-// every person (server maintainers and members, joined through the invite
-// links) and what everyone used. A server maintainer sees the servers they
-// joined with their own key. The admin may bring servers too, with theirs.
+// every person (members, who bring servers, and consumers, who deploy: each
+// joined through their invite link) and what everyone used. A member sees the
+// servers they joined with their own key; the admin may bring servers too.
+// The API calls members "maintainers" and consumers "members".
 
 // ServerKeyCard: how a person adds their own servers, with their own key.
 function ServerKeyCard({ description }: { description: string }) {
@@ -176,7 +178,7 @@ export function OrgServers() {
             options={[{ value: "all", label: "Everyone's servers" }, ...owners.map(([email, name]) => ({ value: email, label: email === me?.user.email ? `${name} (you)` : name }))]} />
         )}
       />
-      <ServerKeyCard description={`On any Linux server with Podman and systemd, as root: it asks how much CPU and memory to share and shows up below once it joins, as yours. Server maintainers add theirs with their own key: invite them under Members.`} />
+      <ServerKeyCard description={`On any Linux server with Podman and systemd, as root: it asks how much CPU and memory to share and shows up below once it joins, as yours. Members add theirs with their own key: invite them under Members.`} />
       <ServersList list={list} loading={caps.loading} error={caps.error} reload={caps.reload} base="/org/servers" owners />
     </>
   );
@@ -196,13 +198,15 @@ export function MyServers() {
   );
 }
 
+// What pages call each role: maintainers (who bring servers) are members, and
+// members (who only deploy) are consumers.
 const roleOptions: { value: OrgRole; label: string }[] = [
-  { value: "member", label: "Member" },
-  { value: "maintainer", label: "Server maintainer" },
+  { value: "member", label: "Consumer" },
+  { value: "maintainer", label: "Member" },
   { value: "admin", label: "Admin" },
 ];
 
-const roleDone: Record<OrgRole, string> = { member: "a member", maintainer: "a server maintainer", admin: "an admin" };
+const roleDone: Record<OrgRole, string> = { member: "a consumer", maintainer: "a member", admin: "an admin" };
 
 // InviteCard: one of the organization's invite links, which its admin can replace.
 function InviteCard({ title, description, url, replacePath, onReplaced }: {
@@ -243,13 +247,13 @@ function InviteCard({ title, description, url, replacePath, onReplaced }: {
   );
 }
 
-export function OrgMembers() {
+// usePeople: the organization, its people, and what the admin does to them.
+function usePeople() {
   const { me } = useSession();
   const confirm = useConfirm();
   const org = usePoll(() => api<OrgDetail>("/api/v1/org"), 60000);
-  const members = usePoll(() => api<Member[]>("/api/v1/org/members"), 10000);
-  const d = org.data;
-  const name = d?.name ?? "your organization";
+  const people = usePoll(() => api<Member[]>("/api/v1/org/members"), 10000);
+  const name = org.data?.name ?? "your organization";
   const act = async (f: () => Promise<unknown>, done: string) => {
     try {
       await f();
@@ -257,18 +261,26 @@ export function OrgMembers() {
     } catch (e) {
       toast.error((e as Error).message);
     }
-    members.reload();
+    people.reload();
   };
   const setRole = async (m: Member, role: OrgRole) => {
     if (role === "member" && m.servers > 0) {
       const ok = await confirm({
-        title: `Make ${m.name} a member?`,
-        description: `Members bring no servers, so ${m.name}'s server key stops working. Their ${m.servers} ${m.servers === 1 ? "server stays" : "servers stay"} in the pool until you remove ${m.servers === 1 ? "it" : "them"} under Servers.`,
-        confirmLabel: "Make member",
+        title: `Make ${m.name} a consumer?`,
+        description: `Consumers bring no servers, so ${m.name}'s server key stops working. Their ${m.servers} ${m.servers === 1 ? "server stays" : "servers stay"} in the pool until you remove ${m.servers === 1 ? "it" : "them"} under Servers.`,
+        confirmLabel: "Make consumer",
       });
       if (!ok) return;
     }
     act(() => api(`/api/v1/org/members/${m.id}`, { method: "PUT", body: { org_role: role } }), `${m.name} is now ${roleDone[role]}`);
+  };
+  const newKey = async (m: Member) => {
+    const ok = await confirm({
+      title: `Replace ${m.name}'s server key?`,
+      description: `${m.name}'s servers that already joined stay. The old key stops working, so give ${m.name} the new join command.`,
+      confirmLabel: "Replace key",
+    });
+    if (ok) act(() => api(`/api/v1/org/members/${m.id}/server-key`, { method: "POST" }), `${m.name} has a new server key`);
   };
   const remove = async (m: Member) => {
     const servers = m.servers ? ` Their ${m.servers === 1 ? "server leaves" : `${m.servers} servers leave`} the pool, and the apps on ${m.servers === 1 ? "it" : "them"} move to your other servers.` : "";
@@ -281,57 +293,125 @@ export function OrgMembers() {
     });
     if (ok) act(() => api(`/api/v1/org/members/${m.id}`, { method: "DELETE" }), `${m.name} was removed`);
   };
+  return { me, org, people, name, setRole, newKey, remove };
+}
+
+// PersonName, RoleSelect and RemoveButton: one person's cells in a people table.
+function PersonName({ m, self }: { m: Member; self: boolean }) {
+  return <Cell2 top={<>{m.name}{self && <Tag className="ml-2">You</Tag>}</>} sub={m.email} />;
+}
+
+function RoleSelect({ m, onChange }: { m: Member; onChange: (v: OrgRole) => void }) {
+  return <Select size="sm" label={`${m.name}'s role`} value={m.org_role ?? "member"} className="w-36" options={roleOptions} onChange={onChange} />;
+}
+
+function RemoveButton({ m, onClick }: { m: Member; onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={`Remove ${m.name}`} onClick={onClick}>
+      <Trash2 />
+    </Button>
+  );
+}
+
+// OrgMembers: the people who bring servers (the admin included), each with
+// their own key, and the link that invites more.
+export function OrgMembers() {
+  const { me, org, people, name, setRole, newKey, remove } = usePeople();
+  const list = (people.data ?? []).filter((m) => m.org_role === "admin" || m.org_role === "maintainer");
   return (
     <>
-      <PageHeader title="Members" description={`${name}'s people. Server maintainers bring their own servers, each with their own key; members deploy. Everyone deploys onto all of the servers.`} />
+      <PageHeader title="Members" description={`The people who bring servers into ${name}, such as a lab's maintainer. Each has their own server key: servers that join with it are theirs.`} />
       <InviteCard
-        title="Invite server maintainers"
-        description={`For people who look after servers, such as a lab's maintainer. Whoever signs up through this link joins ${name} as a server maintainer: they get their own server key, join their servers with it, and see them under My servers.`}
-        url={d?.maintainer_url}
+        title="Invite members"
+        description={`Whoever signs up through this link joins ${name} as a member: they get their own server key, join their servers with it, and see them under My servers.`}
+        url={org.data?.maintainer_url}
         replacePath="/api/v1/org/maintainer-invite"
         onReplaced={org.reload}
       />
-      <InviteCard
-        title="Invite members"
-        description={`For people who deploy apps. Whoever signs up through this link joins ${name} as a member: they deploy on its servers, at no cost.`}
-        url={d?.invite_url}
-        replacePath="/api/v1/org/invite"
-        onReplaced={org.reload}
-      />
-      {members.error && <Notice tone="bad" title="Could not load the people" onRetry={members.reload}>{members.error}</Notice>}
+      {people.error && <Notice tone="bad" title="Could not load the members" onRetry={people.reload}>{people.error}</Notice>}
       <Card>
-        <CardHeader title="People" description={members.data ? `${members.data.length} ${members.data.length === 1 ? "person" : "people"}` : undefined} />
+        <CardHeader title="Members and their keys" description={people.data ? `${list.length} ${list.length === 1 ? "person" : "people"}. Give each one their own join command; it works on any number of their servers.` : undefined} />
         <div className="mt-4">
-          {members.loading ? (
+          {people.loading ? (
             <TableSkeleton rows={3} cols={6} />
-          ) : !(members.data ?? []).length ? (
-            <EmptyState icon={<Users />} title="Nobody yet" description="Share an invite link above. People who sign up through it appear here." />
+          ) : !list.length ? (
+            <EmptyState icon={<Users />} title="No members yet" description="Share the invite link above. People who sign up through it appear here, each with their own key." />
           ) : (
             <Table>
-              <thead><tr><Th>Name</Th><Th>Role</Th><Th num>Servers</Th><Th num>Apps</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+              <thead><tr><Th>Name</Th><Th>Role</Th><Th>Server key</Th><Th num>Servers</Th><Th num>Apps</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
               <tbody>
-                {(members.data ?? []).map((m) => {
+                {list.map((m) => {
                   const self = m.id === me?.user.id;
                   return (
                     <Tr key={m.id}>
-                      <Td><Cell2 top={<>{m.name}{self && <Tag className="ml-2">You</Tag>}</>} sub={m.email} /></Td>
+                      <Td><PersonName m={m} self={self} /></Td>
+                      <Td><RoleSelect m={m} onChange={(v) => setRole(m, v)} /></Td>
                       <Td>
-                        <Select size="sm" label={`${m.name}'s role`} value={m.org_role ?? "member"} className="w-44"
-                          options={roleOptions} onChange={(v) => setRole(m, v)} />
+                        {m.server_key ? (
+                          <div className="flex items-center gap-1">
+                            <code className="max-w-40 truncate font-mono text-xs text-fg-2" title={m.server_key}>{m.server_key}</code>
+                            <InlineCopy text={m.join_command ?? m.server_key} label={`Copy ${m.name}'s join command`} />
+                            <Tooltip content={`Replace ${m.name}'s key`}>
+                              <Button variant="ghost" size="icon-sm" className="size-7" aria-label={`Replace ${m.name}'s key`} onClick={() => newKey(m)}>
+                                <RefreshCw className="size-3.5" />
+                              </Button>
+                            </Tooltip>
+                          </div>
+                        ) : (
+                          <span className="text-fg-3">None</span>
+                        )}
                       </Td>
                       <Td num>{m.servers}</Td>
                       <Td num>{m.apps}</Td>
                       <Td className="whitespace-nowrap text-fg-3">{day(m.created)}</Td>
-                      <Td className="text-right">
-                        {!self && (
-                          <Button variant="ghost" size="icon-sm" aria-label={`Remove ${m.name}`} onClick={() => remove(m)}>
-                            <Trash2 />
-                          </Button>
-                        )}
-                      </Td>
+                      <Td className="text-right">{!self && <RemoveButton m={m} onClick={() => remove(m)} />}</Td>
                     </Tr>
                   );
                 })}
+              </tbody>
+            </Table>
+          )}
+        </div>
+      </Card>
+    </>
+  );
+}
+
+// OrgConsumers: the people who only deploy apps, and the link that invites more.
+export function OrgConsumers() {
+  const { me, org, people, name, setRole, remove } = usePeople();
+  const list = (people.data ?? []).filter((m) => m.org_role === "member");
+  return (
+    <>
+      <PageHeader title="Consumers" description={`The people who deploy apps on ${name}'s servers, at no cost. They bring no servers and have no key.`} />
+      <InviteCard
+        title="Invite consumers"
+        description={`Whoever signs up through this link joins ${name} as a consumer: they deploy apps on its servers and see their own apps, logs and usage.`}
+        url={org.data?.invite_url}
+        replacePath="/api/v1/org/invite"
+        onReplaced={org.reload}
+      />
+      {people.error && <Notice tone="bad" title="Could not load the consumers" onRetry={people.reload}>{people.error}</Notice>}
+      <Card>
+        <CardHeader title="Consumers" description={people.data ? `${list.length} ${list.length === 1 ? "person" : "people"}` : undefined} />
+        <div className="mt-4">
+          {people.loading ? (
+            <TableSkeleton rows={3} cols={5} />
+          ) : !list.length ? (
+            <EmptyState icon={<UserRound />} title="No consumers yet" description="Share the invite link above. People who sign up through it appear here." />
+          ) : (
+            <Table>
+              <thead><tr><Th>Name</Th><Th>Role</Th><Th num>Apps</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+              <tbody>
+                {list.map((m) => (
+                  <Tr key={m.id}>
+                    <Td><PersonName m={m} self={m.id === me?.user.id} /></Td>
+                    <Td><RoleSelect m={m} onChange={(v) => setRole(m, v)} /></Td>
+                    <Td num>{m.apps}</Td>
+                    <Td className="whitespace-nowrap text-fg-3">{day(m.created)}</Td>
+                    <Td className="text-right"><RemoveButton m={m} onClick={() => remove(m)} /></Td>
+                  </Tr>
+                ))}
               </tbody>
             </Table>
           )}

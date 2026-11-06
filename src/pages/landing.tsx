@@ -440,8 +440,8 @@ function Terminal() {
 }
 
 const orgPoints: { icon: LucideIcon; title: string; body: string }[] = [
-  { icon: KeyRound, title: "A key for each maintainer", body: "Each lab's maintainer joins their servers with their own reusable key and sees them on their own page. The admin sees every server and every person." },
-  { icon: UserPlus, title: "Invite links for people", body: "One link brings in server maintainers, another members who deploy. Replace either any time; people who joined stay." },
+  { icon: KeyRound, title: "A key for each member", body: "Each member, such as a lab's maintainer, joins their servers with their own reusable key and sees them on their own page. The admin sees every server, every member and their keys." },
+  { icon: UserPlus, title: "Invite links for people", body: "One link brings in members, who bring servers; another brings in consumers, who deploy. Replace either any time; people who joined stay." },
   { icon: ChartColumn, title: "Usage, without bills", body: "Apps cost no credits inside an organization, and the CPU and memory hours of every app are still recorded." },
 ];
 
@@ -508,7 +508,7 @@ function Pricing() {
             </div>
             <ul className="flex flex-col gap-3">
               {row(<>Runs only on your organization's servers</>)}
-              {row(<>Maintainers bring servers, members deploy</>)}
+              {row(<>Members bring servers, consumers deploy</>)}
               {row(<>Every app's usage is recorded for the admin</>)}
             </ul>
             <Button size="lg" variant="secondary" className="mt-auto w-full" asChild><Link to="/signup">Create an organization</Link></Button>

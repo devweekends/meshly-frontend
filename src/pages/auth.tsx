@@ -75,7 +75,7 @@ export function Login() {
 // Signup: who you are, then which cloud. The community cloud asks one more
 // thing, whether you deploy or provide; a new organization makes you its
 // admin. An invite link (/signup?invite=…) skips the choice: you join that
-// organization as a server maintainer or a member, whichever link it is.
+// organization as a member (bringing servers) or a consumer, whichever link it is.
 export function Signup() {
   const { me, refresh } = useSession();
   const nav = useNavigate();
@@ -127,8 +127,8 @@ export function Signup() {
 
   const heading = invite
     ? inviteRole === "maintainer"
-      ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a server maintainer: join your servers to its pool with your own key, and deploy apps on it at no cost.` }
-      : { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"}: deploy apps on its own servers, at no cost.` }
+      ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a member: join your servers to its pool with your own key, and deploy apps on it at no cost.` }
+      : { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a consumer: deploy apps on its own servers, at no cost.` }
     : step === 1
       ? { title: "Create your account", sub: "Deploy apps with a public URL, or share a machine's spare capacity." }
       : step === 2
