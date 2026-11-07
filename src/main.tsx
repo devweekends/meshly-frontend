@@ -16,7 +16,7 @@ import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
-import { MyServers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
+import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 
 // Home: visitors see the landing page; an organization's admin lands on its
 // overview, a server maintainer on their servers, a member on their apps, and
@@ -79,6 +79,7 @@ function App() {
       <Route path="/org/servers" element={<Guard org><OrgServers /></Guard>} />
       <Route path="/org/servers/:id" element={<Guard org><MachinePage server /></Guard>} />
       <Route path="/org/members" element={<Guard org><OrgMembers /></Guard>} />
+      <Route path="/org/consumers" element={<Guard org><OrgConsumers /></Guard>} />
       <Route path="/org/deployments" element={<Guard org><AdminDeployments /></Guard>} />
       <Route path="/org/usage" element={<Guard org><UsagePage /></Guard>} />
       <Route path="/admin" element={<Guard admin><AdminOverview /></Guard>} />

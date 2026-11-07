@@ -67,9 +67,10 @@ export const inOrg = (u?: Account) => !!u?.org_id;
 export const runsOrg = (u?: Account) => !!u?.org_id && u.org_role === "admin";
 export const maintainsServers = (u?: Account) => !!u?.org_id && u.org_role === "maintainer";
 
-// orgRoleName is how pages name a role in an organization.
+// orgRoleName is how pages name a role in an organization: a maintainer (who
+// brings servers) is a member, a member (who only deploys) a consumer.
 export const orgRoleName = (u?: Account) =>
-  u?.org_role === "admin" ? "Organization admin" : u?.org_role === "maintainer" ? "Server maintainer" : "Member";
+  u?.org_role === "admin" ? "Organization admin" : u?.org_role === "maintainer" ? "Member" : "Consumer";
 
 // cloudName is how the top bar and pages name a cloud.
 export function cloudName(cloud: string, orgs: Org[]) {

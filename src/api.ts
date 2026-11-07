@@ -15,8 +15,9 @@ export interface Account {
   is_admin: boolean; // the platform admin
 }
 
-// In an organization: its admin runs it, a server maintainer brings their own
-// servers, a member (a consumer) deploys. Everyone deploys.
+// In an organization: its admin runs it, a maintainer brings their own servers,
+// a member only deploys. Everyone deploys. Pages call maintainers "members" and
+// members "consumers" (orgRoleName).
 export type OrgRole = "admin" | "maintainer" | "member";
 
 // What an organization's admin hands out: the invite links for server
@@ -43,6 +44,8 @@ export interface Member extends Account {
   created: number;
   apps: number;
   servers: number;
+  server_key?: string; // the admin's and maintainers' own key
+  join_command?: string;
 }
 
 export interface Usage {
