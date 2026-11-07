@@ -8,6 +8,7 @@ import {
   Cpu,
   Gauge,
   Globe,
+  Hammer,
   LayoutDashboard,
   Laptop,
   Layers,
@@ -116,6 +117,7 @@ function Sidebar() {
       [
         { to: "/admin", label: "Overview", icon: Gauge, end: true },
         { to: "/admin/capacity", label: "Capacity", icon: Cpu },
+        { to: "/admin/builders", label: "Builders", icon: Hammer },
         { to: "/admin/deployments", label: "Deployments", icon: Layers },
         { to: "/admin/leases", label: "Leases", icon: Receipt },
         { to: "/admin/usage", label: "Usage", icon: ChartColumn },

@@ -131,6 +131,14 @@ export interface JoinInfo {
   cli: string;
 }
 
+// Builder: a machine the platform admin added to build apps from source (Admin > Builders).
+export interface Builder extends Capacity {
+  building?: { id: string; app: string; repo: string; started: number }; // the build it runs now
+  built: number;
+  failed: number;
+  last_build?: number; // when its latest build ended
+}
+
 export interface Pool {
   machines: number;
   mem_total_mb: number;
