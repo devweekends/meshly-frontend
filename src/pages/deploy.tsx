@@ -385,6 +385,8 @@ export function DeployNew() {
   const units = unitsFor(spec.cpu_milli, spec.mem_mb);
   const cost = perHour(units, mode, replicas);
   const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  // An app from source listens on $PORT, so a PORT of its own is where it gets traffic.
+  const appPort = github && envObj.PORT?.trim() ? envObj.PORT.trim() : port;
   // A new step moves focus to its content, so keyboard and screen reader
   // users start at the top of it (not on first load: the name field has it).
   const head = useRef<HTMLDivElement>(null);
@@ -523,7 +525,7 @@ export function DeployNew() {
                       <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                     </Field>
                   )}
-                  <Field label="Port" htmlFor="port" hint={github ? "Your app should listen on the port in $PORT, which is set to this." : "The port your app listens on inside the container."}>
+                  <Field label="Port" htmlFor="port" hint={github ? "Your app should listen on the port in $PORT, which is set to this. A PORT in its variables replaces it." :"The port your app listens on inside the container."}>
                     <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => setPort(+e.target.value)} className="max-w-36 tnum" />
                   </Field>
                 </>
@@ -614,7 +616,7 @@ export function DeployNew() {
                       ? ["Source", <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{[repo.trim(), branch.trim(), folder.trim()].filter(Boolean).join(" · ")}</span>]
                       : ["Image", <span className="font-mono text-[12.5px]">{image}</span>]) as [string, ReactNode],
                     ...(github && (buildCmd || startCmd) ? [["Commands", <span className="font-mono text-[12.5px]">{[buildCmd && `build: ${buildCmd}`, startCmd && `start: ${startCmd}`].filter(Boolean).join(" · ")}</span>] as [string, ReactNode]] : []),
-                    ["Port", port],
+                    ["Port", appPort],
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
                     ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
