@@ -13,7 +13,7 @@ import { Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { cores, mem } from "../format";
 import { usePoll } from "../lib/poll";
-import { parseEnv } from "../lib/utils";
+import { parseEnv, publicName } from "../lib/utils";
 import { useCloud, useSession } from "../session";
 import { Imported, modeText, perHour, unitsFor } from "./deploy";
 
@@ -39,7 +39,6 @@ const nameRe = /^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/;
 // A name pasted from a .env file that we didn't predict: the same idea as the
 // control plane's rules, kept short. Secrets never reach a build, so a name
 // that goes into the page can't be one.
-const publicName = /^(VITE_|NEXT_PUBLIC_|NUXT_PUBLIC_|REACT_APP_|PUBLIC_|GATSBY_|EXPO_PUBLIC_|VUE_APP_)/;
 const secretName = /SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_KEY|_KEY$|DSN|(^|_)(DB|DATABASE|MONGO\w*|POSTGRES|PG|MYSQL|REDIS)\w*(URL|URI|STRING)$/;
 const looksSecret = (n: string) => !publicName.test(n) && !/PUBLISHABLE/.test(n) && secretName.test(n);
 
@@ -548,7 +547,7 @@ export function ImportRepo() {
               </div>
               {emptyRequired > 0 && (
                 <Notice tone="warn">
-                  {emptyRequired} {emptyRequired === 1 ? "variable has" : "variables have"} no value. The apps may not start, and variables can't be changed after deploying yet.
+                  {emptyRequired} {emptyRequired === 1 ? "variable has" : "variables have"} no value. The apps may not start until they do, and you can add them later in each app's Settings.
                 </Notice>
               )}
               {err && <Notice tone="bad">{err}</Notice>}

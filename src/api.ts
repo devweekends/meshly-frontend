@@ -161,6 +161,7 @@ export interface Copy {
   started?: number;
   updated: number;
   digest?: string; // the build it runs
+  current?: boolean; // it runs the app's target build and variables
 }
 
 export interface Failover {
@@ -249,6 +250,7 @@ export interface Build {
   digest?: string;
   size_mb?: number;
   current?: boolean; // the build the app runs
+  config_change?: boolean; // queued for a change of variables, made when it succeeds
   created: number;
   started?: number;
   finished?: number;

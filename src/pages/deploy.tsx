@@ -13,13 +13,14 @@ import { InlineCopy } from "../components/ui/copy";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, InputAffix } from "../components/ui/input";
 import { Select } from "../components/ui/select";
+import { Switch } from "../components/ui/switch";
 import { StatusBadge, Tag, toneOf } from "../components/ui/status";
 import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { cn, parseEnv } from "../lib/utils";
+import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 
 export const modeText: Record<string, [string, string]> = {
@@ -220,12 +221,13 @@ const secretBody = (rows: SecretRow[]) =>
     ...(r.api ? { host: cleanHost(r.host), ...(r.urlEnv.trim() ? { url_env: r.urlEnv.trim(), url_path: r.urlPath.trim() } : {}) } : {}),
   }));
 
-function SecretsEditor({ rows, onChange, toOrg, cloudName, egress }: {
+function SecretsEditor({ rows, onChange, toOrg, cloudName, egress, children }: {
   rows: SecretRow[];
   onChange: (rows: SecretRow[]) => void;
   toOrg: boolean;
   cloudName: string;
   egress: string;
+  children?: ReactNode; // secrets the app already has, above the new ones
 }) {
   const set = (i: number, patch: Partial<SecretRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
@@ -238,6 +240,7 @@ function SecretsEditor({ rows, onChange, toOrg, cloudName, egress }: {
             : "Stored encrypted and never shown again. An API key stays in Meshly: your app gets a stand-in key, and Meshly adds the real one to its calls. A secret your app uses itself, such as a signing key or a database password, goes into the container."}
         </p>
       </div>
+      {children}
       {rows.map((r, i) => (
         <div key={i} className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
           <div className="flex items-center gap-2">
@@ -303,55 +306,6 @@ const secretWhere: Record<SecretInfo["where"], string> = {
   container: "In the container",
   visible: "Readable by the machine's owner",
 };
-
-// SecretList: an app's secrets after deployment. An API key kept in Meshly can
-// be changed in place: the next call uses the new value, with no restart.
-function SecretList({ d }: { d: Deployment }) {
-  const [editing, setEditing] = useState("");
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const save = async (name: string) => {
-    setBusy(true);
-    try {
-      await api(`/api/v1/deployments/${d.name}/secrets/${name}`, { method: "PUT", body: { value } });
-      toast.success(`${name} changed: the next call uses it`);
-      setEditing("");
-      setValue("");
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-    setBusy(false);
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      {(d.secrets ?? []).map((x) => (
-        <div key={x.name} className="flex flex-col gap-2 rounded-md border border-border bg-surface-2/50 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[12.5px] text-fg">{x.name}</span>
-            <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
-            {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
-            {x.where === "control-plane" && (
-              <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
-            )}
-            {x.where === "control-plane" && editing !== x.name && (
-              <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setEditing(x.name); setValue(""); }}>Change key</Button>
-            )}
-          </div>
-          {editing === x.name && (
-            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (value) save(x.name); }}>
-              <Input type="password" aria-label={`New value for ${x.name}`} placeholder="New value" className="font-mono text-[13px] sm:flex-1" value={value}
-                autoComplete="new-password" autoFocus onChange={(e) => setValue(e.target.value)} />
-              <div className="flex gap-2">
-                <Button type="submit" size="sm" loading={busy} disabled={!value}>Save</Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing("")}>Cancel</Button>
-              </div>
-            </form>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 // --- new deployment: a short wizard with a live summary beside it
 
@@ -789,7 +743,7 @@ export function DeploymentPage() {
         <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
         <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
         <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
-        <TabPanel value="settings"><Settings d={d} /></TabPanel>
+        <TabPanel value="settings"><Settings d={d} onSaved={dep.reload} /></TabPanel>
       </Tabs>
     </>
   );
@@ -827,7 +781,7 @@ function Overview({ d }: { d: Deployment }) {
                       {c.digest ? (
                         <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
                           {build(c.digest)}
-                          {d.rollout && c.digest === d.digest && liveCopy(c) && <Tag>new</Tag>}
+                          {d.rollout && c.current && liveCopy(c) && <Tag>new</Tag>}
                         </span>
                       ) : <span className="text-fg-4">—</span>}
                     </Td>
@@ -1174,10 +1128,143 @@ function RedeployButton({ d }: { d: Deployment }) {
   );
 }
 
-function Settings({ d }: { d: Deployment }) {
+// ConfigEditor changes a running app's variables and secrets. New copies start
+// with the new values, and the old ones stop once the new ones serve.
+function ConfigEditor({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
+  const { me } = useSession();
+  const [env, setEnv] = useState<[string, string][]>(() => {
+    const rows = Object.entries(d.env ?? {});
+    return rows.length ? rows : [["", ""]];
+  });
+  const [show, setShow] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({}); // new values for secrets it has
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [added, setAdded] = useState<SecretRow[]>([]);
+  const [rebuild, setRebuild] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const existing = d.secrets ?? [];
+  const kept = existing.filter((x) => !removed.includes(x.name));
+  const before = d.env ?? {};
+  const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  const changed = [...new Set([...Object.keys(envObj), ...Object.keys(before)])].filter((k) => envObj[k] !== before[k]);
+  const dirty = changed.length > 0 || added.length > 0 || removed.length > 0 || Object.values(values).some(Boolean);
+  const building = d.build?.status === "queued" || d.build?.status === "building";
+  const locked = !!d.rollout || building;
+  const builtIn = changed.filter((k) => publicName.test(k));
+  const needsBuild = !!d.source && (builtIn.length > 0 || rebuild || !d.digest);
+  const pasteEnv = (i: number, text: string) => {
+    const parsed = parseEnv(text);
+    if (!parsed.length) return false;
+    const next = [...env.slice(0, i), ...parsed, ...env.slice(i + 1)].filter(([k, v]) => k || v);
+    setEnv(next.length ? next : [["", ""]]);
+    return true;
+  };
+  const save = async () => {
+    const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
+    const problem = bad ? `"${bad[0]}" is not a valid variable name.` : secretProblem(added, [...Object.keys(envObj), ...kept.map((x) => x.name)]);
+    setErr(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      const r = await api<{ changed: boolean; rolling: boolean; build?: string }>(`/api/v1/deployments/${d.name}/config`, {
+        method: "PUT",
+        body: {
+          env: envObj,
+          secrets: [
+            ...kept.map((x) => ({ name: x.name, value: values[x.name] ?? "", host: x.host, url_env: x.url_env, url_path: x.url_path })),
+            ...secretBody(added),
+          ],
+          rebuild,
+        },
+      });
+      toast.success(!r.changed ? "Nothing to change" : r.build ? "Building the app with the new values" : r.rolling ? "Applying the new values" : "Saved");
+      setValues({});
+      setRemoved([]);
+      setAdded([]);
+      setRebuild(false);
+      onSaved(); // so the page shows the change under way at once
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const toOrg = !!d.org_id;
+  return (
+    <Card>
+      <CardHeader title="Variables and secrets" description="Change them while the app runs. Paste a .env file into a name to fill several at once." />
+      <CardBody className="flex flex-col gap-6 pt-4">
+        {locked && <Notice>{d.rollout ? "A change is being applied." : "A build is running."} You can make another change when it finishes.</Notice>}
+        <fieldset disabled={locked} className="flex flex-col gap-2">
+          {env.map(([k, v], i) => (
+            <div className="flex items-center gap-2" key={i}>
+              <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-[13px]" value={k} spellCheck={false} autoComplete="off"
+                onPaste={(e) => pasteEnv(i, e.clipboardData.getData("text")) && e.preventDefault()}
+                onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+              <Input aria-label={`Variable ${i + 1} value`} type={show ? "text" : "password"} placeholder="value" className="flex-[3] font-mono text-[13px]" value={v} spellCheck={false} autoComplete="off"
+                onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+              <Button variant="ghost" size="icon" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label={`Remove variable ${i + 1}`}>
+                <X />
+              </Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setEnv([...env, ["", ""]])}><Plus />Add variable</Button>
+            <Button variant="ghost" size="sm" onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}{show ? "Hide values" : "Show values"}</Button>
+          </div>
+        </fieldset>
+        <fieldset disabled={locked} className="border-t border-border pt-6">
+          <SecretsEditor rows={added} onChange={setAdded} toOrg={toOrg} cloudName={d.org_name ?? ""} egress={`${me?.public_url ?? ""}/egress`}>
+            {existing.map((x) => {
+              const gone = removed.includes(x.name);
+              return (
+                <div key={x.name} className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2/50 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn("font-mono text-[12.5px] text-fg", gone && "text-fg-3 line-through")}>{x.name}</span>
+                    <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
+                    {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
+                    {x.where === "control-plane" && (
+                      <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
+                    )}
+                    <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setRemoved(gone ? removed.filter((n) => n !== x.name) : [...removed, x.name])}>
+                      {gone ? "Keep it" : "Remove"}
+                    </Button>
+                  </div>
+                  {!gone && (
+                    <Input type="password" aria-label={`New value for ${x.name}`} placeholder="Leave empty to keep the current value" className="font-mono text-[13px]"
+                      value={values[x.name] ?? ""} autoComplete="new-password" onChange={(e) => setValues({ ...values, [x.name]: e.target.value })} />
+                  )}
+                </div>
+              );
+            })}
+          </SecretsEditor>
+        </fieldset>
+        {d.source && (
+          <label className="flex items-start gap-3 text-sm text-fg-2">
+            <Switch aria-label="Build the app again" className="mt-0.5" checked={rebuild} disabled={locked} onCheckedChange={setRebuild} />
+            <span>Build the app again, from the commit it runs now. Turn this on if its build reads one of these values.</span>
+          </label>
+        )}
+        {dirty && !locked && (
+          <p className="text-sm text-fg-3">
+            {needsBuild
+              ? `${builtIn.length ? `${builtIn.join(", ")} ${builtIn.length === 1 ? "is" : "are"} built into the app, so it` : "The app"} is built again first, from the commit it runs now. Nothing changes unless the build succeeds.`
+              : "New copies start with these values, and the old ones stop once the new ones serve. If a new copy fails, the app goes back to the old values."}
+          </p>
+        )}
+        {err && <Notice tone="bad">{err}</Notice>}
+      </CardBody>
+      <CardFooter>
+        <span />
+        <Button onClick={save} loading={busy} disabled={!dirty || locked}>Save changes</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function Settings({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
   const nav = useNavigate();
   const confirm = useConfirm();
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     const ok = await confirm({
@@ -1198,9 +1285,10 @@ function Settings({ d }: { d: Deployment }) {
       setBusy(false);
     }
   };
-  const env = Object.entries(d.env ?? {});
   return (
     <>
+      {/* New from the server (applied, or put back): start from what the app has now. */}
+      <ConfigEditor key={JSON.stringify([d.env, d.secrets?.map((x) => x.name)])} d={d} onSaved={onSaved} />
       <Card>
         <CardHeader title="Configuration" />
         <CardBody>
@@ -1222,22 +1310,6 @@ function Settings({ d }: { d: Deployment }) {
               ["Port", d.port ?? "—"],
               ["Cloud", d.org_name || "Community cloud"],
               ["Created", when(d.created)],
-              [
-                "Environment",
-                env.length ? (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-col gap-1 rounded-md border border-border bg-surface-2/50 px-3 py-2 font-mono text-[12.5px]">
-                      {env.map(([k, v]) => (
-                        <div key={k} className="break-all"><span className="text-fg">{k}</span><span className="text-fg-4">=</span><span className="text-fg-2">{show ? v : "••••••••"}</span></div>
-                      ))}
-                    </div>
-                    <div>
-                      <Button variant="ghost" size="sm" onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}{show ? "Hide values" : "Show values"}</Button>
-                    </div>
-                  </div>
-                ) : <span className="text-fg-3">None</span>,
-              ],
-              ["Secrets", d.secrets?.length ? <SecretList d={d} /> : <span className="text-fg-3">None</span>],
             ]}
           />
         </CardBody>
