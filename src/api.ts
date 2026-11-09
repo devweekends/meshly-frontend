@@ -161,6 +161,20 @@ export interface Copy {
   started?: number;
   updated: number;
   digest?: string; // the build it runs
+  health?: "starting" | "healthy" | "unhealthy"; // its health checks; absent from older agents
+  health_error?: string; // the last failed check, e.g. "GET /healthz: 500"
+  restarts?: number; // restarts for failing its checks
+}
+
+// How the agent checks that a copy works, not only runs. Restarted after
+// `failures` failed checks in a row; moved after 3 restarts.
+export interface HealthCheck {
+  type: "http" | "tcp";
+  path?: string; // http only
+  interval_s: number;
+  timeout_s: number;
+  failures: number;
+  grace_s: number; // after a start or restart, failures don't count for this long
 }
 
 export interface Failover {
@@ -232,6 +246,7 @@ export interface Deployment {
   update_error?: string; // why the last redeploy was rolled back
   source?: BuildSource; // built from source: where from
   build?: Build; // built from source: its newest build
+  health?: HealthCheck; // services: how its copies are checked
 }
 
 export interface RedeployResult {

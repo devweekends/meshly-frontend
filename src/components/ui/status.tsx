@@ -14,6 +14,8 @@ const tones: Record<string, Tone> = {
   // machines and copies
   online: "ok", unhealthy: "bad", running: "ok", assigned: "info", lost: "bad", evicted: "warn", stopped: "neutral", exited: "neutral",
   primary: "ok", standby: "info", paused: "neutral",
+  // health checks (unhealthy is above, with machines)
+  healthy: "ok",
 };
 
 // States still on their way somewhere get a soft pulse.
