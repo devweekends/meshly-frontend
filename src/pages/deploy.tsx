@@ -833,7 +833,9 @@ function CopyHealth({ c }: { c: Deployment["copies"][number] }) {
     <div className="flex flex-col items-start gap-1">
       <StatusBadge s={c.health} />
       {!!c.restarts && <span className="text-xs text-fg-3">{c.restarts} {c.restarts === 1 ? "restart" : "restarts"}</span>}
-      {c.health_error && c.health !== "healthy" && <span className="max-w-60 text-xs text-bad-fg">{c.health_error}</span>}
+      {c.health_error && (c.health === "healthy"
+        ? <span className="max-w-60 text-xs text-fg-3">last failure: {c.health_error}</span>
+        : <span className="max-w-60 text-xs text-bad-fg">{c.health_error}</span>)}
     </div>
   );
 }
@@ -849,7 +851,7 @@ function Overview({ d }: { d: Deployment }) {
         <Stat label="Reliability" value={modeLabel(d)} />
         <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
         <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies with an open tunnel" />
-        {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s · restart after ${d.health.failures} failures`} />}
+        {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s · ${d.health.failures} fails → restart`} />}
         {!d.org_id && <Stat label="Credits spent" value={credits(d.credits)} />}
         {d.lease_until ? <Stat label="Lease ends" value={stamp(d.lease_until)} /> : null}
       </Stats>
@@ -865,7 +867,7 @@ function Overview({ d }: { d: Deployment }) {
                 {d.copies.map((c) => (
                   <Tr key={c.id}>
                     <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
-                    <Td><StatusBadge s={c.role} /></Td>
+                    <Td>{liveCopy(c) ? <StatusBadge s={c.role} /> : <span className="text-xs text-fg-4">was {c.role}</span>}</Td>
                     <Td className="font-medium">{c.machine}</Td>
                     <Td className="hidden md:table-cell">
                       {c.digest ? (
