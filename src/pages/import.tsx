@@ -1,17 +1,18 @@
-import { ArrowRight, Boxes, Folder, FolderGit2, GitBranch, Globe, Plus, RefreshCw } from "lucide-react";
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { ArrowRight, Boxes, Folder, FolderGit2, GitBranch, Globe, Lock, Plus, RefreshCw } from "lucide-react";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, DetectedApp, DetectedVar, Finding, Inspected, Pool } from "../api";
+import { api, DetectedApp, DetectedVar, Finding, GitHubRepo, GitHubView, Inspected, Pool } from "../api";
 import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
+import { useConfirm } from "../components/ui/confirm";
 import { EmptyState, Notice, Skeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
-import { cores, mem } from "../format";
+import { ago, cores, mem } from "../format";
 import { usePoll } from "../lib/poll";
 import { parseEnv, publicName } from "../lib/utils";
 import { useCloud, useSession } from "../session";
@@ -274,6 +275,130 @@ function valueOf(v: DetectedVar, edit: AppEdit, addresses: Addresses) {
   return to ? to + (v.wire!.path ?? "") : "";
 }
 
+const githubNotes: Record<string, string> = {
+  denied: "GitHub wasn't connected: the request was cancelled on GitHub.",
+  expired: "That attempt to connect GitHub ran out of time. Please try again.",
+  failed: "GitHub didn't finish connecting. Please try again.",
+  off: "Connecting GitHub isn't set up on this server yet.",
+};
+
+const reposShown = 50;
+
+// Someone's repositories, once they have connected GitHub. Asked again when
+// they come back to this tab, since the list is changed on GitHub.
+function GitHubRepos({ onPick, picking }: { onPick: (r: GitHubRepo) => void; picking: boolean }) {
+  const confirm = useConfirm();
+  const [view, setView] = useState<GitHubView | null>(null);
+  const [failed, setFailed] = useState("");
+  const [search, setSearch] = useState("");
+  const [account, setAccount] = useState("all");
+  const load = useCallback(async () => {
+    try {
+      setView(await api<GitHubView>("/api/v1/github/repositories"));
+      setFailed("");
+    } catch (e) {
+      setFailed((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+    let last = Date.now();
+    const back = () => {
+      if (Date.now() - last < 15000) return;
+      last = Date.now();
+      load();
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [load]);
+
+  const disconnect = async () => {
+    const ok = await confirm({
+      title: "Disconnect GitHub?",
+      description: "We forget your GitHub sign-in. Apps already running keep running. To remove the App itself, do that in your GitHub settings.",
+      confirmLabel: "Disconnect",
+    });
+    if (!ok) return;
+    try {
+      await api("/api/v1/github", { method: "DELETE", body: {} });
+      load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  if (!view) {
+    return (
+      <Card className="max-w-2xl">
+        <CardBody className="p-5 sm:p-6">
+          {failed ? <Notice tone="warn" onRetry={load}>{failed}</Notice> : <Skeleton className="h-16 w-full" />}
+        </CardBody>
+      </Card>
+    );
+  }
+  if (!view.connected) {
+    return (
+      <Card className="max-w-2xl">
+        <CardBody className="flex flex-col items-start gap-3 p-5 sm:p-6">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-base font-semibold">Your repositories</h2>
+            <p className="text-sm text-fg-3">Connect GitHub to pick from your repositories, including private ones. You choose which ones we can read, and we can only read them.</p>
+          </div>
+          <Button asChild><a href="/api/v1/github/connect"><FolderGit2 />Connect GitHub</a></Button>
+        </CardBody>
+      </Card>
+    );
+  }
+  const wanted = search.trim().toLowerCase();
+  const matching = view.repositories.filter((r) => (account === "all" || String(r.account) === account) && r.full_name.toLowerCase().includes(wanted));
+  return (
+    <Card className="max-w-2xl">
+      <CardBody className="flex flex-col gap-3 p-5 sm:p-6">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-semibold">Your repositories</h2>
+          <p className="text-sm text-fg-3">Connected as {view.login}.</p>
+        </div>
+        {failed && <Notice tone="warn" onRetry={load}>{failed}</Notice>}
+        {view.repositories.length === 0 ? (
+          <EmptyState icon={<FolderGit2 />} title="No repositories yet" description="Choose which repositories we can read on GitHub." className="py-8"
+            action={view.install_url && <Button asChild variant="secondary"><a href={view.install_url} target="_blank" rel="noreferrer">Choose repositories</a></Button>} />
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {view.accounts.length > 1 && (
+                <Select label="Account" value={account} onChange={setAccount} className="w-44"
+                  options={[{ value: "all", label: "All accounts" }, ...view.accounts.map((a) => ({ value: String(a.id), label: a.login }))]} />
+              )}
+              <Input aria-label="Search your repositories" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="min-w-40 flex-1" autoComplete="off" spellCheck={false} />
+            </div>
+            <ul className="flex max-h-80 flex-col divide-y divide-border overflow-auto rounded-lg border border-border">
+              {matching.slice(0, reposShown).map((r) => (
+                <li key={r.full_name} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-fg">
+                      <span className="truncate">{r.full_name}</span>
+                      {r.private && <Tag><Lock className="mr-1 inline size-3" aria-hidden />Private</Tag>}
+                    </div>
+                    <div className="text-xs text-fg-3">{r.default_branch}{r.pushed ? ` · pushed ${ago(r.pushed)}` : ""}</div>
+                  </div>
+                  <Button variant="secondary" size="sm" disabled={picking} onClick={() => onPick(r)}>Import</Button>
+                </li>
+              ))}
+              {matching.length === 0 && <li className="px-3 py-6 text-center text-sm text-fg-3">No repository matches that.</li>}
+            </ul>
+            {matching.length > reposShown && <p className="text-xs text-fg-3">Showing the {reposShown} most recently pushed. Search to find the others.</p>}
+            {view.truncated && <p className="text-xs text-fg-3">You have more repositories than we can list here. Paste the address of any other below.</p>}
+          </>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          {view.install_url && <a href={view.install_url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">Change which repositories we can read</a>}
+          <Button variant="ghost" size="sm" onClick={disconnect}>Disconnect</Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
 export function ImportRepo() {
   const { me } = useSession();
   const { target, targetName } = useCloud();
@@ -320,6 +445,18 @@ export function ImportRepo() {
   // A link to this page, or a reload, looks at the same repository again.
   useEffect(() => {
     if (params.get("repo") && me?.builds) look(params.get("repo")!, params.get("branch") ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Back from GitHub: say how it went, once.
+  useEffect(() => {
+    const note = params.get("github");
+    if (!note) return;
+    if (note === "connected") toast.success("GitHub is connected");
+    else toast.error(githubNotes[note] ?? githubNotes.failed);
+    const rest = new URLSearchParams(params);
+    rest.delete("github");
+    setParams(rest, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -409,10 +546,11 @@ export function ImportRepo() {
     return (
       <>
         {header}
+        {me?.github && <GitHubRepos picking={looking} onPick={(r) => { setRepo(r.url); setBranch(""); look(r.url, ""); }} />}
         <Card className="max-w-2xl">
           <form onSubmit={submit}>
             <CardBody className="flex flex-col gap-5 p-5 sm:p-6">
-              <Field label="Repository" htmlFor="repo" hint="A public GitHub repository. We read its files to find the apps in it; nothing is built or run yet.">
+              <Field label="Repository" htmlFor="repo" hint={me?.github ? "Or paste the address of any public GitHub repository. We read its files to find the apps in it; nothing is built or run yet." : "A public GitHub repository. We read its files to find the apps in it; nothing is built or run yet."}>
                 <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
               </Field>
               <Field label="Branch" htmlFor="branch" optional hint="Empty: the repository's default branch.">
@@ -451,6 +589,7 @@ export function ImportRepo() {
                     <FolderGit2 className="size-4 shrink-0" aria-hidden />
                     <span className="[overflow-wrap:anywhere]">{found.owner}/{found.name}</span>
                   </a>
+                  {found.private && <Tag><Lock className="mr-1 inline size-3" aria-hidden />Private</Tag>}
                   <span className="flex items-center gap-1.5 font-mono text-[12.5px] text-fg-3">
                     <GitBranch className="size-3.5" aria-hidden />{found.branch} · {found.commit.slice(0, 7)}
                   </span>
@@ -460,6 +599,9 @@ export function ImportRepo() {
               <Field label="Project name" htmlFor="project" hint={several ? "Groups these apps together and starts their addresses." : "Becomes the app's address."} className="max-w-md">
                 <Input id="project" value={project} onChange={(e) => setProject(e.target.value.toLowerCase())} autoComplete="off" spellCheck={false} />
               </Field>
+              {found.private && !toOrg && (
+                <Notice tone="warn">This repository is private. On the community cloud your app runs on other people's machines, and a machine's owner can read what is in its image. To keep it from them, deploy to your organization's own servers.</Notice>
+              )}
               {found.partial && (
                 <Notice tone="warn" onRetry={() => look(found.repo, branch.trim())}>We couldn't read every file in time, so some variables and warnings may be missing.</Notice>
               )}

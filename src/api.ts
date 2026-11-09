@@ -84,6 +84,7 @@ export interface Me {
   custom_size: { min_cpu_milli: number; max_cpu_milli: number; min_mem_mb: number; max_mem_mb: number };
   modes: string[];
   builds: boolean; // this control plane builds apps from GitHub repositories
+  github: boolean; // people can connect GitHub here
 }
 
 export interface Org {
@@ -185,6 +186,33 @@ export interface BuildSource {
   folder?: string;
   build_cmd?: string;
   start_cmd?: string;
+  private?: boolean; // read through the GitHub App
+}
+
+// Someone's GitHub, for the import page.
+export interface GitHubAccount {
+  id: number;
+  login: string;
+  settings_url?: string;
+}
+
+export interface GitHubRepo {
+  full_name: string;
+  private: boolean;
+  default_branch: string;
+  pushed?: number;
+  url: string;
+  account: number;
+}
+
+export interface GitHubView {
+  enabled: boolean;
+  connected: boolean;
+  login?: string;
+  install_url?: string;
+  accounts: GitHubAccount[];
+  repositories: GitHubRepo[];
+  truncated?: boolean; // some repositories weren't listed
 }
 
 // What the control plane found in a repository before anything was built.
@@ -228,6 +256,7 @@ export interface DetectedApp {
 }
 
 export interface Inspected {
+  private?: boolean;
   repo: string;
   owner: string;
   name: string;

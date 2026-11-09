@@ -381,7 +381,7 @@ export function DeployNew() {
   const validate = (s: number) => {
     if (s === 1) {
       if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
-      if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a public GitHub repository, e.g. https://github.com/you/app";
+      if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a GitHub repository, e.g. https://github.com/you/app";
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
@@ -479,7 +479,7 @@ export function DeployNew() {
                   {github ? (
                     <>
                       {imported && <Notice>Found by reading the repository: {imported.framework}{imported.folder ? `, in ${imported.folder}/` : ""}. Change anything that looks wrong.</Notice>}
-                      <Field label="Repository" htmlFor="repo" hint="A public GitHub repository. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
+                      <Field label="Repository" htmlFor="repo" hint="A GitHub repository: public, or private once you have connected GitHub on the import page. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
                         <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                       </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -712,6 +712,7 @@ export function DeploymentPage() {
             {d.source ? (
               <a href={d.source.repo} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
                 {d.source.repo.replace("https://github.com/", "")}{d.source.branch && ` · ${d.source.branch}`}{d.source.folder && ` · ${d.source.folder}`}
+                {d.source.private && " · private"}
               </a>
             ) : <span className="font-mono text-[12.5px]">{d.image}</span>}
             <span>Created {ago(d.created)}</span>
