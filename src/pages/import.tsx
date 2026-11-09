@@ -41,6 +41,7 @@ const nameRe = /^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/;
 // control plane's rules, kept short. Secrets never reach a build, so a name
 // that goes into the page can't be one.
 const secretName = /SECRET|PASSWORD|PASSWD|TOKEN|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_KEY|_KEY$|DSN|(^|_)(DB|DATABASE|MONGO\w*|POSTGRES|PG|MYSQL|REDIS)\w*(URL|URI|STRING)$/;
+const varName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const looksSecret = (n: string) => !publicName.test(n) && !/PUBLISHABLE/.test(n) && secretName.test(n);
 
 // Apps get their addresses from their names, so a project's frontend gets the
@@ -83,11 +84,55 @@ function Findings({ items }: { items: Finding[] }) {
   );
 }
 
-function VariableRow({ v, value, secret, hint, onValue, onSecret, onPaste }: {
+// AddVariable adds one we didn't find. A pasted NAME=value, or a whole .env
+// file, goes in as it is.
+function AddVariable({ taken, onAdd }: { taken: (name: string) => boolean; onAdd: (vars: [string, string][]) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const clean = name.trim();
+  const problem = !clean ? "" : !varName.test(clean) ? "Letters, digits and _ only, not starting with a digit." : taken(clean) ? "That one is already here." : "";
+  const close = () => {
+    setOpen(false);
+    setName("");
+  };
+  const add = () => {
+    if (!clean || problem) return;
+    onAdd([[clean, ""]]);
+    close();
+  };
+  if (!open) return <Button variant="secondary" size="sm" className="w-full sm:w-auto sm:self-start" onClick={() => setOpen(true)}><Plus />Add variable</Button>;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input aria-label="Name of the new variable" autoFocus value={name} placeholder="NAME" className="min-w-0 flex-1 basis-40 font-mono text-[13px]" spellCheck={false} autoComplete="off"
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") add();
+            if (e.key === "Escape") close();
+          }}
+          onPaste={(e) => {
+            const pasted = parseEnv(e.clipboardData.getData("text")).filter(([k]) => varName.test(k));
+            if (!pasted.length) return;
+            e.preventDefault();
+            onAdd(pasted);
+            close();
+          }} />
+        <Button variant="secondary" size="sm" disabled={!clean || !!problem} onClick={add}>Add</Button>
+        <Button variant="ghost" size="sm" onClick={close}>Cancel</Button>
+      </div>
+      {problem
+        ? <p className="text-xs text-bad-fg">{problem}</p>
+        : <p className="text-xs text-fg-3">Or paste NAME=value to fill in both. You can mark it as a secret on its row.</p>}
+    </div>
+  );
+}
+
+function VariableRow({ v, value, secret, hint, focus, onValue, onSecret, onPaste }: {
   v: DetectedVar;
   value: string;
   secret: boolean;
   hint?: ReactNode;
+  focus?: boolean;
   onValue: (value: string) => void;
   onSecret: (secret: boolean) => void;
   onPaste: (text: string) => boolean;
@@ -98,7 +143,7 @@ function VariableRow({ v, value, secret, hint, onValue, onSecret, onPaste }: {
         <div className="font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">{v.name}</div>
         {hint && <div className="mt-0.5 text-xs text-fg-3">{hint}</div>}
       </div>
-      <Input aria-label={`${v.name} value`} type={secret ? "password" : "text"} value={value} placeholder={v.optional ? "Optional" : "value"}
+      <Input aria-label={`${v.name} value`} type={secret ? "password" : "text"} value={value} placeholder={v.optional ? "Optional" : "value"} autoFocus={focus}
         className="font-mono text-[13px]" spellCheck={false} autoComplete={secret ? "new-password" : "off"}
         onPaste={(e) => onPaste(e.clipboardData.getData("text")) && e.preventDefault()}
         onChange={(e) => onValue(e.target.value)} />
@@ -125,18 +170,31 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
   const connected = rows.filter((v) => v.wire);
   const others = rows.filter((v) => !v.wire);
   const empty = rows.filter((v) => !v.optional && !valueOf(v, edit, addresses)).length;
+  const [varsOpen, setVarsOpen] = useState(others.length === 0); // with nothing found, adding is all there is to do
+  const [justAdded, setJustAdded] = useState("");
+  const addVariables = (vars: [string, string][]) => {
+    const known = new Set(rows.map((r) => r.name));
+    onEdit({
+      values: { ...edit.values, ...Object.fromEntries(vars) },
+      extra: [...edit.extra, ...new Set(vars.map(([k]) => k).filter((k) => !known.has(k)))],
+    });
+    setJustAdded(vars.length === 1 ? vars[0][0] : "");
+  };
+  const removeVariable = (name: string) => {
+    const values = { ...edit.values };
+    const secret = { ...edit.secret };
+    delete values[name];
+    delete secret[name];
+    onEdit({ values, secret, extra: edit.extra.filter((n) => n !== name) });
+  };
   const row = (v: DetectedVar, hint?: ReactNode) => (
-    <VariableRow key={v.name} v={v} hint={hint} value={valueOf(v, edit, addresses)} secret={isSecret(v, edit)}
+    <VariableRow key={v.name} v={v} hint={hint} focus={v.name === justAdded} value={valueOf(v, edit, addresses)} secret={isSecret(v, edit)}
       onValue={(value) => onEdit({ values: { ...edit.values, [v.name]: value } })}
       onSecret={(secret) => onEdit({ secret: { ...edit.secret, [v.name]: secret } })}
       onPaste={(text) => {
         const parsed = parseEnv(text);
         if (parsed.length < 2) return false;
-        const known = new Set(rows.map((r) => r.name));
-        onEdit({
-          values: { ...edit.values, ...Object.fromEntries(parsed) },
-          extra: [...edit.extra, ...parsed.map(([k]) => k).filter((k) => !known.has(k))],
-        });
+        addVariables(parsed);
         return true;
       }} />
   );
@@ -207,17 +265,20 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
         </div>
       )}
 
-      {others.length > 0 && (
-        <details className="rounded-lg border border-border px-3 py-2.5">
-          <summary className="cursor-pointer text-sm font-medium">
-            Variables <span className="font-normal text-fg-3">{others.length}{empty > 0 && ` · ${empty} to fill in`}</span>
-          </summary>
-          <div className="mt-3 flex flex-col gap-3">
-            <p className="text-sm text-fg-3">Found in its code and example files. Paste a .env file into any box to fill them all. Secrets never reach the build.</p>
-            {others.map((v) => row(v, v.build_time ? "Built into the page" : v.from && <span className="[overflow-wrap:anywhere]">{v.from}</span>))}
-          </div>
-        </details>
-      )}
+      <details open={varsOpen} onToggle={(e) => setVarsOpen(e.currentTarget.open)} className="rounded-lg border border-border px-3 py-2.5">
+        <summary className="cursor-pointer text-sm font-medium">
+          Variables <span className="font-normal text-fg-3">{others.length}{empty > 0 && ` · ${empty} to fill in`}</span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
+          <p className="text-sm text-fg-3">
+            {others.length ? "Found in its code and example files. Paste a .env file into any box to fill them all." : "We didn't find any in its code. Add the ones it needs."} Secrets never reach the build.
+          </p>
+          {others.map((v) => row(v, edit.extra.includes(v.name)
+            ? <>{v.build_time && "Built into the page. "}<button type="button" className="text-link underline-offset-4 hover:underline" onClick={() => removeVariable(v.name)}>Remove</button></>
+            : v.build_time ? "Built into the page" : v.from && <span className="[overflow-wrap:anywhere]">{v.from}</span>))}
+          <AddVariable taken={(n) => rows.some((r) => r.name === n)} onAdd={addVariables} />
+        </div>
+      </details>
 
       <details className="rounded-lg border border-border px-3 py-2.5">
         <summary className="cursor-pointer text-sm font-medium">Settings and why we think so</summary>
