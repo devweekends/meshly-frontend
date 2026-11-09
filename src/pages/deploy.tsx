@@ -1,6 +1,6 @@
 import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Build, Deployment, Failover, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
@@ -19,10 +19,10 @@ import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { cn } from "../lib/utils";
+import { cn, parseEnv } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 
-const modeText: Record<string, [string, string]> = {
+export const modeText: Record<string, [string, string]> = {
   spot: ["Spot", "One copy. If its machine goes away the app restarts elsewhere (seconds to minutes). Cheapest."],
   standby: ["Standby", "One copy serves, a warm copy waits on another provider's machine and takes over in seconds."],
   active: ["Active", "Several copies serve at once; losing one keeps the app up. Costs one copy each."],
@@ -32,8 +32,8 @@ const modeIcon: Record<string, ReactNode> = { spot: <Zap />, standby: <ShieldChe
 // Cost, as the control plane bills it (createWorkload, leases.go): a copy pays
 // 1 credit a minute for every ¼ core or 256 MB its size reserves, whichever
 // needs more; a warm standby copy a quarter of that.
-const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuMilli / 250), Math.ceil(memMB / 256));
-const perHour = (units: number, mode: string, replicas: number) =>
+export const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuMilli / 250), Math.ceil(memMB / 256));
+export const perHour = (units: number, mode: string, replicas: number) =>
   units * 60 * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * 15 : 0);
 
 const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
@@ -43,6 +43,7 @@ const modeLabel = (d: Pick<Deployment, "mode" | "replicas">) => (modeText[d.mode
 
 export function DeployHome() {
   const { cloud, name } = useCloud();
+  const { me } = useSession();
   const pool = usePoll(() => api<Pool>("/api/v1/pool"), 5000);
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments"), 4000);
   const p = pool.data;
@@ -56,9 +57,12 @@ export function DeployHome() {
         actions={
           // With no apps yet, the empty state carries the one main action.
           deps.data?.length === 0 ? undefined : (
-            <Button asChild>
-              <Link to="/deploy/new"><Plus />New deployment</Link>
-            </Button>
+            <>
+              {me?.builds && <Button asChild variant="secondary"><Link to="/deploy/import">Import from GitHub</Link></Button>}
+              <Button asChild>
+                <Link to="/deploy/new"><Plus />New deployment</Link>
+              </Button>
+            </>
           )
         }
       />
@@ -116,7 +120,7 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
           return (
             <Tr key={d.name} onClick={() => nav(`/deploy/${d.name}`)}>
               <Td className="max-w-52">
-                <Cell2 top={<Link to={`/deploy/${d.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{d.name}</Link>} sub={d.image} mono />
+                <Cell2 top={<Link to={`/deploy/${d.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{d.name}</Link>} sub={d.project ? `Project ${d.project}` : d.image} mono />
               </Td>
               <Td>
                 <div className="flex flex-col items-start gap-1">
@@ -170,7 +174,9 @@ function RunningOn({ copies }: { copies: Deployment["copies"] }) {
 // through /egress); a secret the app uses itself goes in, readable by the
 // machine's owner.
 
-interface SecretRow { name: string; value: string; api: boolean; host: string; urlEnv: string; urlPath: string }
+// suggested: it came from looking at the repository, and an empty one is
+// simply left out rather than refused.
+interface SecretRow { name: string; value: string; api: boolean; host: string; urlEnv: string; urlPath: string; suggested?: boolean }
 
 const blankSecret = (api: boolean): SecretRow => ({ name: "", value: "", api, host: "", urlEnv: "", urlPath: "" });
 
@@ -351,28 +357,48 @@ function SecretList({ d }: { d: Deployment }) {
 
 const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
 
+// What the import page hands over when one app is imported on its own.
+export interface Imported {
+  name: string;
+  repo: string;
+  branch: string;
+  folder: string;
+  port: number;
+  size: string;
+  framework: string;
+  build?: string; // what we predict the build will run, shown as a hint
+  start?: string;
+  buildCmd: string; // what the owner wrote instead, if anything
+  startCmd: string;
+  env: [string, string][];
+  secrets: [string, string][];
+}
+
 export function DeployNew() {
   const { me } = useSession();
   const { target, targetName } = useCloud();
   const nav = useNavigate();
+  const arrived = useLocation().state as { imported?: Imported; manual?: boolean } | null;
+  const imported = arrived?.imported;
+  const byHand = !!arrived?.manual;
   const [step, setStep] = useState(1);
-  const [name, setName] = useState("");
-  const [from, setFrom] = useState<"image" | "github">("image");
+  const [name, setName] = useState(imported?.name ?? "");
+  const [from, setFrom] = useState<"image" | "github">(imported || byHand ? "github" : "image");
   const [image, setImage] = useState("");
-  const [repo, setRepo] = useState("");
-  const [branch, setBranch] = useState("");
-  const [folder, setFolder] = useState("");
-  const [buildCmd, setBuildCmd] = useState("");
-  const [startCmd, setStartCmd] = useState("");
-  const [port, setPort] = useState(80);
+  const [repo, setRepo] = useState(imported?.repo ?? "");
+  const [branch, setBranch] = useState(imported?.branch ?? "");
+  const [folder, setFolder] = useState(imported?.folder ?? "");
+  const [buildCmd, setBuildCmd] = useState(imported?.buildCmd ?? "");
+  const [startCmd, setStartCmd] = useState(imported?.startCmd ?? "");
+  const [port, setPort] = useState(imported?.port ?? (byHand ? 8080 : 80));
   const github = from === "github";
-  const [size, setSize] = useState("small");
+  const [size, setSize] = useState(imported?.size ?? "small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
   const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
   const [replicas, setReplicas] = useState(2);
-  const [env, setEnv] = useState<[string, string][]>([["", ""]]);
-  const [secrets, setSecrets] = useState<SecretRow[]>([]);
+  const [env, setEnv] = useState<[string, string][]>(imported?.env.length ? imported.env : [["", ""]]);
+  const [secrets, setSecrets] = useState<SecretRow[]>(imported?.secrets.map(([n, value]) => ({ ...blankSecret(false), name: n, value, suggested: true })) ?? []);
   const [lease, setLease] = useState(0);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -384,7 +410,9 @@ export function DeployNew() {
   const toOrg = target !== "community"; // organization apps are free, and may have a lease
   const units = unitsFor(spec.cpu_milli, spec.mem_mb);
   const cost = perHour(units, mode, replicas);
-  const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  // A variable suggested by the import and left empty is not sent at all.
+  const envObj = Object.fromEntries(env.filter(([k, v]) => k.trim() && (v || !imported)).map(([k, v]) => [k.trim(), v]));
+  const usedSecrets = secrets.filter((r) => r.value || !r.suggested);
   // An app from source listens on $PORT, so a PORT of its own is where it gets traffic.
   const appPort = github && envObj.PORT?.trim() ? envObj.PORT.trim() : port;
   // A new step moves focus to its content, so keyboard and screen reader
@@ -410,7 +438,7 @@ export function DeployNew() {
     if (s === 3) {
       const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
       if (bad) return `"${bad[0]}" is not a valid variable name.`;
-      const problem = secretProblem(secrets, Object.keys(envObj));
+      const problem = secretProblem(usedSecrets, Object.keys(envObj));
       if (problem) return problem;
     }
     return "";
@@ -431,7 +459,7 @@ export function DeployNew() {
     try {
       await api("/api/v1/deployments", {
         method: "POST",
-        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(secrets), lease_minutes: lease },
+        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease },
       });
       toast.success(github ? `${name} is building` : `${name} is deploying`);
       nav(`/deploy/${name}`);
@@ -442,12 +470,8 @@ export function DeployNew() {
   };
   // Pasting NAME=value lines (a .env file) into a name fills the rows.
   const pasteEnv = (i: number, text: string) => {
-    const rows = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("="));
-    if (!rows.length) return false;
-    const parsed = rows.map((l) => {
-      const at = l.indexOf("=");
-      return [l.slice(0, at).replace(/^export\s+/, "").trim(), l.slice(at + 1).trim().replace(/^(['"])(.*)\1$/, "$2")] as [string, string];
-    });
+    const parsed = parseEnv(text);
+    if (!parsed.length) return false;
     const next = [...env.slice(0, i), ...parsed, ...env.slice(i + 1)].filter(([k, v]) => k || v);
     setEnv(next.length ? next : [["", ""]]);
     return true;
@@ -490,12 +514,17 @@ export function DeployNew() {
                   </Field>
                   {me?.builds && (
                     <Field label="Deploy from">
-                      <Segmented label="Deploy from" value={from} onChange={(v) => { setFrom(v); setPort(v === "github" ? 8080 : 80); setErr(""); }}
+                      <Segmented label="Deploy from" value={from} onChange={(v) => {
+                        // A repository starts at the import page, unless one was already chosen there.
+                        if (v === "github" && !imported && !byHand) return nav("/deploy/import");
+                        setFrom(v); setPort(v === "github" ? 8080 : 80); setErr("");
+                      }}
                         options={[["image", "Container image"], ["github", "GitHub repository"]]} className="self-start" />
                     </Field>
                   )}
                   {github ? (
                     <>
+                      {imported && <Notice>Found by reading the repository: {imported.framework}{imported.folder ? `, in ${imported.folder}/` : ""}. Change anything that looks wrong.</Notice>}
                       <Field label="Repository" htmlFor="repo" hint="A public GitHub repository. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
                         <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                       </Field>
@@ -512,10 +541,10 @@ export function DeployNew() {
                         <p className="mt-2 text-sm text-fg-3">Only when the ones worked out are wrong. A Dockerfile has its own.</p>
                         <div className="mt-3 grid gap-4 sm:grid-cols-2">
                           <Field label="Build command" htmlFor="build-cmd">
-                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder="npm run build" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder={imported ? imported.build : "npm run build"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                           </Field>
                           <Field label="Start command" htmlFor="start-cmd">
-                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder="node dist/main.js" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder={imported ? imported.start : "node dist/main.js"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                           </Field>
                         </div>
                       </details>
@@ -620,9 +649,9 @@ export function DeployNew() {
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
                     ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
-                    ["Secrets", secrets.length ? (
+                    ["Secrets", usedSecrets.length ? (
                       <div className="flex flex-col gap-1">
-                        {secrets.map((r) => (
+                        {usedSecrets.map((r) => (
                           <div key={r.name} className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-[12.5px]">{r.name.trim()}</span>
                             <Tag>{toOrg ? secretWhere.container : r.api ? secretWhere["control-plane"] : secretWhere.visible}</Tag>
@@ -654,7 +683,7 @@ export function DeployNew() {
               <SummaryRow k="Size" v={sizeLabel} />
               <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
               <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
-              <SummaryRow k="Secrets" v={secrets.length || <span className="text-fg-4">None</span>} />
+              <SummaryRow k="Secrets" v={usedSecrets.length || <span className="text-fg-4">None</span>} />
             </dl>
             <div className="border-t border-border pt-4">
               {toOrg ? (

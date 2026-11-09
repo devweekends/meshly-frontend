@@ -186,6 +186,60 @@ export interface BuildSource {
   start_cmd?: string;
 }
 
+// What the control plane found in a repository before anything was built.
+export interface Finding {
+  code: string;
+  message: string;
+  file?: string;
+}
+
+export interface DetectedVar {
+  name: string;
+  secret?: boolean;
+  build_time?: boolean; // baked in when it is built
+  optional?: boolean;
+  from: string;
+  wire?: { to: "backend" | "frontend"; path?: string; sure: boolean; why: string }; // it holds another app's address
+}
+
+export interface DetectedApp {
+  folder: string; // "" for the repository's root
+  name: string;
+  framework: string;
+  framework_name: string;
+  kind: "frontend" | "backend" | "fullstack";
+  runtime?: string;
+  builder: "railpack" | "dockerfile";
+  package_manager?: string;
+  build?: string;
+  start?: string;
+  output?: string;
+  static?: boolean;
+  port: number;
+  route: string;
+  size: string;
+  env?: DetectedVar[];
+  needs?: { kind: string; name: string; reason: string; variable?: string; optional?: boolean }[];
+  reasons: { about: string; why: string }[];
+  warnings?: Finding[];
+  scanned: number;
+  source_files: number;
+}
+
+export interface Inspected {
+  repo: string;
+  owner: string;
+  name: string;
+  branch: string;
+  commit: string;
+  project: string;
+  apps: DetectedApp[];
+  warnings?: Finding[];
+  files: number;
+  read: number;
+  partial?: boolean;
+}
+
 export interface Build {
   id: string;
   commit: string;
@@ -231,6 +285,7 @@ export interface Deployment {
   rollout?: { done: number; of: number; since: number }; // a redeploy under way
   update_error?: string; // why the last redeploy was rolled back
   source?: BuildSource; // built from source: where from
+  project?: string; // imported together with others: their shared label
   build?: Build; // built from source: its newest build
 }
 

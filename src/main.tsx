@@ -12,6 +12,7 @@ import { Shell, ThemeCtx } from "./shell";
 import { Login, Signup } from "./pages/auth";
 import { Landing } from "./pages/landing";
 import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
+import { ImportRepo } from "./pages/import";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
@@ -67,6 +68,7 @@ function App() {
       <Route path="/signup" element={<Signup />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
       <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />
+      <Route path="/deploy/import" element={<Guard><ImportRepo /></Guard>} />
       <Route path="/deploy/:name" element={<Guard><DeploymentPage /></Guard>} />
       <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
       <Route path="/provide" element={<Guard community><ProvideHome /></Guard>} />
