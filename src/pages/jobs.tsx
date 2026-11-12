@@ -15,7 +15,7 @@ import { StatusBadge, Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
-import { cores, credits, dur, mem, stamp, when } from "../format";
+import { cores, credits, dur, mem, stamp } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn, parseEnv } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
@@ -46,6 +46,10 @@ const overlapText: Record<Overlap, [string, string]> = {
   allow: ["Allow", "Runs start on time even if earlier ones are still going. They run side by side."],
   replace: ["Replace", "A new run stops the one still going, then starts. For work where only the latest matters."],
 };
+
+// when: a full date and time that can't be misread ("12 Nov 2026, 15:36:04").
+const when = (ms?: number) =>
+  ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
 
 // A time in the job's own time zone; the browser's if that zone is unknown here.
 function inZone(ms: number | undefined, tz: string) {
@@ -112,7 +116,7 @@ export function JobsHome() {
               <tr>
                 <Th>Job</Th>
                 <Th>Schedule</Th>
-                <Th>Next run</Th>
+                <Th className="min-w-44">Next run</Th>
                 <Th>Last run</Th>
                 <Th>On</Th>
                 {paid && <Th num>Credits</Th>}
@@ -125,7 +129,7 @@ export function JobsHome() {
                     <Cell2 top={<Link to={`/jobs/${j.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{j.name}</Link>} sub={j.image} mono />
                   </Td>
                   <Td><Cell2 top={scheduleText(j)} sub={j.schedule ? `${j.schedule} · ${j.timezone}` : undefined} /></Td>
-                  <Td className="whitespace-nowrap text-fg-2">{j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : <span className="text-fg-4">—</span>}</Td>
+                  <Td className="min-w-44 whitespace-nowrap text-fg-2">{j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : <span className="text-fg-4">—</span>}</Td>
                   <Td>
                     {j.last ? (
                       <div className="flex flex-col items-start gap-1">
@@ -277,7 +281,7 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
         </div>
         {custom && (
           <Field label="Cron expression" htmlFor="job-cron" hint="minute hour day-of-month month day-of-week, e.g. 30 2 * * 1-5 (02:30 on weekdays). @hourly and @daily work too.">
-            <Input id="job-cron" value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/10 * * * *" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+            <Input id="job-cron" autoFocus onFocus={(e) => e.currentTarget.select()} value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/10 * * * *" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
           </Field>
         )}
         {schedule.trim() ? (
@@ -396,22 +400,20 @@ export function JobPage() {
         description={j ? <span className="font-mono text-[13px]">{j.image}{j.cmd?.length ? ` · ${cmdText(j.cmd)}` : ""}</span> : undefined}
         actions={j && (
           <>
-            {j.schedule && (
-              <label className="flex items-center gap-2 text-sm text-fg-2">
-                <OnOff job={j} onDone={r.reload} />
-                Schedule
-              </label>
-            )}
+            <label className={cn("flex items-center gap-2 text-sm", j.schedule ? "text-fg-2" : "text-fg-4")}>
+              <OnOff job={j} onDone={r.reload} />
+              Schedule
+            </label>
             <Button variant="secondary" onClick={remove}><Trash2 />Delete</Button>
-            <Button onClick={runNow} disabled={busy}><Play />Run now</Button>
+            <Button onClick={runNow} disabled={busy}><Play />{busy ? "Starting…" : "Run now"}</Button>
           </>
         )}
       />
       <Stats>
         <Stat label="Schedule" loading={!j} value={j ? scheduleText(j) : "—"} hint={j?.schedule ? `${j.schedule} · ${j.timezone}` : undefined} />
         <Stat label="Next run" loading={!j} value={j && j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : "—"} hint={j && !j.enabled && j.schedule ? "the schedule is off" : undefined} />
-        <Stat label="Runs" loading={!j} value={j?.runs ?? "—"} hint={j ? `retries ${j.retries} · limit ${j.max_minutes} min · overlap ${j.overlap}` : undefined} />
-        {paid && <Stat label="Credits spent" loading={!j} value={j ? credits(j.credits) : "—"} hint="billed per run-minute" />}
+        <Stat label="Runs" loading={!j} value={j?.runs ?? "—"} hint={j ? `${j.retries} retries · ${j.max_minutes} min limit · ${j.overlap}` : undefined} />
+        {paid && <Stat label="Credits spent" loading={!j} value={j ? credits(j.credits) : "—"} hint="whole minutes, rounded up when a run ends" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
         <TabList tabs={[["runs", "Runs"], ["settings", "Settings"]]} />
