@@ -22,6 +22,7 @@ import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
+import { Domains } from "./domains";
 
 export const modeText: Record<string, [string, string]> = {
   spot: ["Spot", "One copy. If its machine goes away the app restarts elsewhere (seconds to minutes). Cheapest."],
@@ -682,6 +683,7 @@ function SummaryRow({ k, v, stack }: { k: string; v: ReactNode; stack?: boolean 
 
 export function DeploymentPage() {
   const { name = "" } = useParams();
+  const { me } = useSession();
   const [tab, setTab] = useState("overview");
   const dep = usePoll(() => api<Deployment>(`/api/v1/deployments/${name}`), 3000, [name]);
   const d = dep.data;
@@ -702,7 +704,10 @@ export function DeploymentPage() {
     );
   const fo = d.failovers?.length ?? 0;
   const tone = toneOf(d.status);
-  const canRedeploy = d.kind === "service" && d.status !== "expired";
+  const service = d.kind === "service"; // only a service has an address, so only it gets domains
+  const canRedeploy = service && d.status !== "expired";
+  // The Domains tab, unless this server has custom domains off (an older one doesn't say: show it).
+  const domainsTab = service && (me?.domains?.on ?? true);
   return (
     <>
       <PageHeader
@@ -744,6 +749,7 @@ export function DeploymentPage() {
           ["metrics", "Metrics"],
           ["logs", "Logs"],
           ["events", <>Failovers{fo > 0 && <span className="rounded-full bg-surface-3 px-1.5 text-xs text-fg-2 tnum">{fo}</span>}</>],
+          ...(domainsTab ? [["domains", "Domains"] as [string, ReactNode]] : []),
           ["settings", "Settings"],
         ]} />
         <TabPanel value="overview"><Overview d={d} /></TabPanel>
@@ -751,6 +757,7 @@ export function DeploymentPage() {
         <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
         <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
         <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
+        {domainsTab && <TabPanel value="domains"><Domains name={d.name} /></TabPanel>}
         <TabPanel value="settings"><Settings d={d} onSaved={dep.reload} /></TabPanel>
       </Tabs>
     </>

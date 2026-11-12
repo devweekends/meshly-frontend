@@ -18,6 +18,8 @@ const tones: Record<string, Tone> = {
   primary: "ok", standby: "info", paused: "neutral",
   // health checks (unhealthy is above, with machines)
   healthy: "ok",
+  // custom domains
+  pending: "warn", verified: "ok", taken: "bad",
 };
 
 // States still on their way somewhere get a soft pulse.

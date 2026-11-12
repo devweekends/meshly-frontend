@@ -85,6 +85,9 @@ export interface Me {
   modes: string[];
   builds: boolean; // this control plane builds apps from GitHub repositories
   github: boolean; // people can connect GitHub here
+  // Custom domains (domains.go): on when apps can have them, https when this
+  // control plane serves them (and gets their certificates), target where they point.
+  domains?: { on: boolean; https: boolean; target: string };
 }
 
 export interface Org {
@@ -419,6 +422,25 @@ export interface SecretInfo {
   last_used?: number;
 }
 
+// A custom domain of an app (internal/cp/domains.go). pending: waiting for its
+// TXT record; verified: proven, so it serves the app; taken: another account
+// verified the same name first. Times are ms since the epoch; 0 means never.
+export interface Domain {
+  host: string;
+  status: "pending" | "verified" | "taken";
+  error: string; // why the last check failed, or why it went back to pending
+  txt_name: string; // the TXT record that proves the domain is yours
+  txt_value: string;
+  cname: string; // where the domain points: this server's name for custom domains
+  addresses: string[] | null; // that name's addresses, only for a root domain (no CNAME there); empty if the lookup failed
+  pointing: boolean; // the domain already points at this server
+  checked_at: number;
+  verified_at: number;
+  cert_until: number; // when its certificate expires; 0: none yet
+  cert_error: string; // why the last certificate request failed
+  url: string;
+}
+
 export interface Point {
   t: number;
   cpu_pct: number;
@@ -511,4 +533,31 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) throw new ApiError(res.status, (data && data.error) || res.statusText);
   return data as T;
+}
+
+// An app's custom domains (services only). Every call answers 400 "custom
+// domains are off on this server" when the server has no domain target.
+const domainsPath = (app: string, host?: string) =>
+  `/api/v1/deployments/${encodeURIComponent(app)}/domains` + (host ? `/${encodeURIComponent(host)}` : "");
+
+// listDomains: newest first. An empty list may come as null, so it is
+// turned into [] here.
+export async function listDomains(app: string) {
+  return (await api<Domain[] | null>(domainsPath(app))) ?? [];
+}
+
+// addDomain checks the new claim at once, so a TXT record made beforehand
+// verifies it straight away.
+export function addDomain(app: string, host: string) {
+  return api<Domain>(domainsPath(app), { method: "POST", body: { host } });
+}
+
+// checkDomain looks up the records now. A domain can be checked once every 10
+// seconds; sooner answers 429.
+export function checkDomain(app: string, host: string) {
+  return api<Domain>(domainsPath(app, host) + "/verify", { method: "POST" });
+}
+
+export function removeDomain(app: string, host: string) {
+  return api<null>(domainsPath(app, host), { method: "DELETE" });
 }
