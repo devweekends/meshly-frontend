@@ -400,10 +400,12 @@ export function JobPage() {
         description={j ? <span className="font-mono text-[13px]">{j.image}{j.cmd?.length ? ` · ${cmdText(j.cmd)}` : ""}</span> : undefined}
         actions={j && (
           <>
-            <label className={cn("flex items-center gap-2 text-sm", j.schedule ? "text-fg-2" : "text-fg-4")}>
-              <OnOff job={j} onDone={r.reload} />
-              Schedule
-            </label>
+            {j.schedule && (
+              <label className="flex items-center gap-2 text-sm text-fg-2">
+                <OnOff job={j} onDone={r.reload} />
+                Schedule
+              </label>
+            )}
             <Button variant="secondary" onClick={remove}><Trash2 />Delete</Button>
             <Button onClick={runNow} disabled={busy}><Play />{busy ? "Starting…" : "Run now"}</Button>
           </>
@@ -457,12 +459,12 @@ export function JobPage() {
                           <Td className="whitespace-nowrap text-fg-2">{run.started ? dur((run.ended || Date.now()) - run.started) : "—"}</Td>
                           <Td className="tnum text-fg-2">{run.attempts}</Td>
                           <Td>{run.machine ? <Tag>{run.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
-                          {paid && <Td num>{credits(run.credits)}</Td>}
+                          {paid && <Td num title={going(run) ? "Billed in whole minutes when it ends" : undefined}>{going(run) ? <span className="text-fg-4">…</span> : credits(run.credits)}</Td>}
                         </Tr>
                         {open === run.name && (
                           <tr>
                             <td colSpan={paid ? 8 : 7} className="border-b border-border bg-surface-2/40 p-4">
-                              <RunDetail job={name} run={run.name} />
+                              <RunDetail job={name} run={run.name} onChange={r.reload} />
                             </td>
                           </tr>
                         )}
@@ -493,7 +495,7 @@ export function JobPage() {
 }
 
 // RunDetail: one run's attempts, each with the machine it ran on and its output.
-function RunDetail({ job, run }: { job: string; run: string }) {
+function RunDetail({ job, run, onChange }: { job: string; run: string; onChange: () => void }) {
   const r = usePoll(() => api<Run>(`/api/v1/jobs/${job}/runs/${run}`), 3000, [job, run]);
   const d = r.data;
   const [busy, setBusy] = useState(false);
@@ -503,6 +505,7 @@ function RunDetail({ job, run }: { job: string; run: string }) {
       await api(`/api/v1/jobs/${job}/runs/${run}/cancel`, { method: "POST" });
       toast.success(`${run} was cancelled`);
       r.reload();
+      onChange();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
