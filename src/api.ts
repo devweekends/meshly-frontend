@@ -320,6 +320,69 @@ export interface Deployment {
   build?: Build; // built from source: its newest build
 }
 
+// A job: a container run to completion, by hand or on a cron schedule
+// (internal/cp/jobs.go). Each run is billed per minute it started.
+export type Overlap = "skip" | "allow" | "replace";
+
+export type RunState = "queued" | "retrying" | "running" | "done" | "failed" | "timed_out" | "skipped" | "cancelled";
+
+export interface JobSettings {
+  image: string;
+  cmd?: string[];
+  size: string;
+  cpu_milli: number;
+  mem_mb: number;
+  env?: Record<string, string>;
+  schedule: string; // a cron expression; "" runs only by hand
+  timezone: string;
+  enabled: boolean;
+  retries: number;
+  max_minutes: number;
+  overlap: Overlap;
+}
+
+export interface Job extends JobSettings {
+  name: string;
+  units: number;
+  next_run?: number;
+  last_run?: number;
+  owner?: string;
+  org_id?: string;
+  org_name?: string;
+  created: number;
+  credits: number;
+  runs: number;
+  last?: Run;
+  history?: Run[]; // one job: its newest runs
+}
+
+export interface Run {
+  name: string;
+  trigger: "schedule" | "manual";
+  state: RunState;
+  note?: string;
+  due?: number;
+  created: number;
+  started?: number;
+  ended?: number;
+  attempts: number;
+  exit_code?: number;
+  machine?: string;
+  credits: number;
+  tries?: Attempt[]; // one run: each attempt with its output
+}
+
+export interface Attempt {
+  attempt: number;
+  machine: string;
+  state: string;
+  exit_code?: number;
+  error?: string;
+  output?: string;
+  started?: number;
+  ended?: number;
+}
+
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;

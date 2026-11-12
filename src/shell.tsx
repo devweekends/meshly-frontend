@@ -2,6 +2,7 @@ import {
   Activity,
   Boxes,
   Building2,
+  CalendarClock,
   ChartColumn,
   ChevronsUpDown,
   Coins,
@@ -92,7 +93,7 @@ function Sidebar() {
   const u = me!.user;
   const org = inOrg(u);
   const groups: [string, Item[]][] = [
-    ["Deploy", [{ to: "/deploy", label: "Deployments", icon: Boxes }]],
+    ["Deploy", [{ to: "/deploy", label: "Deployments", icon: Boxes }, { to: "/jobs", label: "Jobs", icon: CalendarClock }]],
   ];
   if (runsOrg(u))
     groups.push([
