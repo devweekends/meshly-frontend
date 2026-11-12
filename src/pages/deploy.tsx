@@ -2,7 +2,7 @@ import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, R
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Build, Deployment, Failover, Point, Pool, RedeployResult, SecretInfo } from "../api";
+import { api, Build, Deployment, Failover, HealthCheck, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -354,6 +354,7 @@ export function DeployNew() {
   const [env, setEnv] = useState<[string, string][]>(imported?.env.length ? imported.env : [["", ""]]);
   const [secrets, setSecrets] = useState<SecretRow[]>(imported?.secrets.map(([n, value]) => ({ ...blankSecret(false), name: n, value, suggested: true })) ?? []);
   const [lease, setLease] = useState(0);
+  const [health, setHealth] = useState<HealthCheck>(defaultHealth);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const sizes = me?.sizes ?? {};
@@ -385,6 +386,10 @@ export function DeployNew() {
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
+    if (s === 2) {
+      const problem = healthProblem(health);
+      if (problem) return problem;
+    }
     if (s === 2 && size === "custom" && lim) {
       if (!(spec.cpu_milli >= lim.min_cpu_milli && spec.cpu_milli <= lim.max_cpu_milli)) return `CPU: ${cores(lim.min_cpu_milli)} to ${cores(lim.max_cpu_milli)} cores.`;
       if (!(spec.mem_mb >= lim.min_mem_mb && spec.mem_mb <= lim.max_mem_mb)) return `Memory: ${lim.min_mem_mb} MB to ${mem(lim.max_mem_mb)}.`;
@@ -413,7 +418,7 @@ export function DeployNew() {
     try {
       await api("/api/v1/deployments", {
         method: "POST",
-        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease },
+        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease, health: healthBody(health) },
       });
       toast.success(github ? `${name} is building` : `${name} is deploying`);
       nav(`/deploy/${name}`);
@@ -551,6 +556,7 @@ export function DeployNew() {
                       </Field>
                     )}
                   </fieldset>
+                  <HealthEditor value={health} onChange={setHealth} port={appPort} />
                   {toOrg && (
                     <Field label="Lease" hint="Organization apps can hold capacity for a set time; the app stops when the lease ends.">
                       <Select label="Lease" value={String(lease)} onChange={(v) => setLease(+v)} className="max-w-60"
@@ -602,6 +608,7 @@ export function DeployNew() {
                     ["Port", appPort],
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
+                    ["Health check", healthLabel(health, appPort)],
                     ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
                     ["Secrets", usedSecrets.length ? (
                       <div className="flex flex-col gap-1">
@@ -750,6 +757,73 @@ export function DeploymentPage() {
   );
 }
 
+// The health check form: TCP (the port accepts connections) by default, or an
+// HTTP path that must answer 2xx/3xx. The numbers are the agent's rules.
+const defaultHealth: HealthCheck = { type: "tcp", path: "/healthz", interval_s: 10, timeout_s: 2, failures: 3, grace_s: 60 };
+
+function healthProblem(h: HealthCheck) {
+  if (h.type === "http" && !/^\/[^\s#]{0,199}$/.test(h.path ?? "")) return "Health check path: starts with / and has no spaces, e.g. /healthz";
+  if (!(h.interval_s >= 1 && h.interval_s <= 300)) return "Health check: check every 1 to 300 seconds.";
+  if (!(h.timeout_s >= 1 && h.timeout_s <= h.interval_s)) return "Health check: the timeout is 1 second up to the interval.";
+  if (!(h.failures >= 1 && h.failures <= 10)) return "Health check: 1 to 10 failed checks in a row.";
+  if (!(h.grace_s >= 0 && h.grace_s <= 1800)) return "Health check: a start-up grace of 0 to 1800 seconds.";
+  return "";
+}
+
+const healthBody = (h: HealthCheck) => ({ ...h, path: h.type === "http" ? h.path : undefined });
+
+function healthLabel(h: HealthCheck | undefined, port?: number | string) {
+  if (!h) return "—";
+  const what = h.type === "http" ? `GET ${h.path}` : `TCP port ${port ?? ""}`.trim();
+  return `${what} · every ${h.interval_s} s · restart after ${h.failures} failures`;
+}
+
+function HealthEditor({ value: h, onChange, port }: { value: HealthCheck; onChange: (h: HealthCheck) => void; port: number | string }) {
+  const set = (p: Partial<HealthCheck>) => onChange({ ...h, ...p });
+  const num = (id: keyof HealthCheck, label: string, unit: string, min: number, max: number) => (
+    <Field label={label} htmlFor={`hc-${id}`}>
+      <InputAffix suffix={unit}>
+        <Input id={`hc-${id}`} type="number" min={min} max={max} value={h[id] as number} onChange={(e) => set({ [id]: +e.target.value })} className="pr-16 tnum" />
+      </InputAffix>
+    </Field>
+  );
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-1 text-sm font-medium">Health check</legend>
+      <p className="text-sm text-fg-3">
+        Each copy is checked while it runs. It gets visitors only after a check passes. After {h.failures} failed checks in a row it is restarted, and after 3 restarts it moves to another machine.
+      </p>
+      <Segmented label="Health check type" value={h.type} onChange={(type) => set({ type })}
+        options={[["tcp", `TCP: port ${port} accepts connections`], ["http", "HTTP: a path answers 2xx or 3xx"]]} />
+      {h.type === "http" && (
+        <Field label="Path" htmlFor="hc-path" hint="Requested on the app's port, e.g. /healthz. Any 2xx or 3xx passes; 4xx, 5xx or no answer fails.">
+          <Input id="hc-path" value={h.path ?? ""} onChange={(e) => set({ path: e.target.value })} className="max-w-72 font-mono text-[13px]" spellCheck={false} autoComplete="off" />
+        </Field>
+      )}
+      <div className="grid gap-4 rounded-lg border border-border bg-surface-2/50 p-4 sm:grid-cols-2">
+        {num("interval_s", "Check every", "seconds", 1, 300)}
+        {num("timeout_s", "Timeout", "seconds", 1, 300)}
+        {num("failures", "Unhealthy after", "failures", 1, 10)}
+        {num("grace_s", "Start-up grace", "seconds", 0, 1800)}
+      </div>
+    </fieldset>
+  );
+}
+
+// CopyHealth: what the agent's checks say about one copy, with the last failure.
+function CopyHealth({ c }: { c: Deployment["copies"][number] }) {
+  if (!c.health) return <span className="text-fg-4">—</span>;
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <StatusBadge s={c.health} />
+      {!!c.restarts && <span className="text-xs text-fg-3">{c.restarts} {c.restarts === 1 ? "restart" : "restarts"}</span>}
+      {c.health_error && (c.health === "healthy"
+        ? <span className="max-w-60 text-xs text-fg-3">last failure: {c.health_error}</span>
+        : <span className="max-w-60 text-xs text-bad-fg">{c.health_error}</span>)}
+    </div>
+  );
+}
+
 function Overview({ d }: { d: Deployment }) {
   const live = d.copies.filter(liveCopy);
   const serving = live.filter((c) => c.tunnel).length;
@@ -761,6 +835,7 @@ function Overview({ d }: { d: Deployment }) {
         <Stat label="Reliability" value={modeLabel(d)} />
         <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
         <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies with an open tunnel" />
+        {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s · ${d.health.failures} fails → restart`} />}
         {!d.org_id && <Stat label="Credits spent" value={credits(d.credits)} />}
         {d.lease_until ? <Stat label="Lease ends" value={stamp(d.lease_until)} /> : null}
       </Stats>
@@ -771,12 +846,12 @@ function Overview({ d }: { d: Deployment }) {
             <EmptyState title="No copy placed yet" description="The scheduler is looking for a machine with room for this size." className="py-10" />
           ) : (
             <Table>
-              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
+              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Health</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
               <tbody>
                 {d.copies.map((c) => (
                   <Tr key={c.id}>
                     <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
-                    <Td><StatusBadge s={c.role} /></Td>
+                    <Td>{liveCopy(c) ? <StatusBadge s={c.role} /> : <span className="text-xs text-fg-4">was {c.role}</span>}</Td>
                     <Td className="font-medium">{c.machine}</Td>
                     <Td className="hidden md:table-cell">
                       {c.digest ? (
@@ -792,6 +867,7 @@ function Overview({ d }: { d: Deployment }) {
                         {c.error && <span className="max-w-72 text-xs text-bad-fg">{c.error}</span>}
                       </div>
                     </Td>
+                    <Td><CopyHealth c={c} /></Td>
                     <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">—</span>}</Td>
                     <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "—"}</Td>
                   </Tr>
