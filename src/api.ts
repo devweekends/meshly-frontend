@@ -84,6 +84,7 @@ export interface Me {
   custom_size: { min_cpu_milli: number; max_cpu_milli: number; min_mem_mb: number; max_mem_mb: number };
   modes: string[];
   builds: boolean; // this control plane builds apps from GitHub repositories
+  github: boolean; // people can connect GitHub here
 }
 
 export interface Org {
@@ -161,6 +162,7 @@ export interface Copy {
   started?: number;
   updated: number;
   digest?: string; // the build it runs
+  current?: boolean; // it runs the app's target build and variables
   health?: "starting" | "healthy" | "unhealthy"; // its health checks; absent from older agents
   health_error?: string; // the last failed check, e.g. "GET /healthz: 500"
   restarts?: number; // restarts for failing its checks
@@ -198,6 +200,88 @@ export interface BuildSource {
   folder?: string;
   build_cmd?: string;
   start_cmd?: string;
+  private?: boolean; // read through the GitHub App
+}
+
+// Someone's GitHub, for the import page.
+export interface GitHubAccount {
+  id: number;
+  login: string;
+  settings_url?: string;
+}
+
+export interface GitHubRepo {
+  full_name: string;
+  private: boolean;
+  default_branch: string;
+  pushed?: number;
+  url: string;
+  account: number;
+}
+
+export interface GitHubView {
+  enabled: boolean;
+  connected: boolean;
+  login?: string;
+  install_url?: string;
+  accounts: GitHubAccount[];
+  repositories: GitHubRepo[];
+  truncated?: boolean; // some repositories weren't listed
+}
+
+// What the control plane found in a repository before anything was built.
+export interface Finding {
+  code: string;
+  message: string;
+  file?: string;
+}
+
+export interface DetectedVar {
+  name: string;
+  secret?: boolean;
+  build_time?: boolean; // baked in when it is built
+  optional?: boolean;
+  from: string;
+  wire?: { to: "backend" | "frontend"; path?: string; sure: boolean; why: string }; // it holds another app's address
+}
+
+export interface DetectedApp {
+  folder: string; // "" for the repository's root
+  name: string;
+  framework: string;
+  framework_name: string;
+  kind: "frontend" | "backend" | "fullstack";
+  runtime?: string;
+  builder: "railpack" | "dockerfile";
+  package_manager?: string;
+  build?: string;
+  start?: string;
+  output?: string;
+  static?: boolean;
+  port: number;
+  route: string;
+  size: string;
+  env?: DetectedVar[];
+  needs?: { kind: string; name: string; reason: string; variable?: string; optional?: boolean }[];
+  reasons: { about: string; why: string }[];
+  warnings?: Finding[];
+  scanned: number;
+  source_files: number;
+}
+
+export interface Inspected {
+  private?: boolean;
+  repo: string;
+  owner: string;
+  name: string;
+  branch: string;
+  commit: string;
+  project: string;
+  apps: DetectedApp[];
+  warnings?: Finding[];
+  files: number;
+  read: number;
+  partial?: boolean;
 }
 
 export interface Build {
@@ -209,6 +293,7 @@ export interface Build {
   digest?: string;
   size_mb?: number;
   current?: boolean; // the build the app runs
+  config_change?: boolean; // queued for a change of variables, made when it succeeds
   created: number;
   started?: number;
   finished?: number;
@@ -245,8 +330,72 @@ export interface Deployment {
   rollout?: { done: number; of: number; since: number }; // a redeploy under way
   update_error?: string; // why the last redeploy was rolled back
   source?: BuildSource; // built from source: where from
+  project?: string; // imported together with others: their shared label
   build?: Build; // built from source: its newest build
   health?: HealthCheck; // services: how its copies are checked
+}
+
+// A job: a container run to completion, by hand or on a cron schedule
+// (internal/cp/jobs.go). Each run is billed per minute it started.
+export type Overlap = "skip" | "allow" | "replace";
+
+export type RunState = "queued" | "retrying" | "running" | "done" | "failed" | "timed_out" | "skipped" | "cancelled";
+
+export interface JobSettings {
+  image: string;
+  cmd?: string[];
+  size: string;
+  cpu_milli: number;
+  mem_mb: number;
+  env?: Record<string, string>;
+  schedule: string; // a cron expression; "" runs only by hand
+  timezone: string;
+  enabled: boolean;
+  retries: number;
+  max_minutes: number;
+  overlap: Overlap;
+}
+
+export interface Job extends JobSettings {
+  name: string;
+  units: number;
+  next_run?: number;
+  last_run?: number;
+  owner?: string;
+  org_id?: string;
+  org_name?: string;
+  created: number;
+  credits: number;
+  runs: number;
+  last?: Run;
+  history?: Run[]; // one job: its newest runs
+}
+
+export interface Run {
+  name: string;
+  trigger: "schedule" | "manual";
+  state: RunState;
+  note?: string;
+  due?: number;
+  created: number;
+  started?: number;
+  ended?: number;
+  attempts: number;
+  exit_code?: number;
+  machine?: string;
+  credits: number;
+  tries?: Attempt[]; // one run: each attempt with its output
+}
+
+export interface Attempt {
+  attempt: number;
+  machine: string;
+  state: string;
+  exit_code?: number;
+  error?: string;
+  output?: string;
+  started?: number;
+  ended?: number;
 }
 
 export interface RedeployResult {

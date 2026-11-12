@@ -11,6 +11,8 @@ const tones: Record<string, Tone> = {
   serving: "ok", starting: "info", waiting: "warn", retrying: "warn", failed: "bad", expired: "neutral", done: "neutral",
   // builds
   building: "info", queued: "neutral",
+  // job runs
+  timed_out: "bad", skipped: "neutral", cancelled: "neutral", on: "ok", off: "neutral",
   // machines and copies
   online: "ok", unhealthy: "bad", running: "ok", assigned: "info", lost: "bad", evicted: "warn", stopped: "neutral", exited: "neutral",
   primary: "ok", standby: "info", paused: "neutral",
@@ -28,7 +30,7 @@ const dot: Record<Tone, string> = {
 export const toneOf = (s: string): Tone => tones[s] ?? "neutral";
 export const toneVar = (s: string) => `var(--${toneOf(s) === "neutral" ? "neutral" : toneOf(s)})`;
 
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 
 // StatusBadge: a dot and a word, never colour alone. Failures get a red wash
 // so they stand out in a long table; everything else stays calm.

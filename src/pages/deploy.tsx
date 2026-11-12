@@ -1,6 +1,6 @@
 import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Build, Deployment, Failover, HealthCheck, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
@@ -13,16 +13,17 @@ import { InlineCopy } from "../components/ui/copy";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, InputAffix } from "../components/ui/input";
 import { Select } from "../components/ui/select";
+import { Switch } from "../components/ui/switch";
 import { StatusBadge, Tag, toneOf } from "../components/ui/status";
 import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { cn } from "../lib/utils";
+import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 
-const modeText: Record<string, [string, string]> = {
+export const modeText: Record<string, [string, string]> = {
   spot: ["Spot", "One copy. If its machine goes away the app restarts elsewhere (seconds to minutes). Cheapest."],
   standby: ["Standby", "One copy serves, a warm copy waits on another provider's machine and takes over in seconds."],
   active: ["Active", "Several copies serve at once; losing one keeps the app up. Costs one copy each."],
@@ -32,8 +33,8 @@ const modeIcon: Record<string, ReactNode> = { spot: <Zap />, standby: <ShieldChe
 // Cost, as the control plane bills it (createWorkload, leases.go): a copy pays
 // 1 credit a minute for every ¼ core or 256 MB its size reserves, whichever
 // needs more; a warm standby copy a quarter of that.
-const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuMilli / 250), Math.ceil(memMB / 256));
-const perHour = (units: number, mode: string, replicas: number) =>
+export const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuMilli / 250), Math.ceil(memMB / 256));
+export const perHour = (units: number, mode: string, replicas: number) =>
   units * 60 * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * 15 : 0);
 
 const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
@@ -43,6 +44,7 @@ const modeLabel = (d: Pick<Deployment, "mode" | "replicas">) => (modeText[d.mode
 
 export function DeployHome() {
   const { cloud, name } = useCloud();
+  const { me } = useSession();
   const pool = usePoll(() => api<Pool>("/api/v1/pool"), 5000);
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments"), 4000);
   const p = pool.data;
@@ -56,9 +58,12 @@ export function DeployHome() {
         actions={
           // With no apps yet, the empty state carries the one main action.
           deps.data?.length === 0 ? undefined : (
-            <Button asChild>
-              <Link to="/deploy/new"><Plus />New deployment</Link>
-            </Button>
+            <>
+              {me?.builds && <Button asChild variant="secondary"><Link to="/deploy/import">Import from GitHub</Link></Button>}
+              <Button asChild>
+                <Link to="/deploy/new"><Plus />New deployment</Link>
+              </Button>
+            </>
           )
         }
       />
@@ -116,7 +121,7 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
           return (
             <Tr key={d.name} onClick={() => nav(`/deploy/${d.name}`)}>
               <Td className="max-w-52">
-                <Cell2 top={<Link to={`/deploy/${d.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{d.name}</Link>} sub={d.image} mono />
+                <Cell2 top={<Link to={`/deploy/${d.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{d.name}</Link>} sub={d.project ? `Project ${d.project}` : d.image} mono />
               </Td>
               <Td>
                 <div className="flex flex-col items-start gap-1">
@@ -170,7 +175,9 @@ function RunningOn({ copies }: { copies: Deployment["copies"] }) {
 // through /egress); a secret the app uses itself goes in, readable by the
 // machine's owner.
 
-interface SecretRow { name: string; value: string; api: boolean; host: string; urlEnv: string; urlPath: string }
+// suggested: it came from looking at the repository, and an empty one is
+// simply left out rather than refused.
+interface SecretRow { name: string; value: string; api: boolean; host: string; urlEnv: string; urlPath: string; suggested?: boolean }
 
 const blankSecret = (api: boolean): SecretRow => ({ name: "", value: "", api, host: "", urlEnv: "", urlPath: "" });
 
@@ -214,12 +221,13 @@ const secretBody = (rows: SecretRow[]) =>
     ...(r.api ? { host: cleanHost(r.host), ...(r.urlEnv.trim() ? { url_env: r.urlEnv.trim(), url_path: r.urlPath.trim() } : {}) } : {}),
   }));
 
-function SecretsEditor({ rows, onChange, toOrg, cloudName, egress }: {
+function SecretsEditor({ rows, onChange, toOrg, cloudName, egress, children }: {
   rows: SecretRow[];
   onChange: (rows: SecretRow[]) => void;
   toOrg: boolean;
   cloudName: string;
   egress: string;
+  children?: ReactNode; // secrets the app already has, above the new ones
 }) {
   const set = (i: number, patch: Partial<SecretRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
@@ -232,6 +240,7 @@ function SecretsEditor({ rows, onChange, toOrg, cloudName, egress }: {
             : "Stored encrypted and never shown again. An API key stays in Meshly: your app gets a stand-in key, and Meshly adds the real one to its calls. A secret your app uses itself, such as a signing key or a database password, goes into the container."}
         </p>
       </div>
+      {children}
       {rows.map((r, i) => (
         <div key={i} className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
           <div className="flex items-center gap-2">
@@ -298,81 +307,52 @@ const secretWhere: Record<SecretInfo["where"], string> = {
   visible: "Readable by the machine's owner",
 };
 
-// SecretList: an app's secrets after deployment. An API key kept in Meshly can
-// be changed in place: the next call uses the new value, with no restart.
-function SecretList({ d }: { d: Deployment }) {
-  const [editing, setEditing] = useState("");
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const save = async (name: string) => {
-    setBusy(true);
-    try {
-      await api(`/api/v1/deployments/${d.name}/secrets/${name}`, { method: "PUT", body: { value } });
-      toast.success(`${name} changed: the next call uses it`);
-      setEditing("");
-      setValue("");
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-    setBusy(false);
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      {(d.secrets ?? []).map((x) => (
-        <div key={x.name} className="flex flex-col gap-2 rounded-md border border-border bg-surface-2/50 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[12.5px] text-fg">{x.name}</span>
-            <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
-            {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
-            {x.where === "control-plane" && (
-              <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
-            )}
-            {x.where === "control-plane" && editing !== x.name && (
-              <Button variant="ghost" size="sm" className="ml-auto" onClick={() => { setEditing(x.name); setValue(""); }}>Change key</Button>
-            )}
-          </div>
-          {editing === x.name && (
-            <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); if (value) save(x.name); }}>
-              <Input type="password" aria-label={`New value for ${x.name}`} placeholder="New value" className="font-mono text-[13px] sm:flex-1" value={value}
-                autoComplete="new-password" autoFocus onChange={(e) => setValue(e.target.value)} />
-              <div className="flex gap-2">
-                <Button type="submit" size="sm" loading={busy} disabled={!value}>Save</Button>
-                <Button variant="ghost" size="sm" onClick={() => setEditing("")}>Cancel</Button>
-              </div>
-            </form>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // --- new deployment: a short wizard with a live summary beside it
 
 const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
+
+// What the import page hands over when one app is imported on its own.
+export interface Imported {
+  name: string;
+  repo: string;
+  branch: string;
+  folder: string;
+  port: number;
+  size: string;
+  framework: string;
+  build?: string; // what we predict the build will run, shown as a hint
+  start?: string;
+  buildCmd: string; // what the owner wrote instead, if anything
+  startCmd: string;
+  env: [string, string][];
+  secrets: [string, string][];
+}
 
 export function DeployNew() {
   const { me } = useSession();
   const { target, targetName } = useCloud();
   const nav = useNavigate();
+  const arrived = useLocation().state as { imported?: Imported; manual?: boolean } | null;
+  const imported = arrived?.imported;
+  const byHand = !!arrived?.manual;
   const [step, setStep] = useState(1);
-  const [name, setName] = useState("");
-  const [from, setFrom] = useState<"image" | "github">("image");
+  const [name, setName] = useState(imported?.name ?? "");
+  const [from, setFrom] = useState<"image" | "github">(imported || byHand ? "github" : "image");
   const [image, setImage] = useState("");
-  const [repo, setRepo] = useState("");
-  const [branch, setBranch] = useState("");
-  const [folder, setFolder] = useState("");
-  const [buildCmd, setBuildCmd] = useState("");
-  const [startCmd, setStartCmd] = useState("");
-  const [port, setPort] = useState(80);
+  const [repo, setRepo] = useState(imported?.repo ?? "");
+  const [branch, setBranch] = useState(imported?.branch ?? "");
+  const [folder, setFolder] = useState(imported?.folder ?? "");
+  const [buildCmd, setBuildCmd] = useState(imported?.buildCmd ?? "");
+  const [startCmd, setStartCmd] = useState(imported?.startCmd ?? "");
+  const [port, setPort] = useState(imported?.port ?? (byHand ? 8080 : 80));
   const github = from === "github";
-  const [size, setSize] = useState("small");
+  const [size, setSize] = useState(imported?.size ?? "small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
   const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
   const [replicas, setReplicas] = useState(2);
-  const [env, setEnv] = useState<[string, string][]>([["", ""]]);
-  const [secrets, setSecrets] = useState<SecretRow[]>([]);
+  const [env, setEnv] = useState<[string, string][]>(imported?.env.length ? imported.env : [["", ""]]);
+  const [secrets, setSecrets] = useState<SecretRow[]>(imported?.secrets.map(([n, value]) => ({ ...blankSecret(false), name: n, value, suggested: true })) ?? []);
   const [lease, setLease] = useState(0);
   const [health, setHealth] = useState<HealthCheck>(defaultHealth);
   const [err, setErr] = useState("");
@@ -385,7 +365,9 @@ export function DeployNew() {
   const toOrg = target !== "community"; // organization apps are free, and may have a lease
   const units = unitsFor(spec.cpu_milli, spec.mem_mb);
   const cost = perHour(units, mode, replicas);
-  const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  // A variable suggested by the import and left empty is not sent at all.
+  const envObj = Object.fromEntries(env.filter(([k, v]) => k.trim() && (v || !imported)).map(([k, v]) => [k.trim(), v]));
+  const usedSecrets = secrets.filter((r) => r.value || !r.suggested);
   // An app from source listens on $PORT, so a PORT of its own is where it gets traffic.
   const appPort = github && envObj.PORT?.trim() ? envObj.PORT.trim() : port;
   // A new step moves focus to its content, so keyboard and screen reader
@@ -400,7 +382,7 @@ export function DeployNew() {
   const validate = (s: number) => {
     if (s === 1) {
       if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
-      if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a public GitHub repository, e.g. https://github.com/you/app";
+      if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a GitHub repository, e.g. https://github.com/you/app";
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
@@ -415,7 +397,7 @@ export function DeployNew() {
     if (s === 3) {
       const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
       if (bad) return `"${bad[0]}" is not a valid variable name.`;
-      const problem = secretProblem(secrets, Object.keys(envObj));
+      const problem = secretProblem(usedSecrets, Object.keys(envObj));
       if (problem) return problem;
     }
     return "";
@@ -436,7 +418,7 @@ export function DeployNew() {
     try {
       await api("/api/v1/deployments", {
         method: "POST",
-        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(secrets), lease_minutes: lease, health: healthBody(health) },
+        body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease, health: healthBody(health) },
       });
       toast.success(github ? `${name} is building` : `${name} is deploying`);
       nav(`/deploy/${name}`);
@@ -447,12 +429,8 @@ export function DeployNew() {
   };
   // Pasting NAME=value lines (a .env file) into a name fills the rows.
   const pasteEnv = (i: number, text: string) => {
-    const rows = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("="));
-    if (!rows.length) return false;
-    const parsed = rows.map((l) => {
-      const at = l.indexOf("=");
-      return [l.slice(0, at).replace(/^export\s+/, "").trim(), l.slice(at + 1).trim().replace(/^(['"])(.*)\1$/, "$2")] as [string, string];
-    });
+    const parsed = parseEnv(text);
+    if (!parsed.length) return false;
     const next = [...env.slice(0, i), ...parsed, ...env.slice(i + 1)].filter(([k, v]) => k || v);
     setEnv(next.length ? next : [["", ""]]);
     return true;
@@ -495,13 +473,18 @@ export function DeployNew() {
                   </Field>
                   {me?.builds && (
                     <Field label="Deploy from">
-                      <Segmented label="Deploy from" value={from} onChange={(v) => { setFrom(v); setPort(v === "github" ? 8080 : 80); setErr(""); }}
+                      <Segmented label="Deploy from" value={from} onChange={(v) => {
+                        // A repository starts at the import page, unless one was already chosen there.
+                        if (v === "github" && !imported && !byHand) return nav("/deploy/import");
+                        setFrom(v); setPort(v === "github" ? 8080 : 80); setErr("");
+                      }}
                         options={[["image", "Container image"], ["github", "GitHub repository"]]} className="self-start" />
                     </Field>
                   )}
                   {github ? (
                     <>
-                      <Field label="Repository" htmlFor="repo" hint="A public GitHub repository. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
+                      {imported && <Notice>Found by reading the repository: {imported.framework}{imported.folder ? `, in ${imported.folder}/` : ""}. Change anything that looks wrong.</Notice>}
+                      <Field label="Repository" htmlFor="repo" hint="A GitHub repository: public, or private once you have connected GitHub on the import page. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
                         <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                       </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -517,10 +500,10 @@ export function DeployNew() {
                         <p className="mt-2 text-sm text-fg-3">Only when the ones worked out are wrong. A Dockerfile has its own.</p>
                         <div className="mt-3 grid gap-4 sm:grid-cols-2">
                           <Field label="Build command" htmlFor="build-cmd">
-                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder="npm run build" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder={imported ? imported.build : "npm run build"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                           </Field>
                           <Field label="Start command" htmlFor="start-cmd">
-                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder="node dist/main.js" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder={imported ? imported.start : "node dist/main.js"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
                           </Field>
                         </div>
                       </details>
@@ -627,9 +610,9 @@ export function DeployNew() {
                     ["Reliability", modeLabel({ mode, replicas })],
                     ["Health check", healthLabel(health, appPort)],
                     ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
-                    ["Secrets", secrets.length ? (
+                    ["Secrets", usedSecrets.length ? (
                       <div className="flex flex-col gap-1">
-                        {secrets.map((r) => (
+                        {usedSecrets.map((r) => (
                           <div key={r.name} className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-[12.5px]">{r.name.trim()}</span>
                             <Tag>{toOrg ? secretWhere.container : r.api ? secretWhere["control-plane"] : secretWhere.visible}</Tag>
@@ -661,7 +644,7 @@ export function DeployNew() {
               <SummaryRow k="Size" v={sizeLabel} />
               <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
               <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
-              <SummaryRow k="Secrets" v={secrets.length || <span className="text-fg-4">None</span>} />
+              <SummaryRow k="Secrets" v={usedSecrets.length || <span className="text-fg-4">None</span>} />
             </dl>
             <div className="border-t border-border pt-4">
               {toOrg ? (
@@ -736,6 +719,7 @@ export function DeploymentPage() {
             {d.source ? (
               <a href={d.source.repo} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
                 {d.source.repo.replace("https://github.com/", "")}{d.source.branch && ` · ${d.source.branch}`}{d.source.folder && ` · ${d.source.folder}`}
+                {d.source.private && " · private"}
               </a>
             ) : <span className="font-mono text-[12.5px]">{d.image}</span>}
             <span>Created {ago(d.created)}</span>
@@ -767,7 +751,7 @@ export function DeploymentPage() {
         <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
         <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
         <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
-        <TabPanel value="settings"><Settings d={d} /></TabPanel>
+        <TabPanel value="settings"><Settings d={d} onSaved={dep.reload} /></TabPanel>
       </Tabs>
     </>
   );
@@ -873,7 +857,7 @@ function Overview({ d }: { d: Deployment }) {
                       {c.digest ? (
                         <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
                           {build(c.digest)}
-                          {d.rollout && c.digest === d.digest && liveCopy(c) && <Tag>new</Tag>}
+                          {d.rollout && c.current && liveCopy(c) && <Tag>new</Tag>}
                         </span>
                       ) : <span className="text-fg-4">—</span>}
                     </Td>
@@ -1221,10 +1205,143 @@ function RedeployButton({ d }: { d: Deployment }) {
   );
 }
 
-function Settings({ d }: { d: Deployment }) {
+// ConfigEditor changes a running app's variables and secrets. New copies start
+// with the new values, and the old ones stop once the new ones serve.
+function ConfigEditor({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
+  const { me } = useSession();
+  const [env, setEnv] = useState<[string, string][]>(() => {
+    const rows = Object.entries(d.env ?? {});
+    return rows.length ? rows : [["", ""]];
+  });
+  const [show, setShow] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({}); // new values for secrets it has
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [added, setAdded] = useState<SecretRow[]>([]);
+  const [rebuild, setRebuild] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const existing = d.secrets ?? [];
+  const kept = existing.filter((x) => !removed.includes(x.name));
+  const before = d.env ?? {};
+  const envObj = Object.fromEntries(env.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]));
+  const changed = [...new Set([...Object.keys(envObj), ...Object.keys(before)])].filter((k) => envObj[k] !== before[k]);
+  const dirty = changed.length > 0 || added.length > 0 || removed.length > 0 || Object.values(values).some(Boolean);
+  const building = d.build?.status === "queued" || d.build?.status === "building";
+  const locked = !!d.rollout || building;
+  const builtIn = changed.filter((k) => publicName.test(k));
+  const needsBuild = !!d.source && (builtIn.length > 0 || rebuild || !d.digest);
+  const pasteEnv = (i: number, text: string) => {
+    const parsed = parseEnv(text);
+    if (!parsed.length) return false;
+    const next = [...env.slice(0, i), ...parsed, ...env.slice(i + 1)].filter(([k, v]) => k || v);
+    setEnv(next.length ? next : [["", ""]]);
+    return true;
+  };
+  const save = async () => {
+    const bad = env.find(([k]) => k.trim() && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(k.trim()));
+    const problem = bad ? `"${bad[0]}" is not a valid variable name.` : secretProblem(added, [...Object.keys(envObj), ...kept.map((x) => x.name)]);
+    setErr(problem);
+    if (problem) return;
+    setBusy(true);
+    try {
+      const r = await api<{ changed: boolean; rolling: boolean; build?: string }>(`/api/v1/deployments/${d.name}/config`, {
+        method: "PUT",
+        body: {
+          env: envObj,
+          secrets: [
+            ...kept.map((x) => ({ name: x.name, value: values[x.name] ?? "", host: x.host, url_env: x.url_env, url_path: x.url_path })),
+            ...secretBody(added),
+          ],
+          rebuild,
+        },
+      });
+      toast.success(!r.changed ? "Nothing to change" : r.build ? "Building the app with the new values" : r.rolling ? "Applying the new values" : "Saved");
+      setValues({});
+      setRemoved([]);
+      setAdded([]);
+      setRebuild(false);
+      onSaved(); // so the page shows the change under way at once
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const toOrg = !!d.org_id;
+  return (
+    <Card>
+      <CardHeader title="Variables and secrets" description="Change them while the app runs. Paste a .env file into a name to fill several at once." />
+      <CardBody className="flex flex-col gap-6 pt-4">
+        {locked && <Notice>{d.rollout ? "A change is being applied." : "A build is running."} You can make another change when it finishes.</Notice>}
+        <fieldset disabled={locked} className="flex flex-col gap-2">
+          {env.map(([k, v], i) => (
+            <div className="flex items-center gap-2" key={i}>
+              <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-[13px]" value={k} spellCheck={false} autoComplete="off"
+                onPaste={(e) => pasteEnv(i, e.clipboardData.getData("text")) && e.preventDefault()}
+                onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+              <Input aria-label={`Variable ${i + 1} value`} type={show ? "text" : "password"} placeholder="value" className="flex-[3] font-mono text-[13px]" value={v} spellCheck={false} autoComplete="off"
+                onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+              <Button variant="ghost" size="icon" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label={`Remove variable ${i + 1}`}>
+                <X />
+              </Button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setEnv([...env, ["", ""]])}><Plus />Add variable</Button>
+            <Button variant="ghost" size="sm" onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}{show ? "Hide values" : "Show values"}</Button>
+          </div>
+        </fieldset>
+        <fieldset disabled={locked} className="border-t border-border pt-6">
+          <SecretsEditor rows={added} onChange={setAdded} toOrg={toOrg} cloudName={d.org_name ?? ""} egress={`${me?.public_url ?? ""}/egress`}>
+            {existing.map((x) => {
+              const gone = removed.includes(x.name);
+              return (
+                <div key={x.name} className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2/50 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={cn("font-mono text-[12.5px] text-fg", gone && "text-fg-3 line-through")}>{x.name}</span>
+                    <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
+                    {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
+                    {x.where === "control-plane" && (
+                      <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
+                    )}
+                    <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setRemoved(gone ? removed.filter((n) => n !== x.name) : [...removed, x.name])}>
+                      {gone ? "Keep it" : "Remove"}
+                    </Button>
+                  </div>
+                  {!gone && (
+                    <Input type="password" aria-label={`New value for ${x.name}`} placeholder="Leave empty to keep the current value" className="font-mono text-[13px]"
+                      value={values[x.name] ?? ""} autoComplete="new-password" onChange={(e) => setValues({ ...values, [x.name]: e.target.value })} />
+                  )}
+                </div>
+              );
+            })}
+          </SecretsEditor>
+        </fieldset>
+        {d.source && (
+          <label className="flex items-start gap-3 text-sm text-fg-2">
+            <Switch aria-label="Build the app again" className="mt-0.5" checked={rebuild} disabled={locked} onCheckedChange={setRebuild} />
+            <span>Build the app again, from the commit it runs now. Turn this on if its build reads one of these values.</span>
+          </label>
+        )}
+        {dirty && !locked && (
+          <p className="text-sm text-fg-3">
+            {needsBuild
+              ? `${builtIn.length ? `${builtIn.join(", ")} ${builtIn.length === 1 ? "is" : "are"} built into the app, so it` : "The app"} is built again first, from the commit it runs now. Nothing changes unless the build succeeds.`
+              : "New copies start with these values, and the old ones stop once the new ones serve. If a new copy fails, the app goes back to the old values."}
+          </p>
+        )}
+        {err && <Notice tone="bad">{err}</Notice>}
+      </CardBody>
+      <CardFooter>
+        <span />
+        <Button onClick={save} loading={busy} disabled={!dirty || locked}>Save changes</Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function Settings({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
   const nav = useNavigate();
   const confirm = useConfirm();
-  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     const ok = await confirm({
@@ -1245,9 +1362,10 @@ function Settings({ d }: { d: Deployment }) {
       setBusy(false);
     }
   };
-  const env = Object.entries(d.env ?? {});
   return (
     <>
+      {/* New from the server (applied, or put back): start from what the app has now. */}
+      <ConfigEditor key={JSON.stringify([d.env, d.secrets?.map((x) => x.name)])} d={d} onSaved={onSaved} />
       <Card>
         <CardHeader title="Configuration" />
         <CardBody>
@@ -1269,22 +1387,6 @@ function Settings({ d }: { d: Deployment }) {
               ["Port", d.port ?? "—"],
               ["Cloud", d.org_name || "Community cloud"],
               ["Created", when(d.created)],
-              [
-                "Environment",
-                env.length ? (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-col gap-1 rounded-md border border-border bg-surface-2/50 px-3 py-2 font-mono text-[12.5px]">
-                      {env.map(([k, v]) => (
-                        <div key={k} className="break-all"><span className="text-fg">{k}</span><span className="text-fg-4">=</span><span className="text-fg-2">{show ? v : "••••••••"}</span></div>
-                      ))}
-                    </div>
-                    <div>
-                      <Button variant="ghost" size="sm" onClick={() => setShow(!show)}>{show ? <EyeOff /> : <Eye />}{show ? "Hide values" : "Show values"}</Button>
-                    </div>
-                  </div>
-                ) : <span className="text-fg-3">None</span>,
-              ],
-              ["Secrets", d.secrets?.length ? <SecretList d={d} /> : <span className="text-fg-3">None</span>],
             ]}
           />
         </CardBody>
