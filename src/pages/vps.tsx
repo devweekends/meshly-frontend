@@ -36,6 +36,26 @@ const statusLabel: Record<string, string> = {
 const sizeText = (v: Pick<VPS, "cpu_milli" | "mem_mb">) => `${cores(v.cpu_milli)} vCPU · ${mem(v.mem_mb)}`;
 const bytes = (b: number) => (b >= 1 << 30 ? `${+(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${+(b / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 const everyText = (s?: number) => (!s || s <= 60 ? "every minute" : `every ${Math.round(s / 60)} minutes`);
+// savedAt is when the platform's copy last matched its disk: a copy or a batch.
+const savedAt = (v?: VPS | null) => Math.max(v?.copies.copied_at ?? 0, v?.copies.logged_at ?? 0);
+const durText = (s: number) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${+(s / 3600).toFixed(1)} hours`);
+// What a move after its machine dies can cost (decision 0022): with its write
+// log, seconds; with photos only, about a minute.
+const lossText = (v: VPS) => (v.copies.mode === "log" ? "the last few seconds of changes" : "the last minute or so of changes");
+
+// SavedStat: how fresh the platform's copy of its disk is.
+function SavedStat({ v, on }: { v: VPS; on: boolean }) {
+  const c = v.copies;
+  const newest = Math.max(c.copied_at ?? 0, c.logged_at ?? 0);
+  if (!newest) return <Stat label="Saved" value="none yet" hint={on ? "the first copy comes once it runs" : "it has never run"} />;
+  if (c.live) {
+    const lag = Math.round((c.lag_ms ?? 0) / 1000);
+    return lag <= 5
+      ? <Stat label="Saved" value="Live" hint={`every write within seconds · ${bytes(c.bytes ?? 0)} kept, sealed`} />
+      : <Stat label="Saved" value={`${durText(lag)} behind`} hint={`${bytes(c.backlog_bytes ?? 0)} waiting to be sent${c.throttled ? " · disk slowed" : ""}`} />;
+  }
+  return <Stat label="Saved" value={ago(newest)} hint={`${bytes(c.bytes ?? 0)} kept, sealed · ${everyText(c.every_s)}`} />;
+}
 
 // --- list
 
@@ -200,8 +220,8 @@ export function VPSNew() {
                 <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-fg-2">
                   {o?.copies ? (
                     <>
-                      <li>It runs on a volunteer's machine. That machine sends a sealed copy of what changed on its disk {everyText(o.copy_every_s)}.</li>
-                      <li>If the machine goes offline for more than a few minutes, your VPS <strong>restarts on another machine from its newest copy</strong>. Programs restart, and <strong>the last minute or so of changes can be lost</strong>.</li>
+                      <li>It runs on a volunteer's machine. That machine sends every change to its disk, sealed, within seconds of it being saved (on machines that can't, a copy {everyText(o.copy_every_s)}).</li>
+                      <li>If the machine goes offline for more than a few minutes, your VPS <strong>restarts on another machine from its newest copy</strong>. Programs restart, and <strong>the last few seconds of changes can be lost</strong> (up to a minute on machines without the write log, more if its internet couldn't keep up).</li>
                     </>
                   ) : (
                     <>
@@ -220,7 +240,7 @@ export function VPSNew() {
             ) : (
               <Notice tone="info">
                 {o?.copies
-                  ? <>It runs on one of {targetName}'s servers, which sends a copy of what changed {everyText(o.copy_every_s)}. If that server is offline for more than a few minutes, the VPS restarts on another one from its newest copy.</>
+                  ? <>It runs on one of {targetName}'s servers, which sends every change to its disk within seconds of it being saved. If that server is offline for more than a few minutes, the VPS restarts on another one from its newest copy.</>
                   : <>It runs on one of {targetName}'s servers and stays there. While that server is offline, the VPS waits for it.</>}
               </Notice>
             )}
@@ -275,7 +295,7 @@ export function VPSPage() {
   const move = async () => {
     const ok = await confirm({
       title: `Move ${name} now?`,
-      description: `It restarts on another machine from its newest copy${v?.copies.copied_at ? `, saved ${ago(v.copies.copied_at)}` : ""}. Changes made after that copy stay on ${v?.machine || "its old machine"} and are not brought over.`,
+      description: `It restarts on another machine from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Changes made after that copy stay on ${v?.machine || "its old machine"} and are not brought over.`,
       confirmLabel: "Move now",
     });
     if (!ok) return;
@@ -283,6 +303,19 @@ export function VPSPage() {
     try {
       await api<VPS>(vpsPath(name, "/move"), { method: "POST" });
       toast.success(`${name} is moving to another machine`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const setLagBudget = async (s: number) => {
+    setBusy("settings");
+    try {
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body: { lag_budget: s } });
+      toast.success(s ? `${name}'s disk slows down before it falls ${durText(s)} behind` : `${name}'s disk is never slowed`);
       r.reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -348,14 +381,18 @@ export function VPSPage() {
         )}
       />
       {v && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v?.copies.throttled && v.status === "running" && (
+        <Notice tone="info" title="Its disk is slowed to keep up">
+          Its machine's upload can't keep up with what it writes: {bytes(v.copies.backlog_bytes ?? 0)} waits to be sent
+          {v.copies.upload_bps ? <>, about {durText(Math.round((v.copies.backlog_bytes ?? 0) / v.copies.upload_bps))} at {bytes(v.copies.upload_bps)}/s</> : null}.
+          Writes go at the upload's pace until it is within {durText(v.copies.lag_budget)}. Settings can change that.
+        </Notice>
+      )}
       <Stats>
         <Stat label="Status" loading={!v} value={v ? statusLabel[v.status] : "—"} hint={v?.status === "running" && v.started ? `since ${stamp(v.started)}` : v && !on ? "switched off" : undefined} />
         <Stat label="Size" loading={!v} value={v ? sizeText(v) : "—"} hint={v ? `${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
         <Stat label="Machine" loading={!v} value={v?.machine ?? "—"} hint={v?.machine ? (v.machine_status === "online" ? "online" : `${v.machine_status || "unknown"} · last heard ${ago(v.seen)}`) : "not placed yet"} />
-        {v?.copies.on && (
-          <Stat label="Saved copy" value={v.copies.copied_at ? ago(v.copies.copied_at) : "none yet"}
-            hint={v.copies.copied_at ? `${bytes(v.copies.bytes ?? 0)} kept, sealed · ${everyText(v.copies.every_s)}` : on ? "the first one comes once it runs" : "it has never run"} />
-        )}
+        {v?.copies.on && <SavedStat v={v} on={on} />}
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
@@ -412,11 +449,24 @@ export function VPSPage() {
                     <span className="font-medium">Move it to another machine after {v.copies.move_after_min || 5} minutes</span>
                     <span className="text-fg-3">
                       {v.copies.move_after_min > 0
-                        ? "It restarts elsewhere from its newest copy, so it is back quickly; the last minute or so of changes can be lost."
+                        ? `It restarts elsewhere from its newest copy, so it is back quickly; ${lossText(v)} can be lost.`
                         : "Off: it waits for its machine, however long that takes, and loses nothing. You can still move it by hand."}
                     </span>
                   </span>
                 </label>
+              </CardBody>
+            </Card>
+          )}
+          {v?.copies.on && !gone && (
+            <Card className="max-w-3xl">
+              <CardHeader title="When its uploads fall behind"
+                description="Every write it saves goes to the platform within seconds while its machine's internet keeps up. When it can't, its disk can be slowed so it never falls too far behind." />
+              <CardBody className="p-5 pt-3">
+                <ChoiceCards value={String(v.copies.lag_budget)} onChange={(s) => setLagBudget(Number(s))} label="When its uploads fall behind">
+                  <ChoiceCard value="30" title="Protect my data" description="Slow its disk so it is never more than about 30 seconds behind." />
+                  <ChoiceCard value="300" title="Balanced" description="Slow it only past about 5 minutes behind." />
+                  <ChoiceCard value="0" title="Keep me fast" description="Never slow it. Far behind, the platform catches up with a photo of the disk." />
+                </ChoiceCards>
               </CardBody>
             </Card>
           )}
@@ -453,7 +503,7 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
           action={canMove ? <Button size="sm" variant="secondary" onClick={onMove} disabled={moving}>{moving ? "Moving…" : "Move now"}</Button> : undefined}>
           Last heard {ago(v.seen)}.{" "}
           {v.copies.move_at
-            ? <>If it isn't back {v.copies.move_at > Date.now() ? <>by {new Date(v.copies.move_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</> : "very soon"}, your VPS restarts on another machine from its newest copy{v.copies.copied_at ? `, saved ${ago(v.copies.copied_at)}` : ""}.</>
+            ? <>If it isn't back {v.copies.move_at > Date.now() ? <>by {new Date(v.copies.move_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</> : "very soon"}, your VPS restarts on another machine from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}.</>
             : canMove
               ? <>Your VPS waits for it and loses nothing. Move now restarts it elsewhere from its newest copy instead.</>
               : <>Your VPS waits there: nothing is moved or deleted, and it is reachable again once the machine is back.</>}
@@ -512,7 +562,7 @@ function Connect({ v }: { v: VPS }) {
       <p className="flex items-center gap-2 text-sm text-fg-3">
         <HardDrive className="size-4" />
         {v.copies.on
-          ? <>Its files live on {v.machine || "its machine"}, with a sealed copy kept by the platform {everyText(v.copies.every_s)}. Keep your own backups of anything you can't lose.</>
+          ? <>Its files live on {v.machine || "its machine"}, with a sealed copy kept by the platform{v.copies.mode === "log" ? ", every write within seconds" : ` ${everyText(v.copies.every_s)}`}. Keep your own backups of anything you can't lose.</>
           : <>Its files live on {v.machine || "its machine"}: they survive reboots and stops, not that machine leaving the platform.</>}
       </p>
     </div>

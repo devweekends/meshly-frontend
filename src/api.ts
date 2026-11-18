@@ -608,6 +608,16 @@ export interface VPSCopies {
   bytes?: number; // kept, sealed
   move_after_min: number; // its machine offline this long: it restarts elsewhere (0 = it waits)
   move_at?: number; // its machine is offline: when it moves
+  // The write log (decision 0022): "log" = every write goes to the hub within
+  // seconds; "photos" = only copies do (no NBD on its machine, or catching up).
+  mode?: "log" | "photos" | "";
+  live?: boolean;
+  logged_at?: number; // when the hub last got a batch of writes
+  lag_ms?: number; // how long the oldest saved write the hub lacks has waited
+  backlog_bytes?: number;
+  upload_bps?: number;
+  throttled?: boolean; // its writes are slowed to keep within lag_budget
+  lag_budget: number; // seconds it may fall behind before its disk is slowed (0 = never)
 }
 
 export interface VPSOptions {
