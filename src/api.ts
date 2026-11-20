@@ -625,6 +625,11 @@ export interface VPSCopies {
   newest_on?: string; // waiting: the machine that keeps its newest disk
   newest_on_status?: string;
   continues?: boolean; // being placed on a machine that keeps its newest disk: it continues from it
+  // A planned move (decision 0024): its owner moves it, losing nothing.
+  moving_to?: string; // the machine it is moving to
+  moving_since?: number;
+  move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
+  machine_online_pct?: number; // how much of its life its machine has been online
 }
 
 export interface VPSOptions {

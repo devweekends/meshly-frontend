@@ -41,6 +41,13 @@ const everyText = (s?: number) => (!s || s <= 60 ? "every minute" : `every ${Mat
 // savedAt is when the platform last had everything it saved: a copy or a batch.
 const savedAt = (v?: VPS | null) => v?.copies.saved_at || Math.max(v?.copies.copied_at ?? 0, v?.copies.logged_at ?? 0);
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// betterMachine is a machine online much more than its own, worth moving to
+// (decision 0024): its own under 80%, the other at least 15 points more.
+const betterMachine = (v: VPS) => {
+  const own = v.copies.machine_online_pct ?? 0;
+  const best = v.copies.move_options?.[0];
+  return own > 0 && own < 80 && best && best.online_pct >= own + 15 ? best : undefined;
+};
 // recentMove is its newest move in the last day, for a notice on its page.
 const recentMove = (v: VPS) => v.events?.find((e) => e.what.startsWith("moved by") && Date.now() - e.at < 24 * 3600 * 1000);
 const durText = (s: number) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${+(s / 3600).toFixed(1)} hours`);
@@ -275,6 +282,8 @@ export function VPSPage() {
   const v = r.data;
   const [tab, setTab] = useState("terminal");
   const [busy, setBusy] = useState("");
+  const [moveTarget, setMoveTarget] = useState("");
+  const [hideSuggest, setHideSuggest] = useState(() => Number(localStorage.getItem(`vps-move-hint:${name}`) ?? 0) > Date.now());
 
   const power = async (action: "start" | "stop" | "reboot") => {
     if (action !== "start") {
@@ -310,6 +319,40 @@ export function VPSPage() {
     try {
       await api<VPS>(vpsPath(name, "/move"), { method: "POST" });
       toast.success(`${name} is moving to another machine`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // planMove moves it while its machine is online (decision 0024): it stops,
+  // sends everything it saved, and starts on the other machine from that.
+  const planMove = async (to: string) => {
+    const ok = await confirm({
+      title: `Move ${name} to ${to}?`,
+      description: `It stops on ${v?.machine}, sends everything it has saved, then starts on ${to} from that copy: nothing is lost. It is down while that happens, a few minutes for a small disk, longer for a big one (${bytes(v?.copies.bytes ?? 0)} kept).`,
+      confirmLabel: `Move to ${to}`,
+    });
+    if (!ok) return;
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "POST", body: { to } });
+      toast.success(`${name} is moving to ${to}`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const cancelMove = async () => {
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "DELETE" });
+      toast.success(`${name} stays on ${v?.machine}`);
       r.reload();
     } catch (e) {
       toast.error((e as Error).message);
@@ -387,7 +430,24 @@ export function VPSPage() {
           </>
         )}
       />
-      {v && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v?.copies.moving_to && (
+        <Notice tone="info" title={`Moving to ${v.copies.moving_to}`}
+          action={<Button size="sm" variant="secondary" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>}>
+          It is stopped on {v.machine} while it sends everything it has saved; then it starts on {v.copies.moving_to} from that copy. Nothing is lost.
+        </Notice>
+      )}
+      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v && v.status === "running" && !hideSuggest && betterMachine(v) && (
+        <Notice tone="info" title="Move it to a machine that is online more?"
+          action={
+            <>
+              <Button size="sm" variant="secondary" onClick={() => planMove(betterMachine(v)!.name)} disabled={!!busy}>Move to {betterMachine(v)!.name}</Button>
+              <Button size="sm" variant="ghost" onClick={() => { localStorage.setItem(`vps-move-hint:${name}`, String(Date.now() + 7 * 24 * 3600 * 1000)); setHideSuggest(true); }}>Not now</Button>
+            </>
+          }>
+          {v.machine} has been online {v.copies.machine_online_pct}% of the time; {betterMachine(v)!.name}, {betterMachine(v)!.online_pct}%. Moving loses nothing: it stops for a few minutes while its disk is copied over.
+        </Notice>
+      )}
       {v && v.status === "running" && recentMove(v) && (
         <Notice tone="info" title={`It moved ${ago(recentMove(v)!.at)}`}>{recentMove(v)!.what.replace(/^moved by [^:]+: /, "")}.</Notice>
       )}
@@ -464,6 +524,32 @@ export function VPSPage() {
                     </span>
                   </span>
                 </label>
+              </CardBody>
+            </Card>
+          )}
+          {v?.copies.on && !gone && v.machine_status === "online" && !v.copies.moving_to && (
+            <Card className="max-w-3xl">
+              <CardHeader title="Move to another machine"
+                description="It stops, sends everything it has saved, and starts on the machine you pick from that copy: nothing is lost. It is down for the few minutes that takes." />
+              <CardBody className="flex flex-col gap-3 p-5 pt-3">
+                {v.copies.move_options?.length ? (
+                  <>
+                    <ChoiceCards value={moveTarget || v.copies.move_options[0].name} onChange={setMoveTarget} label="Move it to">
+                      {v.copies.move_options.map((o) => (
+                        <ChoiceCard key={o.name} value={o.name} title={o.name} description={`Online ${o.online_pct}% of the time`} />
+                      ))}
+                    </ChoiceCards>
+                    <div className="flex justify-end">
+                      <Button variant="secondary" onClick={() => planMove(moveTarget || v.copies.move_options![0].name)} disabled={!!busy}>
+                        {busy === "move" ? "Moving…" : `Move to ${moveTarget || v.copies.move_options[0].name}`}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-fg-3">
+                    {(v.copies.seq ?? 0) > 0 ? "No other machine in its cloud has room for it now." : "It can move once its first copy is saved."}
+                  </p>
+                )}
               </CardBody>
             </Card>
           )}
