@@ -637,11 +637,21 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
   return null;
 }
 
+// cliDownloads are the ccloud builds a control plane may hand out, for
+// people's own computers (scripts/package-provider.sh).
+const cliDownloads: [string, string][] = [
+  ["ccloud-linux-amd64", "Linux"],
+  ["ccloud-macos-arm64", "Mac (Apple chip)"],
+  ["ccloud-macos-amd64", "Mac (Intel)"],
+  ["ccloud-windows-amd64.exe", "Windows"],
+];
+
 // Connect: how to log in from your own computer.
 function Connect({ v }: { v: VPS }) {
   const { me } = useSession();
   const server = me?.public_url || location.origin;
   const keys = v.ssh?.keys ?? 0;
+  const clis = cliDownloads.filter(([file]) => me?.downloads?.[file]);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Card>
@@ -652,12 +662,25 @@ function Connect({ v }: { v: VPS }) {
               Your account has no SSH keys yet: add your public key first.
             </Notice>
           )}
+          {clis.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm text-fg-2">
+                1. Get ccloud for your computer:{" "}
+                {clis.map(([file, label], i) => (
+                  <span key={file}>{i > 0 && " · "}<a className="text-link hover:underline" href={`/download/${file}`}>{label}</a></span>
+                ))}
+              </span>
+              <span className="text-sm text-fg-3">
+                Save it as ccloud (ccloud.exe on Windows) in a folder on your PATH. On Linux and macOS, <code className="font-mono text-[12.5px]">chmod +x ccloud</code>; on a Mac, if it won't open, <code className="font-mono text-[12.5px]">xattr -d com.apple.quarantine ccloud</code>. ssh comes with all three.
+              </span>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-fg-2">1. Log in once on your computer{me?.downloads?.["ccloud-linux-amd64"] ? <> (<a className="text-link hover:underline" href="/download/ccloud-linux-amd64">ccloud for Linux</a>)</> : null}:</span>
+            <span className="text-sm text-fg-2">{clis.length > 0 ? "2" : "1"}. Log in once (no sudo: it is your own login):</span>
             <CopyField prompt text={`ccloud login --server ${server} --email ${me?.user.email ?? "you@example.com"}`} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-fg-2">2. Then, whenever you like:</span>
+            <span className="text-sm text-fg-2">{clis.length > 0 ? "3" : "2"}. Then, whenever you like:</span>
             <CopyField prompt text={v.ssh?.command ?? `ccloud ssh ${v.name}`} />
           </div>
         </CardBody>
