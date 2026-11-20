@@ -618,6 +618,18 @@ export interface VPSCopies {
   upload_bps?: number;
   throttled?: boolean; // its writes are slowed to keep within lag_budget
   lag_budget: number; // seconds it may fall behind before its disk is slowed (0 = never)
+  // Decision 0023: what to tell its owner while it waits or moves.
+  saved_at?: number; // when the platform last had everything it saved
+  held?: boolean; // its machine is offline, and no other machine has room: it waits there
+  move_to?: string; // the machine it would restart on now (its page only)
+  newest_on?: string; // waiting: the machine that keeps its newest disk
+  newest_on_status?: string;
+  continues?: boolean; // being placed on a machine that keeps its newest disk: it continues from it
+  // A planned move (decision 0024): its owner moves it, losing nothing.
+  moving_to?: string; // the machine it is moving to
+  moving_since?: number;
+  move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
+  machine_online_pct?: number; // how much of its life its machine has been online
 }
 
 export interface VPSOptions {
