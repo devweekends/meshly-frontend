@@ -19,42 +19,49 @@ import { ago, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, useCloud, useSession } from "../session";
 
-// VPSs (internal/cp/vps.go, decisions 0020 and 0021): a Linux box with root.
+// VPSs (internal/cp/vps.go, decisions 0020 to 0023): a Linux box with root.
 // It runs on one machine, whose disk holds its files. When the platform keeps
-// copies (internal/cp/vpscopies.go), its machine sends what changed every
-// minute or so, and if that machine is offline for too long the VPS restarts
-// on another one from its newest copy. People reach it with the terminal on
-// its page or `ccloud ssh`, over its machine's own tunnel.
+// copies (internal/cp/vpscopies.go), its machine sends every write within
+// seconds, and if that machine is offline for too long the VPS restarts on
+// another one with room from its newest copy (with none, it waits, losing
+// nothing). People reach it with the terminal on its page or `ccloud ssh`,
+// over its machine's own tunnel. While it waits or moves, the page says in
+// plain words where its data is and that it is safe.
 
 const VPSTerminal = lazy(() => import("../components/terminal"));
 
 const statusLabel: Record<string, string> = {
   waiting: "Waiting for a machine", creating: "Creating", running: "Running", stopped: "Stopped", failed: "Failed",
-  deleting: "Deleting", lost: "Lost", host_offline: "Host offline",
+  deleting: "Deleting", lost: "Lost", host_offline: "Machine offline",
 };
 
 const sizeText = (v: Pick<VPS, "cpu_milli" | "mem_mb">) => `${cores(v.cpu_milli)} vCPU · ${mem(v.mem_mb)}`;
 const bytes = (b: number) => (b >= 1 << 30 ? `${+(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${+(b / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 const everyText = (s?: number) => (!s || s <= 60 ? "every minute" : `every ${Math.round(s / 60)} minutes`);
-// savedAt is when the platform's copy last matched its disk: a copy or a batch.
-const savedAt = (v?: VPS | null) => Math.max(v?.copies.copied_at ?? 0, v?.copies.logged_at ?? 0);
+// savedAt is when the platform last had everything it saved: a copy or a batch.
+const savedAt = (v?: VPS | null) => v?.copies.saved_at || Math.max(v?.copies.copied_at ?? 0, v?.copies.logged_at ?? 0);
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// recentMove is its newest move in the last day, for a notice on its page.
+const recentMove = (v: VPS) => v.events?.find((e) => e.what.startsWith("moved by") && Date.now() - e.at < 24 * 3600 * 1000);
 const durText = (s: number) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${+(s / 3600).toFixed(1)} hours`);
 // What a move after its machine dies can cost (decision 0022): with its write
 // log, seconds; with photos only, about a minute.
 const lossText = (v: VPS) => (v.copies.mode === "log" ? "the last few seconds of changes" : "the last minute or so of changes");
 
-// SavedStat: how fresh the platform's copy of its disk is.
+// SavedStat: when the platform last had everything it saved.
 function SavedStat({ v, on }: { v: VPS; on: boolean }) {
   const c = v.copies;
-  const newest = Math.max(c.copied_at ?? 0, c.logged_at ?? 0);
-  if (!newest) return <Stat label="Saved" value="none yet" hint={on ? "the first copy comes once it runs" : "it has never run"} />;
+  const newest = savedAt(v);
+  if (!newest) return <Stat label="Last saved" value="not yet" hint={on ? "the first copy comes once it runs" : "it has never run"} />;
   if (c.live) {
     const lag = Math.round((c.lag_ms ?? 0) / 1000);
     return lag <= 5
-      ? <Stat label="Saved" value="Live" hint={`every write within seconds · ${bytes(c.bytes ?? 0)} kept, sealed`} />
-      : <Stat label="Saved" value={`${durText(lag)} behind`} hint={`${bytes(c.backlog_bytes ?? 0)} waiting to be sent${c.throttled ? " · disk slowed" : ""}`} />;
+      ? <Stat label="Last saved" value="just now" hint={`every write reaches the platform within seconds · ${bytes(c.bytes ?? 0)} kept, sealed`} />
+      : <Stat label="Last saved" value={`${durText(lag)} behind`} hint={`${bytes(c.backlog_bytes ?? 0)} waiting to be sent${c.throttled ? " · disk slowed" : ""}`} />;
   }
-  return <Stat label="Saved" value={ago(newest)} hint={`${bytes(c.bytes ?? 0)} kept, sealed · ${everyText(c.every_s)}`} />;
+  if (v.status === "host_offline")
+    return <Stat label="Last saved" value={ago(newest)} hint={`before ${v.machine} went offline · anything newer is on its disk there`} />;
+  return <Stat label="Last saved" value={ago(newest)} hint={`${bytes(c.bytes ?? 0)} kept, sealed · ${c.mode === "log" ? "every write within seconds" : everyText(c.every_s)}`} />;
 }
 
 // --- list
@@ -295,7 +302,7 @@ export function VPSPage() {
   const move = async () => {
     const ok = await confirm({
       title: `Move ${name} now?`,
-      description: `It restarts on another machine from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Changes made after that copy stay on ${v?.machine || "its old machine"} and are not brought over.`,
+      description: `It restarts on ${v?.copies.move_to || "another machine"} from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Anything ${v?.machine || "its old machine"} saved after that and hadn't sent stays on its disk there, and is not brought over. Waiting instead loses nothing.`,
       confirmLabel: "Move now",
     });
     if (!ok) return;
@@ -381,6 +388,9 @@ export function VPSPage() {
         )}
       />
       {v && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v && v.status === "running" && recentMove(v) && (
+        <Notice tone="info" title={`It moved ${ago(recentMove(v)!.at)}`}>{recentMove(v)!.what.replace(/^moved by [^:]+: /, "")}.</Notice>
+      )}
       {v?.copies.throttled && v.status === "running" && (
         <Notice tone="info" title="Its disk is slowed to keep up">
           Its machine's upload can't keep up with what it writes: {bytes(v.copies.backlog_bytes ?? 0)} waits to be sent
@@ -449,7 +459,7 @@ export function VPSPage() {
                     <span className="font-medium">Move it to another machine after {v.copies.move_after_min || 5} minutes</span>
                     <span className="text-fg-3">
                       {v.copies.move_after_min > 0
-                        ? `It restarts elsewhere from its newest copy, so it is back quickly; ${lossText(v)} can be lost.`
+                        ? `If another machine has room, it restarts there from its newest copy, so it is back quickly; ${lossText(v)} can be lost. With no room anywhere, it waits for its machine and loses nothing.`
                         : "Off: it waits for its machine, however long that takes, and loses nothing. You can still move it by hand."}
                     </span>
                   </span>
@@ -486,27 +496,48 @@ export function VPSPage() {
 function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving: boolean }) {
   const restoring = v.copies.on && (v.copies.seq ?? 0) > 0;
   switch (v.status) {
-    case "waiting":
+    case "waiting": {
+      const c = v.copies;
+      if (!restoring)
+        return (
+          <Notice tone="warn" title="Waiting for a machine with room">
+            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.
+          </Notice>
+        );
       return (
-        <Notice tone="warn" title="Waiting for a machine with room">
-          It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free{restoring ? ", from its newest copy" : ""}.
+        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe.">
+          {c.newest_on
+            ? <>Its newest disk is on {c.newest_on}{c.newest_on_status !== "online" ? ", which is offline" : ""}. When {c.newest_on} is back with room, your VPS continues there from that disk and loses nothing. If another machine with room comes first, it starts there from its copy{savedAt(v) ? ` saved ${ago(savedAt(v))}` : ""}.</>
+            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}
         </Notice>
       );
+    }
     case "creating":
+      if (v.copies.continues)
+        return <Notice tone="info" title="Continuing from its own disk">{v.machine} keeps its newest disk, so your VPS continues there from it and loses nothing.</Notice>;
       return restoring
-        ? <Notice tone="info" title="Restoring">Its machine ({v.machine}) is bringing back its disk from its newest copy{v.copies.copied_at ? `, saved ${ago(v.copies.copied_at)}` : ""}. A big disk can take a few minutes.</Notice>
+        ? <Notice tone="info" title="Restoring">{v.machine} is bringing back its disk from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. A big disk can take a few minutes.</Notice>
         : <Notice tone="info" title="Creating">Its machine ({v.machine}) is downloading {v.image_label} and making the VPS. The first time on a machine takes a minute or two.</Notice>;
     case "host_offline": {
-      const canMove = restoring && v.power === "on";
+      const c = v.copies;
+      const saved = savedAt(v);
+      const canMove = restoring && v.power === "on" && !!c.move_to;
       return (
-        <Notice tone="warn" title={`Its machine, ${v.machine}, is offline`}
+        <Notice tone="warn" title={restoring ? `${v.machine} is offline. Your data is safe.` : `Its machine, ${v.machine}, is offline`}
           action={canMove ? <Button size="sm" variant="secondary" onClick={onMove} disabled={moving}>{moving ? "Moving…" : "Move now"}</Button> : undefined}>
           Last heard {ago(v.seen)}.{" "}
-          {v.copies.move_at
-            ? <>If it isn't back {v.copies.move_at > Date.now() ? <>by {new Date(v.copies.move_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</> : "very soon"}, your VPS restarts on another machine from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}.</>
-            : canMove
-              ? <>Your VPS waits for it and loses nothing. Move now restarts it elsewhere from its newest copy instead.</>
-              : <>Your VPS waits there: nothing is moved or deleted, and it is reachable again once the machine is back.</>}
+          {!restoring
+            ? <>Your VPS waits there: nothing is moved or deleted, and it is reachable again once the machine is back.</>
+            : <>
+                {saved ? <>The platform has everything it saved up to {ago(saved)}; anything newer is on {v.machine}'s own disk.{" "}</> : null}
+                {v.power !== "on"
+                  ? <>It is switched off, so it stays there.</>
+                  : c.held || !c.move_to
+                    ? <>No other machine has room for it now, so it waits for {v.machine} and continues there from its own disk, losing nothing.{c.move_after_min > 0 ? " If a machine with room comes first, it restarts there." : ""}</>
+                    : c.move_at
+                      ? <>If {v.machine} isn't back {c.move_at > Date.now() ? <>by {clock(c.move_at)}</> : "very soon"}, it restarts on {c.move_to} from that copy. Waiting for {v.machine} loses nothing.</>
+                      : <>It waits for {v.machine} and loses nothing. Move now restarts it on {c.move_to} from that copy instead.</>}
+              </>}
         </Notice>
       );
     }
