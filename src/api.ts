@@ -90,6 +90,26 @@ export interface Me {
   domains?: { on: boolean; https: boolean; target: string };
 }
 
+// Signing in with Google or GitHub (signin.go). The buttons are plain links
+// to /api/v1/auth/{provider}/start, which leave for the provider.
+export type Provider = "google" | "github";
+export type Providers = Record<Provider, boolean>; // which this server offers
+
+// PendingSignin: whom a provider vouched for, while sign-up (or the password
+// step for an account that exists) finishes. It lasts ten minutes.
+export interface PendingSignin {
+  provider: Provider;
+  email: string;
+  name: string;
+  label: string; // their GitHub login, or their Google address
+}
+
+// SigninMethods: Account > Sign-in methods.
+export interface SigninMethods {
+  password: boolean;
+  providers: { provider: Provider; enabled: boolean; linked: boolean; label?: string }[];
+}
+
 export interface Org {
   id: string;
   name: string;
@@ -336,6 +356,21 @@ export interface Deployment {
   project?: string; // imported together with others: their shared label
   build?: Build; // built from source: its newest build
   health?: HealthCheck; // services: how its copies are checked
+  warnings?: string[]; // only in the answer to deploying it: what to check, such as its port
+}
+
+// What an image says about itself, read from its registry before deploying
+// (GET /api/v1/images/inspect, internal/cp/imageinspect.go).
+export interface ImageInspect {
+  image: string;
+  checked: boolean; // its details were read; if not, note says why (the deploy still goes ahead)
+  note?: string;
+  digest?: string;
+  platforms?: string[]; // e.g. linux/amd64, linux/arm64/v8
+  runs_here: boolean; // false only when we know it can't (no linux/amd64 build)
+  problem?: string; // why it can't, in plain words
+  ports: { port: number; protocol: "tcp" | "udp" }[]; // what it declares with EXPOSE
+  port?: number; // its only TCP port: what the form starts from
 }
 
 // A job: a container run to completion, by hand or on a cron schedule
@@ -406,6 +441,7 @@ export interface RedeployResult {
   rolling: boolean;
   digest: string;
   build?: string; // an app built from source: the build started (or already waiting)
+  warnings?: string[]; // the new build declares another port than the app's
 }
 
 // A secret as the control plane shows it: never its value. Where it is:

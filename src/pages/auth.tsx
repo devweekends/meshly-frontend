@@ -1,8 +1,9 @@
 import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { api, OrgRole } from "../api";
+import { api, OrgRole, PendingSignin } from "../api";
 import { Wordmark } from "../components/logo";
+import { ProviderButtons, ProviderLogo, providerName, signinNotes, useProviders } from "../components/signin";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
 import { Notice } from "../components/ui/feedback";
@@ -29,13 +30,55 @@ function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNo
   );
 }
 
+// usePending reads the sign-in a provider vouched for, when the page was sent
+// here with one (?with= or ?link=). If it has expired, the page drops the
+// parameter and says so.
+function usePending(wanted: boolean) {
+  const [, setParams] = useSearchParams();
+  const [pending, setPending] = useState<PendingSignin | null>(null);
+  const [checking, setChecking] = useState(wanted);
+  useEffect(() => {
+    if (!wanted) return;
+    setChecking(true);
+    api<PendingSignin>("/api/v1/auth/pending")
+      .then(setPending)
+      .catch(() =>
+        setParams(
+          (p) => {
+            p.delete("with");
+            p.delete("link");
+            p.set("signin", "expired");
+            return p;
+          },
+          { replace: true },
+        ),
+      )
+      .finally(() => setChecking(false));
+  }, [wanted, setParams]);
+  return { pending, checking, clear: () => setPending(null) };
+}
+
+function SigninNote({ note }: { note: string | null }) {
+  const n = signinNotes[note ?? ""];
+  return n ? <Notice tone={n.tone}>{n.text}</Notice> : null;
+}
+
 export function Login() {
   const { me, refresh } = useSession();
   const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const providers = useProviders();
+  // The password step: an account with this email was made with a password,
+  // so its owner gives it once before Google or GitHub may sign in to it.
+  const linking = params.get("link") === "google" || params.get("link") === "github";
+  const { pending, checking, clear } = usePending(linking);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (pending) setEmail(pending.email);
+  }, [pending]);
   if (me) return <Navigate to="/" replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -50,23 +93,52 @@ export function Login() {
     }
     setBusy(false);
   };
+  const cancelLink = async () => {
+    await api("/api/v1/auth/pending", { method: "DELETE" }).catch(() => {});
+    clear();
+    setEmail("");
+    setPassword("");
+    setErr("");
+    setParams({}, { replace: true });
+  };
+  const via = pending ? providerName[pending.provider] : "";
   return (
     <AuthLayout footer={<>New here? <Link to="/signup" className="link font-medium">Create an account</Link></>}>
       <div className="flex flex-col gap-2">
-        <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">Log in</h1>
-        <p className="text-base text-fg-3">Deploy apps on capacity people share, or on your organization's own servers.</p>
+        <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">{pending ? `Link ${via} to your account` : "Log in"}</h1>
+        <p className="text-base text-fg-3">
+          {pending
+            ? `You already have a Meshly account with ${pending.email}. Enter its password once to connect ${via}. After that, ${via} signs you straight in.`
+            : "Deploy apps on capacity people share, or on your organization's own servers."}
+        </p>
       </div>
-      <form className="flex flex-col gap-4" onSubmit={submit}>
+      {!linking && <SigninNote note={params.get("signin")} />}
+      {pending && (
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-2/60 px-4 py-3">
+          <ProviderLogo provider={pending.provider} className="size-5 shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm font-medium">Signed in to {via}</span>
+            <span className="truncate text-sm text-fg-3">{pending.label}</span>
+          </div>
+        </div>
+      )}
+      {!linking && <ProviderButtons providers={providers} />}
+      <form className="flex flex-col gap-4" onSubmit={submit} aria-busy={checking || undefined}>
         <Field label="Email" htmlFor="email">
-          <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!pending} readOnly={!!pending} />
         </Field>
         <Field label="Password" htmlFor="password">
-          <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!!pending} />
         </Field>
         {err && <Notice tone="bad">{err}</Notice>}
-        <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>
-          Log in
+        <Button type="submit" size="lg" className="mt-2 w-full" loading={busy} disabled={checking}>
+          {pending ? `Link ${via} and log in` : "Log in"}
         </Button>
+        {pending && (
+          <Button variant="ghost" size="lg" className="w-full" onClick={cancelLink}>
+            Not now
+          </Button>
+        )}
       </form>
     </AuthLayout>
   );
@@ -76,10 +148,16 @@ export function Login() {
 // thing, whether you deploy or provide; a new organization makes you its
 // admin. An invite link (/signup?invite=…) skips the choice: you join that
 // organization as a member (bringing servers) or a consumer, whichever link it is.
+//
+// With Google or GitHub, the button leaves at step 1 and comes back as
+// /signup?with=…: the provider vouched for the email, so step 1 only shows whom
+// and lets them fix their name, and no password is asked.
 export function Signup() {
   const { me, refresh } = useSession();
   const nav = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const providers = useProviders();
+  const { pending, checking, clear } = usePending(params.get("with") === "google" || params.get("with") === "github");
   const invite = params.get("invite") ?? "";
   const [inviteOrg, setInviteOrg] = useState("");
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
@@ -101,13 +179,16 @@ export function Signup() {
       })
       .catch((e) => setErr((e as Error).message));
   }, [invite]);
+  useEffect(() => {
+    if (pending) setName(pending.name);
+  }, [pending]);
   if (me) return <Navigate to="/" replace />;
 
   const steps = invite ? ["Account"] : cloud === "community" ? ["Account", "Your cloud", "How you'll use it"] : ["Account", "Your cloud"];
   const next = (e: FormEvent) => {
     e.preventDefault();
     setErr("");
-    if (step === 1 && password.length < 8) return setErr("Use a password of at least 8 characters.");
+    if (step === 1 && !pending && password.length < 8) return setErr("Use a password of at least 8 characters.");
     if (step === 2 && cloud === "create" && !orgName.trim()) return setErr("Enter your organization's name.");
     if (step < steps.length) return setStep(step + 1);
     submit();
@@ -116,13 +197,30 @@ export function Signup() {
     setBusy(true);
     try {
       const org = invite ? { mode: "invite", invite } : cloud === "create" ? { mode: "create", name: orgName.trim() } : { mode: "community" };
-      await api("/api/v1/auth/signup", { method: "POST", body: { name, email, password, role, org } });
+      // With a provider, the server takes the email from it, and there is no password.
+      const body = pending ? { name, role, org } : { name, email, password, role, org };
+      await api("/api/v1/auth/signup", { method: "POST", body });
       await refresh();
       nav(invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy");
     } catch (e) {
       setErr((e as Error).message);
     }
     setBusy(false);
+  };
+  // differentWay drops the provider's sign-in and goes back to the email form.
+  const differentWay = async () => {
+    await api("/api/v1/auth/pending", { method: "DELETE" }).catch(() => {});
+    clear();
+    setName("");
+    setErr("");
+    setStep(1);
+    setParams(
+      (p) => {
+        p.delete("with");
+        return p;
+      },
+      { replace: true },
+    );
   };
 
   const heading = invite
@@ -153,8 +251,29 @@ export function Signup() {
           <p className="text-base text-fg-3">{heading.sub}</p>
         </div>
       </div>
-      <form className="flex flex-col gap-4" onSubmit={next}>
-        {step === 1 && (
+      {step === 1 && !pending && <SigninNote note={params.get("signin")} />}
+      {step === 1 && !pending && !checking && <ProviderButtons providers={providers} query={invite ? `invite=${encodeURIComponent(invite)}` : undefined} />}
+      <form className="flex flex-col gap-4" onSubmit={next} aria-busy={checking || undefined}>
+        {step === 1 && pending && (
+          <>
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-surface-2/60 px-4 py-3">
+              <ProviderLogo provider={pending.provider} className="size-5 shrink-0" />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-medium">{pending.email}</span>
+                <span className="truncate text-sm text-fg-3">
+                  Signed in with {providerName[pending.provider]}{pending.provider === "github" ? ` as ${pending.label}` : ""}
+                </span>
+              </div>
+              <Button variant="ghost" size="sm" onClick={differentWay}>
+                Change
+              </Button>
+            </div>
+            <Field label="Your name" htmlFor="name">
+              <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+            </Field>
+          </>
+        )}
+        {step === 1 && !pending && (
           <>
             <Field label="Your name" htmlFor="name">
               <Input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
@@ -194,7 +313,7 @@ export function Signup() {
               <ArrowLeft />
             </Button>
           )}
-          <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={!!invite && !inviteOrg}>
+          <Button type="submit" size="lg" className="flex-1" loading={busy} disabled={(!!invite && !inviteOrg) || checking}>
             {step < steps.length ? "Continue" : invite ? "Join" : "Create account"}
           </Button>
         </div>

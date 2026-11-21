@@ -10,6 +10,7 @@ import { useTheme } from "./lib/theme";
 import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
 import { Login, Signup } from "./pages/auth";
+import { AccountPage } from "./pages/account";
 import { Landing } from "./pages/landing";
 import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { ImportRepo } from "./pages/import";
@@ -80,6 +81,7 @@ function App() {
       <Route path="/vps/keys" element={<Guard><SSHKeysPage /></Guard>} />
       <Route path="/vps/:name" element={<Guard><VPSPage /></Guard>} />
       <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
+      <Route path="/account" element={<Guard><AccountPage /></Guard>} />
       <Route path="/provide" element={<Guard community><ProvideHome /></Guard>} />
       <Route path="/provide/add" element={<Guard community><AddMachine /></Guard>} />
       <Route path="/provide/:id" element={<Guard community><MachinePage /></Guard>} />

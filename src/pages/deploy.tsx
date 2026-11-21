@@ -2,7 +2,7 @@ import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, R
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Build, Deployment, Failover, HealthCheck, Point, Pool, RedeployResult, SecretInfo } from "../api";
+import { api, Build, Deployment, Failover, HealthCheck, ImageInspect, Point, Pool, RedeployResult, SecretInfo } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -347,6 +347,51 @@ export function DeployNew() {
   const [startCmd, setStartCmd] = useState(imported?.startCmd ?? "");
   const [port, setPort] = useState(imported?.port ?? (byHand ? 8080 : 80));
   const github = from === "github";
+  // What the image says about itself, read from its registry as it is typed:
+  // the port its app listens on (EXPOSE) and whether it runs on our machines.
+  const [inspected, setInspected] = useState<ImageInspect | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [filled, setFilled] = useState(0); // the port filled in from the image
+  const portTyped = useRef(false); // a port the owner typed is never replaced
+  const wanted = github ? "" : image.trim();
+  useEffect(() => {
+    setInspected(null);
+    if (!wanted) {
+      setLooking(false);
+      return;
+    }
+    setLooking(true);
+    let live = true;
+    const t = setTimeout(() => {
+      api<ImageInspect>(`/api/v1/images/inspect?image=${encodeURIComponent(wanted)}`)
+        .then((v) => {
+          if (!live) return;
+          setInspected(v);
+          if (v.port && !portTyped.current) {
+            setPort(v.port);
+            setFilled(v.port);
+          }
+        })
+        .catch(() => live && setInspected(null)) // only advice: the deploy checks again
+        .finally(() => live && setLooking(false));
+    }, 600);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [wanted]);
+  const known = !github && inspected?.image === wanted && inspected.checked ? inspected : null;
+  const exposed = known?.ports.filter((p) => p.protocol === "tcp").map((p) => p.port) ?? [];
+  const cantRun = known && !known.runs_here ? known.problem || "This image has no build for our machines (x86, amd64)." : "";
+  const portMismatch = exposed.length > 0 && !exposed.includes(port)
+    ? `This image says its app listens on ${exposed.length === 1 ? `port ${exposed[0]}` : `ports ${exposed.join(", ")}`}, not ${port}. If nothing answers on port ${port}, visitors get 502 Bad Gateway.`
+    : "";
+  const portHint = github
+    ? "Your app should listen on the port in $PORT, which is set to this. A PORT in its variables replaces it."
+    : filled && filled === port && exposed.includes(port) ? `Filled in from the image: it says its app listens on port ${port}.`
+    : exposed.includes(port) ? `The image says its app listens on ${exposed.length === 1 ? "this port" : `ports ${exposed.join(", ")}`}.`
+    : looking ? "The port your app listens on inside the container. Reading the image's details…"
+    : "The port your app listens on inside the container.";
   const [size, setSize] = useState(imported?.size ?? "small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
@@ -385,6 +430,7 @@ export function DeployNew() {
       if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
       if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a GitHub repository, e.g. https://github.com/you/app";
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
+      if (cantRun) return "Pick an image built for x86 (amd64): this one can't run on our machines.";
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
     if (s === 2) {
@@ -417,12 +463,13 @@ export function DeployNew() {
       ? { source: { repo: repo.trim(), branch: branch.trim() || undefined, folder: folder.trim() || undefined, build_cmd: buildCmd.trim() || undefined, start_cmd: startCmd.trim() || undefined } }
       : { image: image.trim() };
     try {
-      await api("/api/v1/deployments", {
+      const d = await api<Deployment>("/api/v1/deployments", {
         method: "POST",
         body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease, health: healthBody(health) },
       });
       toast.success(github ? `${name} is building` : `${name} is deploying`);
-      nav(`/deploy/${name}`);
+      // Warnings come only now: the app's page shows them until dismissed.
+      nav(`/deploy/${name}`, { state: d.warnings?.length ? { warnings: d.warnings } : undefined });
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -478,6 +525,7 @@ export function DeployNew() {
                         // A repository starts at the import page, unless one was already chosen there.
                         if (v === "github" && !imported && !byHand) return nav("/deploy/import");
                         setFrom(v); setPort(v === "github" ? 8080 : 80); setErr("");
+                        portTyped.current = false;
                       }}
                         options={[["image", "Container image"], ["github", "GitHub repository"]]} className="self-start" />
                     </Field>
@@ -510,13 +558,24 @@ export function DeployNew() {
                       </details>
                     </>
                   ) : (
-                    <Field label="Container image" htmlFor="image" hint="Any public image, e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
-                      <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
-                    </Field>
+                    <>
+                      <Field label="Container image" htmlFor="image" hint="Any public image built for x86 (amd64), e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
+                        <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                      </Field>
+                      {cantRun && <Notice tone="bad" title="This image can't run here">{cantRun}</Notice>}
+                      {inspected?.image === wanted && !inspected.checked && inspected.note && <Notice>{inspected.note}</Notice>}
+                    </>
                   )}
-                  <Field label="Port" htmlFor="port" hint={github ? "Your app should listen on the port in $PORT, which is set to this. A PORT in its variables replaces it." :"The port your app listens on inside the container."}>
-                    <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => setPort(+e.target.value)} className="max-w-36 tnum" />
+                  <Field label="Port" htmlFor="port" hint={portHint}>
+                    <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => { portTyped.current = true; setPort(+e.target.value); }} className="max-w-36 tnum" />
                   </Field>
+                  {!github && portMismatch && (
+                    <Notice tone="warn" action={exposed.length === 1 && (
+                      <Button size="sm" variant="secondary" onClick={() => { setPort(exposed[0]); setFilled(exposed[0]); }}>Use {exposed[0]}</Button>
+                    )}>
+                      {portMismatch}
+                    </Notice>
+                  )}
                 </>
               )}
               {step === 2 && (
@@ -626,6 +685,7 @@ export function DeployNew() {
                   ]}
                 />
               )}
+              {step === 4 && !github && portMismatch && <Notice tone="warn" title="Check the port">{portMismatch}</Notice>}
               {err && <Notice tone="bad">{err}</Notice>}
             </div>
             <CardFooter>
@@ -684,6 +744,10 @@ function SummaryRow({ k, v, stack }: { k: string; v: ReactNode; stack?: boolean 
 export function DeploymentPage() {
   const { name = "" } = useParams();
   const { me } = useSession();
+  const nav = useNavigate();
+  const location = useLocation();
+  // What the deploy warned about (DeployNew passes it along), until dismissed.
+  const warnings = (location.state as { warnings?: string[] } | null)?.warnings ?? [];
   const [tab, setTab] = useState("overview");
   const dep = usePoll(() => api<Deployment>(`/api/v1/deployments/${name}`), 3000, [name]);
   const d = dep.data;
@@ -742,6 +806,11 @@ export function DeploymentPage() {
         )}
       />
       {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" || d.update_error ? "warn" : "info"}>{d.detail}</Notice>}
+      {warnings.map((w) => (
+        <Notice key={w} tone="warn" title="Check the port" action={
+          <Button size="sm" variant="ghost" onClick={() => nav(location.pathname, { replace: true, state: null })}>Dismiss</Button>
+        }>{w}</Notice>
+      ))}
       <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
         <TabList tabs={[
           ["overview", "Overview"],
@@ -1200,6 +1269,7 @@ function RedeployButton({ d }: { d: Deployment }) {
       else if (r.updated) toast.success(`${d.name} starts on build ${build(r.digest)}`);
       else if (r.rolling) toast(`${d.name} is already updating to build ${build(r.digest)}`);
       else toast(`${d.name} already runs the newest build of ${d.image}`);
+      r.warnings?.forEach((w) => toast.warning("Check the port", { description: w, duration: 20000 }));
     } catch (e) {
       toast.error((e as Error).message);
     }

@@ -1,39 +1,70 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Account, api, ApiError, currentCloud, Me, Org, setCloud } from "./api";
 
 // The signed-in person and, for the platform admin, the clouds they switch
 // between and the one they look at now. Changing the cloud reloads every
 // page's data (key in Shell). Everyone else always sees their own cloud.
+//
+// User view: the platform admin can see the dashboard as a normal account
+// sees it, and switch back (decision 0025). Pages get `me` with is_admin off
+// and the admin's own cloud, so no page needs to know; platformAdmin and
+// userView say what is really going on. It is only a view: the server still
+// treats them as the admin.
 interface Session {
   me: Me | null;
   loading: boolean;
   orgs: Org[];
   cloud: string;
   switchCloud: (c: string) => void;
+  platformAdmin: boolean;
+  userView: boolean;
+  setUserView: (on: boolean) => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const Ctx = createContext<Session>(null!);
 
+// The choice is kept in this browser; if storage is blocked it lasts the visit.
+function storedUserView() {
+  try {
+    return localStorage.getItem("userView") === "1";
+  } catch {
+    return false;
+  }
+}
+function storeUserView(on: boolean) {
+  try {
+    if (on) localStorage.setItem("userView", "1");
+    else localStorage.removeItem("userView");
+  } catch {
+    /* storage blocked */
+  }
+}
+
+// ownCloud is the cloud a person belongs to, as the ?org= the admin's calls carry.
+const ownCloud = (u: Account) => u.org_id || "community";
+
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Me | null>(null);
+  const [real, setReal] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [cloud, setCloudState] = useState(currentCloud());
+  const [viewing, setViewing] = useState(storedUserView);
+  const viewingNow = useRef(viewing); // what refresh reads, between renders
 
   const refresh = useCallback(async () => {
     try {
       const m = await api<Me>("/api/v1/me");
-      setMe(m);
-      const c = !m.user.is_admin ? "" : currentCloud() || "all";
+      setReal(m);
+      const c = !m.user.is_admin ? "" : viewingNow.current ? ownCloud(m.user) : currentCloud() || "all";
       if (c !== currentCloud()) {
         setCloud(c);
         setCloudState(c);
       }
-      if (m.user.is_admin) api<Org[]>("/api/v1/orgs").then(setOrgs).catch(() => {});
+      if (m.user.is_admin && !viewingNow.current) api<Org[]>("/api/v1/orgs").then(setOrgs).catch(() => {});
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setMe(null);
+      if (e instanceof ApiError && e.status === 401) setReal(null);
     } finally {
       setLoading(false);
     }
@@ -45,17 +76,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [refresh]);
 
+  const platformAdmin = !!real?.user.is_admin;
+  const userView = platformAdmin && viewing;
+  const me = useMemo(() => (real && userView ? { ...real, user: { ...real.user, is_admin: false } } : real), [real, userView]);
+
   const switchCloud = (c: string) => {
     setCloud(c);
     setCloudState(c);
+  };
+  const setUserView = (on: boolean) => {
+    if (!real?.user.is_admin) return;
+    viewingNow.current = on;
+    storeUserView(on);
+    setViewing(on);
+    switchCloud(on ? ownCloud(real.user) : "all");
+    if (!on) api<Org[]>("/api/v1/orgs").then(setOrgs).catch(() => {});
   };
   const logout = async () => {
     await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
     setCloud("");
     setCloudState("");
-    setMe(null);
+    viewingNow.current = false;
+    storeUserView(false);
+    setViewing(false);
+    setReal(null);
   };
-  return <Ctx.Provider value={{ me, loading, orgs, cloud, switchCloud, refresh, logout }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ me, loading, orgs, cloud, switchCloud, platformAdmin, userView, setUserView, refresh, logout }}>{children}</Ctx.Provider>
+  );
 }
 
 export const useSession = () => useContext(Ctx);
