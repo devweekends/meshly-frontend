@@ -90,6 +90,26 @@ export interface Me {
   domains?: { on: boolean; https: boolean; target: string };
 }
 
+// Signing in with Google or GitHub (signin.go). The buttons are plain links
+// to /api/v1/auth/{provider}/start, which leave for the provider.
+export type Provider = "google" | "github";
+export type Providers = Record<Provider, boolean>; // which this server offers
+
+// PendingSignin: whom a provider vouched for, while sign-up (or the password
+// step for an account that exists) finishes. It lasts ten minutes.
+export interface PendingSignin {
+  provider: Provider;
+  email: string;
+  name: string;
+  label: string; // their GitHub login, or their Google address
+}
+
+// SigninMethods: Account > Sign-in methods.
+export interface SigninMethods {
+  password: boolean;
+  providers: { provider: Provider; enabled: boolean; linked: boolean; label?: string }[];
+}
+
 export interface Org {
   id: string;
   name: string;

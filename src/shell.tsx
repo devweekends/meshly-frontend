@@ -21,6 +21,7 @@ import {
   Receipt,
   Repeat,
   Server,
+  Settings,
   ShieldCheck,
   Sun,
   UserRound,
@@ -287,6 +288,7 @@ function UserViewBar() {
 function AccountMenu() {
   const { me, logout, platformAdmin, userView } = useSession();
   const switchView = useSwitchView();
+  const navigate = useNavigate();
   const { pref, setPref } = useContext(ThemeCtx);
   const u = me!.user;
   const role = inOrg(u) ? orgRoleName(u) : u.role === "provider" ? "Provider" : "Consumer";
@@ -306,6 +308,7 @@ function AccountMenu() {
       </MenuTrigger>
       <MenuContent side="top" align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
         <MenuLabel className="truncate font-normal">{u.email}</MenuLabel>
+        <MenuItem onSelect={() => navigate("/account")}><Settings />Account</MenuItem>
         <MenuSeparator />
         <MenuLabel>Theme</MenuLabel>
         <MenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>
