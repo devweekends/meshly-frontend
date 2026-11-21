@@ -6,7 +6,7 @@ import { Account, api, ApiError, currentCloud, Me, Org, setCloud } from "./api";
 // page's data (key in Shell). Everyone else always sees their own cloud.
 //
 // User view: the platform admin can see the dashboard as a normal account
-// sees it, and switch back (decision 0020). Pages get `me` with is_admin off
+// sees it, and switch back (decision 0025). Pages get `me` with is_admin off
 // and the admin's own cloud, so no page needs to know; platformAdmin and
 // userView say what is really going on. It is only a view: the server still
 // treats them as the admin.

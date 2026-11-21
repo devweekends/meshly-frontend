@@ -20,10 +20,12 @@ const tones: Record<string, Tone> = {
   healthy: "ok",
   // custom domains
   pending: "warn", verified: "ok", taken: "bad",
+  // VPSs (waiting, running, stopped, failed and lost are above)
+  creating: "info", deleting: "neutral", host_offline: "warn",
 };
 
 // States still on their way somewhere get a soft pulse.
-const moving = new Set(["starting", "assigned", "retrying", "provisioned", "building"]);
+const moving = new Set(["starting", "assigned", "retrying", "provisioned", "building", "creating", "deleting"]);
 
 const dot: Record<Tone, string> = {
   ok: "bg-ok", info: "bg-info", warn: "bg-warn", bad: "bg-bad", neutral: "bg-neutral",

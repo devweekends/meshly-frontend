@@ -597,3 +597,99 @@ export function checkDomain(app: string, host: string) {
 export function removeDomain(app: string, host: string) {
   return api<null>(domainsPath(app, host), { method: "DELETE" });
 }
+
+// VPSs (internal/cp/vps.go): a Linux box with root, placed once on one
+// machine, where it stays. People reach it through the dashboard's terminal or
+// `ccloud ssh`, both carried over its machine's own tunnel.
+export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
+
+export interface VPS {
+  name: string;
+  image: string;
+  image_label: string;
+  tier: string;
+  size: string;
+  cpu_milli: number;
+  mem_mb: number;
+  units: number;
+  power: "on" | "off"; // what its owner wants
+  state: string; // what it is, as its machine last said
+  status: VPSStatus; // what the page shows: the state, or host_offline
+  error?: string;
+  machine?: string;
+  machine_status?: string;
+  owner?: string;
+  org_name?: string;
+  community: boolean;
+  created: number;
+  started?: number;
+  updated: number;
+  seen?: number; // its machine's last word about it
+  credits: number;
+  reachable: boolean; // a terminal or SSH session can open now
+  host_key?: string;
+  disk_mb: number;
+  copies: VPSCopies;
+  ssh?: { command: string; config: string; known_host: string; keys: number };
+  events?: { at: number; what: string }[];
+}
+
+// A VPS's copies (internal/cp/vpscopies.go): its disk, sent by its machine
+// every every_s seconds as what changed, sealed with its own key.
+export interface VPSCopies {
+  on: boolean; // this platform keeps copies
+  every_s?: number;
+  seq?: number; // how many it has made
+  copied_at?: number; // when the newest was last known to match its disk
+  bytes?: number; // kept, sealed
+  move_after_min: number; // its machine offline this long: it restarts elsewhere (0 = it waits)
+  move_at?: number; // its machine is offline: when it moves
+  // The write log (decision 0022): "log" = every write goes to the hub within
+  // seconds; "photos" = only copies do (no NBD on its machine, or catching up).
+  mode?: "log" | "photos" | "";
+  live?: boolean;
+  logged_at?: number; // when the hub last got a batch of writes
+  lag_ms?: number; // how long the oldest saved write the hub lacks has waited
+  backlog_bytes?: number;
+  upload_bps?: number;
+  throttled?: boolean; // its writes are slowed to keep within lag_budget
+  lag_budget: number; // seconds it may fall behind before its disk is slowed (0 = never)
+  // Decision 0023: what to tell its owner while it waits or moves.
+  saved_at?: number; // when the platform last had everything it saved
+  held?: boolean; // its machine is offline, and no other machine has room: it waits there
+  move_to?: string; // the machine it would restart on now (its page only)
+  newest_on?: string; // waiting: the machine that keeps its newest disk
+  newest_on_status?: string;
+  continues?: boolean; // being placed on a machine that keeps its newest disk: it continues from it
+  // A planned move (decision 0024): its owner moves it, losing nothing.
+  moving_to?: string; // the machine it is moving to
+  moving_since?: number;
+  move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
+  machine_online_pct?: number; // how much of its life its machine has been online
+}
+
+export interface VPSOptions {
+  images: { id: string; label: string; image: string }[];
+  sizes: Record<string, SizeSpec>;
+  min_mem_mb: number;
+  disk_gb: number[];
+  copies: boolean;
+  copy_every_s: number;
+}
+
+export interface SSHKey {
+  id: string;
+  name: string;
+  type: string;
+  fingerprint: string;
+  created: number;
+}
+
+export const vpsPath = (name: string, rest = "") => `/api/v1/vps/${encodeURIComponent(name)}${rest}`;
+
+// vpsSocket is the address of one of a VPS's WebSockets (its terminal). The
+// browser sends the session cookie with it.
+export function vpsSocket(name: string, rest: string) {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}${vpsPath(name, rest)}`;
+}

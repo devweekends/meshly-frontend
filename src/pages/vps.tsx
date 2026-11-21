@@ -1,0 +1,798 @@
+import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareTerminal, Trash2 } from "lucide-react";
+import { FormEvent, lazy, Suspense, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { toast } from "sonner";
+import { api, SSHKey, VPS, VPSOptions, vpsPath } from "../api";
+import { PageHeader, Stat, Stats } from "../components/page";
+import { Button } from "../components/ui/button";
+import { Card, CardBody, CardHeader } from "../components/ui/card";
+import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
+import { useConfirm } from "../components/ui/confirm";
+import { CopyField } from "../components/ui/copy";
+import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
+import { Field, Input, Textarea } from "../components/ui/input";
+import { StatusBadge, Tag } from "../components/ui/status";
+import { Switch } from "../components/ui/switch";
+import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
+import { ago, cores, credits, mem, stamp, when } from "../format";
+import { usePoll } from "../lib/poll";
+import { inOrg, useCloud, useSession } from "../session";
+
+// VPSs (internal/cp/vps.go, decisions 0020 to 0023): a Linux box with root.
+// It runs on one machine, whose disk holds its files. When the platform keeps
+// copies (internal/cp/vpscopies.go), its machine sends every write within
+// seconds, and if that machine is offline for too long the VPS restarts on
+// another one with room from its newest copy (with none, it waits, losing
+// nothing). People reach it with the terminal on its page or `ccloud ssh`,
+// over its machine's own tunnel. While it waits or moves, the page says in
+// plain words where its data is and that it is safe.
+
+const VPSTerminal = lazy(() => import("../components/terminal"));
+
+const statusLabel: Record<string, string> = {
+  waiting: "Waiting for a machine", creating: "Creating", running: "Running", stopped: "Stopped", failed: "Failed",
+  deleting: "Deleting", lost: "Lost", host_offline: "Machine offline",
+};
+
+const sizeText = (v: Pick<VPS, "cpu_milli" | "mem_mb">) => `${cores(v.cpu_milli)} vCPU · ${mem(v.mem_mb)}`;
+const bytes = (b: number) => (b >= 1 << 30 ? `${+(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${+(b / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
+const everyText = (s?: number) => (!s || s <= 60 ? "every minute" : `every ${Math.round(s / 60)} minutes`);
+// savedAt is when the platform last had everything it saved: a copy or a batch.
+const savedAt = (v?: VPS | null) => v?.copies.saved_at || Math.max(v?.copies.copied_at ?? 0, v?.copies.logged_at ?? 0);
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+// betterMachine is a machine online much more than its own, worth moving to
+// (decision 0024): its own under 80%, the other at least 15 points more.
+const betterMachine = (v: VPS) => {
+  const own = v.copies.machine_online_pct ?? 0;
+  const best = v.copies.move_options?.[0];
+  return own > 0 && own < 80 && best && best.online_pct >= own + 15 ? best : undefined;
+};
+// recentMove is its newest move in the last day, for a notice on its page.
+const recentMove = (v: VPS) => v.events?.find((e) => e.what.startsWith("moved by") && Date.now() - e.at < 24 * 3600 * 1000);
+const durText = (s: number) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : `${+(s / 3600).toFixed(1)} hours`);
+// What a move after its machine dies can cost (decision 0022): with its write
+// log, seconds; with photos only, about a minute.
+const lossText = (v: VPS) => (v.copies.mode === "log" ? "the last few seconds of changes" : "the last minute or so of changes");
+
+// SavedStat: when the platform last had everything it saved.
+function SavedStat({ v, on }: { v: VPS; on: boolean }) {
+  const c = v.copies;
+  const newest = savedAt(v);
+  if (!newest) return <Stat label="Last saved" value="not yet" hint={on ? "the first copy comes once it runs" : "it has never run"} />;
+  if (c.live) {
+    const lag = Math.round((c.lag_ms ?? 0) / 1000);
+    return lag <= 5
+      ? <Stat label="Last saved" value="just now" hint={`every write reaches the platform within seconds · ${bytes(c.bytes ?? 0)} kept, sealed`} />
+      : <Stat label="Last saved" value={`${durText(lag)} behind`} hint={`${bytes(c.backlog_bytes ?? 0)} waiting to be sent${c.throttled ? " · disk slowed" : ""}`} />;
+  }
+  if (v.status === "host_offline")
+    return <Stat label="Last saved" value={ago(newest)} hint={`before ${v.machine} went offline · anything newer is on its disk there`} />;
+  return <Stat label="Last saved" value={ago(newest)} hint={`${bytes(c.bytes ?? 0)} kept, sealed · ${c.mode === "log" ? "every write within seconds" : everyText(c.every_s)}`} />;
+}
+
+// --- list
+
+export function VPSHome() {
+  const { me } = useSession();
+  const list = usePoll(() => api<VPS[]>("/api/v1/vps"), 5000);
+  const nav = useNavigate();
+  const paid = !inOrg(me?.user);
+  return (
+    <>
+      <PageHeader
+        title="VPS"
+        description="Linux machines with root access. Each one keeps its files through reboots, and opens in a terminal here or with ccloud ssh."
+        actions={
+          <>
+            <Button variant="secondary" asChild><Link to="/vps/keys"><KeyRound />SSH keys</Link></Button>
+            {list.data?.length ? <Button asChild><Link to="/vps/new"><Plus />New VPS</Link></Button> : null}
+          </>
+        }
+      />
+      {list.error && <Notice tone="bad" title="Could not load your VPSs" onRetry={list.reload}>{list.error}</Notice>}
+      <Card>
+        {list.loading ? (
+          <TableSkeleton rows={3} cols={5} />
+        ) : list.data && list.data.length === 0 ? (
+          <EmptyState
+            icon={<SquareTerminal />}
+            title="No VPS yet"
+            description="A VPS is a Linux machine of your own, with root: install anything, run anything that keeps running, and keep your files."
+            action={<Button asChild><Link to="/vps/new"><Plus />New VPS</Link></Button>}
+          />
+        ) : (
+          <Table>
+            <thead>
+              <tr>
+                <Th>VPS</Th>
+                <Th>Status</Th>
+                <Th>Size</Th>
+                <Th>Machine</Th>
+                <Th>Created</Th>
+                {paid && <Th num>Credits</Th>}
+              </tr>
+            </thead>
+            <tbody>
+              {(list.data ?? []).map((v) => (
+                <Tr key={v.name} onClick={() => nav(`/vps/${v.name}`)}>
+                  <Td className="max-w-56">
+                    <Cell2 top={<Link to={`/vps/${v.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{v.name}</Link>} sub={v.image_label} />
+                  </Td>
+                  <Td><StatusBadge s={v.status} label={statusLabel[v.status]} /></Td>
+                  <Td className="whitespace-nowrap text-fg-2 tnum">{sizeText(v)}</Td>
+                  <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                  <Td className="whitespace-nowrap text-fg-2" title={when(v.created)}>{stamp(v.created)}</Td>
+                  {paid && <Td num>{credits(v.credits)}</Td>}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+    </>
+  );
+}
+
+// --- create
+
+export function VPSNew() {
+  const { me } = useSession();
+  const { targetName, target } = useCloud();
+  const community = target === "community";
+  const nav = useNavigate();
+  const opts = usePoll(() => api<VPSOptions>("/api/v1/vps-options"), 60_000);
+  const keys = usePoll(() => api<SSHKey[]>("/api/v1/ssh-keys"), 30_000);
+  const [name, setName] = useState("");
+  const [image, setImage] = useState("ubuntu-24.04");
+  const [size, setSize] = useState("medium");
+  const [disk, setDisk] = useState("10");
+  const [understood, setUnderstood] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const o = opts.data;
+  const sizes = Object.entries(o?.sizes ?? me?.sizes ?? {})
+    .filter(([, s]) => s.mem_mb >= (o?.min_mem_mb ?? 512))
+    .sort((a, b) => a[1].cpu_milli - b[1].cpu_milli);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the VPS's hostname.");
+    if (community && !understood) return setErr("Please read what a community VPS can and can't promise, and tick the box.");
+    setErr("");
+    setBusy(true);
+    try {
+      await api<VPS>("/api/v1/vps", { method: "POST", body: { name, image, size, disk_gb: Number(disk) } });
+      toast.success(`${name} is being created`);
+      nav(`/vps/${name}`);
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader title="New VPS" back={{ to: "/vps", label: "VPS" }} description={`On ${targetName}${community ? "'s shared machines" : "'s servers"}.`} />
+      <Card className="max-w-3xl">
+        <CardBody className="p-5 sm:p-6">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+            <Field label="Name" htmlFor="vps-name" hint="Its hostname, and how you reach it: ccloud ssh NAME.">
+              <Input id="vps-name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-box" autoFocus autoComplete="off" spellCheck={false} />
+            </Field>
+
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-medium">System</legend>
+              <ChoiceCards value={image} onChange={setImage} label="System">
+                {(o?.images ?? [{ id: "ubuntu-24.04", label: "Ubuntu 24.04 LTS", image: "" }]).map((im) => (
+                  <ChoiceCard key={im.id} value={im.id} title={im.label} description={im.image || undefined} />
+                ))}
+              </ChoiceCards>
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-medium">Size</legend>
+              <ChoiceCards value={size} onChange={setSize} label="Size">
+                {sizes.map(([k, s]) => (
+                  <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
+                    description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
+                    meta={community ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+                ))}
+              </ChoiceCards>
+              {community && <p className="text-sm text-fg-3">Billed per minute while it runs. A stopped VPS costs nothing and keeps its files.</p>}
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-3">
+              <legend className="mb-1 text-sm font-medium">Disk</legend>
+              <ChoiceCards value={disk} onChange={setDisk} label="Disk">
+                {(o?.disk_gb ?? [10, 20, 40]).map((gb) => (
+                  <ChoiceCard key={gb} value={String(gb)} title={`${gb} GB`} description={gb === 10 ? "Enough for most things" : gb === 20 ? "Room for builds and data" : "Big projects"} />
+                ))}
+              </ChoiceCards>
+            </fieldset>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">SSH keys</span>
+              {keys.loading ? (
+                <span className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Loading…</span>
+              ) : keys.data?.length ? (
+                <p className="text-sm text-fg-2">
+                  Your {keys.data.length} key{keys.data.length > 1 ? "s" : ""} will log in as root with <code className="font-mono text-[12.5px]">ccloud ssh</code>.{" "}
+                  <Link to="/vps/keys" className="text-link hover:underline">Manage keys</Link>
+                </p>
+              ) : (
+                <Notice tone="info" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
+                  No SSH keys yet. The terminal on its page works without one; for <code className="font-mono text-[12.5px]">ssh</code>, add your public key, now or later.
+                </Notice>
+              )}
+            </div>
+
+            {community ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-warn/30 bg-warn-soft/50 p-4">
+                <div className="flex items-center gap-2 font-medium"><ShieldAlert className="size-4 text-warn-fg" />What a community VPS can and can't promise</div>
+                <ul className="flex list-disc flex-col gap-1.5 pl-5 text-sm text-fg-2">
+                  {o?.copies ? (
+                    <>
+                      <li>It runs on a volunteer's machine. That machine sends every change to its disk, sealed, within seconds of it being saved (on machines that can't, a copy {everyText(o.copy_every_s)}).</li>
+                      <li>If the machine goes offline for more than a few minutes, your VPS <strong>restarts on another machine from its newest copy</strong>. Programs restart, and <strong>the last few seconds of changes can be lost</strong> (up to a minute on machines without the write log, more if its internet couldn't keep up).</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>It runs on a volunteer's machine and <strong>stays on that machine</strong>. If the machine goes offline, your VPS waits there, unreachable but intact, and comes back with it.</li>
+                      <li>If that machine leaves the platform for good, <strong>its disk goes with it</strong>. Keep backups of anything that matters.</li>
+                    </>
+                  )}
+                  <li>The machine's owner controls their computer: they could look inside a running VPS. <strong>Don't keep secrets or other people's personal data on it.</strong> Organizations' servers are the place for those.</li>
+                  <li>Good for: learning Linux, side projects, bots, builds, tools you run yourself.</li>
+                </ul>
+                <label className="flex items-start gap-2.5 text-sm">
+                  <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} className="mt-0.5 size-4 accent-[var(--accent)]" />
+                  I understand, and won't rely on it for data I can't afford to lose.
+                </label>
+              </div>
+            ) : (
+              <Notice tone="info">
+                {o?.copies
+                  ? <>It runs on one of {targetName}'s servers, which sends every change to its disk within seconds of it being saved. If that server is offline for more than a few minutes, the VPS restarts on another one from its newest copy.</>
+                  : <>It runs on one of {targetName}'s servers and stays there. While that server is offline, the VPS waits for it.</>}
+              </Notice>
+            )}
+
+            {err && <Notice tone="bad">{err}</Notice>}
+            <div className="flex justify-end">
+              <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create VPS"}</Button>
+            </div>
+          </form>
+        </CardBody>
+      </Card>
+    </>
+  );
+}
+
+// --- one VPS
+
+export function VPSPage() {
+  const { name = "" } = useParams();
+  const nav = useNavigate();
+  const confirm = useConfirm();
+  const { me } = useSession();
+  const paid = !inOrg(me?.user);
+  const r = usePoll(() => api<VPS>(vpsPath(name)), 3000, [name]);
+  const v = r.data;
+  const [tab, setTab] = useState("terminal");
+  const [busy, setBusy] = useState("");
+  const [moveTarget, setMoveTarget] = useState("");
+  const [hideSuggest, setHideSuggest] = useState(() => Number(localStorage.getItem(`vps-move-hint:${name}`) ?? 0) > Date.now());
+
+  const power = async (action: "start" | "stop" | "reboot") => {
+    if (action !== "start") {
+      const ok = await confirm({
+        title: action === "stop" ? `Stop ${name}?` : `Reboot ${name}?`,
+        description: action === "stop"
+          ? "Everything running in it stops, and open terminals close. Its files stay, and a stopped VPS isn't billed."
+          : "Everything running in it restarts, and open terminals close. Its files stay.",
+        confirmLabel: action === "stop" ? "Stop" : "Reboot",
+      });
+      if (!ok) return;
+    }
+    setBusy(action);
+    try {
+      await api<VPS>(vpsPath(name, "/power"), { method: "POST", body: { action } });
+      toast.success(action === "start" ? `${name} is starting` : action === "stop" ? `${name} is stopping` : `${name} is rebooting`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const move = async () => {
+    const ok = await confirm({
+      title: `Move ${name} now?`,
+      description: `It restarts on ${v?.copies.move_to || "another machine"} from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Anything ${v?.machine || "its old machine"} saved after that and hadn't sent stays on its disk there, and is not brought over. Waiting instead loses nothing.`,
+      confirmLabel: "Move now",
+    });
+    if (!ok) return;
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "POST" });
+      toast.success(`${name} is moving to another machine`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // planMove moves it while its machine is online (decision 0024): it stops,
+  // sends everything it saved, and starts on the other machine from that.
+  const planMove = async (to: string) => {
+    const ok = await confirm({
+      title: `Move ${name} to ${to}?`,
+      description: `It stops on ${v?.machine}, sends everything it has saved, then starts on ${to} from that copy: nothing is lost. It is down while that happens, a few minutes for a small disk, longer for a big one (${bytes(v?.copies.bytes ?? 0)} kept).`,
+      confirmLabel: `Move to ${to}`,
+    });
+    if (!ok) return;
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "POST", body: { to } });
+      toast.success(`${name} is moving to ${to}`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const cancelMove = async () => {
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "DELETE" });
+      toast.success(`${name} stays on ${v?.machine}`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const setLagBudget = async (s: number) => {
+    setBusy("settings");
+    try {
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body: { lag_budget: s } });
+      toast.success(s ? `${name}'s disk slows down before it falls ${durText(s)} behind` : `${name}'s disk is never slowed`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const setMoveAfter = async (min: number) => {
+    setBusy("settings");
+    try {
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body: { move_after_min: min } });
+      toast.success(min ? `${name} moves if its machine is offline for ${min} minutes` : `${name} waits for its machine`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = async () => {
+    const ok = await confirm({
+      title: `Delete ${name}?`,
+      description: v?.copies.on
+        ? "Its disk is erased on its machine, and its saved copies are deleted: every file in it is gone for good. This can't be undone."
+        : "Its disk is erased on its machine: every file in it is gone for good. This can't be undone.",
+      confirmLabel: "Delete VPS",
+      destructive: true,
+      typeToConfirm: name,
+    });
+    if (!ok) return;
+    try {
+      await api(vpsPath(name), { method: "DELETE" });
+      toast.success(`${name} is being deleted`);
+      nav("/vps");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  if (r.error && !v) return <Notice tone="bad" title={`Could not load ${name}`} onRetry={r.reload}>{r.error}</Notice>;
+  const on = v?.power === "on";
+  const gone = v?.status === "deleting" || v?.status === "lost";
+  return (
+    <>
+      <PageHeader
+        title={<>{name}{v && <StatusBadge s={v.status} label={statusLabel[v.status]} />}</>}
+        back={{ to: "/vps", label: "VPS" }}
+        description={v ? `${v.image_label} · ${sizeText(v)} · ${mem(v.disk_mb)} disk` : undefined}
+        actions={v && !gone && (
+          <>
+            {on ? (
+              <>
+                <Button variant="secondary" onClick={() => power("reboot")} disabled={!!busy || v.status !== "running"}><RotateCcw />Reboot</Button>
+                <Button variant="secondary" onClick={() => power("stop")} disabled={!!busy}><Power />{busy === "stop" ? "Stopping…" : "Stop"}</Button>
+              </>
+            ) : (
+              <Button onClick={() => power("start")} disabled={!!busy}><Play />{busy === "start" ? "Starting…" : "Start"}</Button>
+            )}
+            {on && v.status === "failed" && <Button onClick={() => power("start")} disabled={!!busy}><RotateCcw />Try again</Button>}
+          </>
+        )}
+      />
+      {v?.copies.moving_to && (
+        <Notice tone="info" title={`Moving to ${v.copies.moving_to}`}
+          action={<Button size="sm" variant="secondary" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>}>
+          It is stopped on {v.machine} while it sends everything it has saved; then it starts on {v.copies.moving_to} from that copy. Nothing is lost.
+        </Notice>
+      )}
+      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v && v.status === "running" && !hideSuggest && betterMachine(v) && (
+        <Notice tone="info" title="Move it to a machine that is online more?"
+          action={
+            <>
+              <Button size="sm" variant="secondary" onClick={() => planMove(betterMachine(v)!.name)} disabled={!!busy}>Move to {betterMachine(v)!.name}</Button>
+              <Button size="sm" variant="ghost" onClick={() => { localStorage.setItem(`vps-move-hint:${name}`, String(Date.now() + 7 * 24 * 3600 * 1000)); setHideSuggest(true); }}>Not now</Button>
+            </>
+          }>
+          {v.machine} has been online {v.copies.machine_online_pct}% of the time; {betterMachine(v)!.name}, {betterMachine(v)!.online_pct}%. Moving loses nothing: it stops for a few minutes while its disk is copied over.
+        </Notice>
+      )}
+      {v && v.status === "running" && recentMove(v) && (
+        <Notice tone="info" title={`It moved ${ago(recentMove(v)!.at)}`}>{recentMove(v)!.what.replace(/^moved by [^:]+: /, "")}.</Notice>
+      )}
+      {v?.copies.throttled && v.status === "running" && (
+        <Notice tone="info" title="Its disk is slowed to keep up">
+          Its machine's upload can't keep up with what it writes: {bytes(v.copies.backlog_bytes ?? 0)} waits to be sent
+          {v.copies.upload_bps ? <>, about {durText(Math.round((v.copies.backlog_bytes ?? 0) / v.copies.upload_bps))} at {bytes(v.copies.upload_bps)}/s</> : null}.
+          Writes go at the upload's pace until it is within {durText(v.copies.lag_budget)}. Settings can change that.
+        </Notice>
+      )}
+      <Stats>
+        <Stat label="Status" loading={!v} value={v ? statusLabel[v.status] : "—"} hint={v?.status === "running" && v.started ? `since ${stamp(v.started)}` : v && !on ? "switched off" : undefined} />
+        <Stat label="Size" loading={!v} value={v ? sizeText(v) : "—"} hint={v ? `${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
+        <Stat label="Machine" loading={!v} value={v?.machine ?? "—"} hint={v?.machine ? (v.machine_status === "online" ? "online" : `${v.machine_status || "unknown"} · last heard ${ago(v.seen)}`) : "not placed yet"} />
+        {v?.copies.on && <SavedStat v={v} on={on} />}
+        {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
+      </Stats>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabList tabs={[["terminal", "Terminal"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabPanel value="terminal" className="pt-4">
+          {!v ? (
+            <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
+          ) : v.reachable ? (
+            <Suspense fallback={<Card><CardBody className="flex items-center gap-2 p-6 text-sm text-fg-3"><Spinner />Loading the terminal…</CardBody></Card>}>
+              <VPSTerminal name={name} />
+            </Suspense>
+          ) : (
+            <Card>
+              <EmptyState icon={<SquareTerminal />} title="The terminal opens once it runs"
+                description={!on ? "It is switched off." : v.status === "host_offline" ? "Its machine is offline right now." : statusLabel[v.status] + "…"}
+                action={!on && !gone ? <Button onClick={() => power("start")} disabled={!!busy}><Play />Start</Button> : undefined} />
+            </Card>
+          )}
+        </TabPanel>
+        <TabPanel value="connect" className="pt-4">
+          {v && <Connect v={v} />}
+        </TabPanel>
+        <TabPanel value="activity" className="pt-4">
+          <Card>
+            <CardHeader title="Activity" description="What happened to it, and who opened sessions, newest first." />
+            <div className="mt-4">
+              {!v?.events?.length ? (
+                <p className="px-5 pb-5 text-sm text-fg-3">Nothing yet.</p>
+              ) : (
+                <Table>
+                  <thead><tr><Th className="w-48">When</Th><Th>What</Th></tr></thead>
+                  <tbody>
+                    {v.events.map((e, i) => (
+                      <Tr key={i}>
+                        <Td className="whitespace-nowrap text-fg-2" title={when(e.at)}>{stamp(e.at)}</Td>
+                        <Td className="[overflow-wrap:anywhere]">{e.what}</Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              )}
+            </div>
+          </Card>
+        </TabPanel>
+        <TabPanel value="settings" className="flex flex-col gap-4 pt-4">
+          {v?.copies.on && !gone && (
+            <Card className="max-w-3xl">
+              <CardHeader title="When its machine goes offline" />
+              <CardBody className="p-5 pt-3">
+                <label className="flex items-start gap-3 text-sm">
+                  <Switch aria-label="Move it to another machine" className="mt-0.5" checked={v.copies.move_after_min > 0} disabled={busy === "settings"}
+                    onCheckedChange={(c) => setMoveAfter(c ? 5 : 0)} />
+                  <span className="flex flex-col gap-1">
+                    <span className="font-medium">Move it to another machine after {v.copies.move_after_min || 5} minutes</span>
+                    <span className="text-fg-3">
+                      {v.copies.move_after_min > 0
+                        ? `If another machine has room, it restarts there from its newest copy, so it is back quickly; ${lossText(v)} can be lost. With no room anywhere, it waits for its machine and loses nothing.`
+                        : "Off: it waits for its machine, however long that takes, and loses nothing. You can still move it by hand."}
+                    </span>
+                  </span>
+                </label>
+              </CardBody>
+            </Card>
+          )}
+          {v?.copies.on && !gone && v.machine_status === "online" && !v.copies.moving_to && (
+            <Card className="max-w-3xl">
+              <CardHeader title="Move to another machine"
+                description="It stops, sends everything it has saved, and starts on the machine you pick from that copy: nothing is lost. It is down for the few minutes that takes." />
+              <CardBody className="flex flex-col gap-3 p-5 pt-3">
+                {v.copies.move_options?.length ? (
+                  <>
+                    <ChoiceCards value={moveTarget || v.copies.move_options[0].name} onChange={setMoveTarget} label="Move it to">
+                      {v.copies.move_options.map((o) => (
+                        <ChoiceCard key={o.name} value={o.name} title={o.name} description={`Online ${o.online_pct}% of the time`} />
+                      ))}
+                    </ChoiceCards>
+                    <div className="flex justify-end">
+                      <Button variant="secondary" onClick={() => planMove(moveTarget || v.copies.move_options![0].name)} disabled={!!busy}>
+                        {busy === "move" ? "Moving…" : `Move to ${moveTarget || v.copies.move_options[0].name}`}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-sm text-fg-3">
+                    {(v.copies.seq ?? 0) > 0 ? "No other machine in its cloud has room for it now." : "It can move once its first copy is saved."}
+                  </p>
+                )}
+              </CardBody>
+            </Card>
+          )}
+          {v?.copies.on && !gone && (
+            <Card className="max-w-3xl">
+              <CardHeader title="When its uploads fall behind"
+                description="Every write it saves goes to the platform within seconds while its machine's internet keeps up. When it can't, its disk can be slowed so it never falls too far behind." />
+              <CardBody className="p-5 pt-3">
+                <ChoiceCards value={String(v.copies.lag_budget)} onChange={(s) => setLagBudget(Number(s))} label="When its uploads fall behind">
+                  <ChoiceCard value="30" title="Protect my data" description="Slow its disk so it is never more than about 30 seconds behind." />
+                  <ChoiceCard value="300" title="Balanced" description="Slow it only past about 5 minutes behind." />
+                  <ChoiceCard value="0" title="Keep me fast" description="Never slow it. Far behind, the platform catches up with a photo of the disk." />
+                </ChoiceCards>
+              </CardBody>
+            </Card>
+          )}
+          <Card className="max-w-3xl border-bad/30">
+            <CardHeader title="Delete this VPS" description={v?.copies.on ? "Erases its disk on its machine and its saved copies. Every file in it is gone for good." : "Erases its disk on its machine. Every file in it is gone for good."} />
+            <CardBody className="flex justify-end p-5 pt-3">
+              <Button variant="danger-outline" onClick={remove} disabled={v?.status === "deleting"}><Trash2 />Delete VPS</Button>
+            </CardBody>
+          </Card>
+        </TabPanel>
+      </Tabs>
+    </>
+  );
+}
+
+// StateNotice says what its state means for the person, in words.
+function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving: boolean }) {
+  const restoring = v.copies.on && (v.copies.seq ?? 0) > 0;
+  switch (v.status) {
+    case "waiting": {
+      const c = v.copies;
+      if (!restoring)
+        return (
+          <Notice tone="warn" title="Waiting for a machine with room">
+            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.
+          </Notice>
+        );
+      return (
+        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe.">
+          {c.newest_on
+            ? <>Its newest disk is on {c.newest_on}{c.newest_on_status !== "online" ? ", which is offline" : ""}. When {c.newest_on} is back with room, your VPS continues there from that disk and loses nothing. If another machine with room comes first, it starts there from its copy{savedAt(v) ? ` saved ${ago(savedAt(v))}` : ""}.</>
+            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}
+        </Notice>
+      );
+    }
+    case "creating":
+      if (v.copies.continues)
+        return <Notice tone="info" title="Continuing from its own disk">{v.machine} keeps its newest disk, so your VPS continues there from it and loses nothing.</Notice>;
+      return restoring
+        ? <Notice tone="info" title="Restoring">{v.machine} is bringing back its disk from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. A big disk can take a few minutes.</Notice>
+        : <Notice tone="info" title="Creating">Its machine ({v.machine}) is downloading {v.image_label} and making the VPS. The first time on a machine takes a minute or two.</Notice>;
+    case "host_offline": {
+      const c = v.copies;
+      const saved = savedAt(v);
+      const canMove = restoring && v.power === "on" && !!c.move_to;
+      return (
+        <Notice tone="warn" title={restoring ? `${v.machine} is offline. Your data is safe.` : `Its machine, ${v.machine}, is offline`}
+          action={canMove ? <Button size="sm" variant="secondary" onClick={onMove} disabled={moving}>{moving ? "Moving…" : "Move now"}</Button> : undefined}>
+          Last heard {ago(v.seen)}.{" "}
+          {!restoring
+            ? <>Your VPS waits there: nothing is moved or deleted, and it is reachable again once the machine is back.</>
+            : <>
+                {saved ? <>The platform has everything it saved up to {ago(saved)}; anything newer is on {v.machine}'s own disk.{" "}</> : null}
+                {v.power !== "on"
+                  ? <>It is switched off, so it stays there.</>
+                  : c.held || !c.move_to
+                    ? <>No other machine has room for it now, so it waits for {v.machine} and continues there from its own disk, losing nothing.{c.move_after_min > 0 ? " If a machine with room comes first, it restarts there." : ""}</>
+                    : c.move_at
+                      ? <>If {v.machine} isn't back {c.move_at > Date.now() ? <>by {clock(c.move_at)}</> : "very soon"}, it restarts on {c.move_to} from that copy. Waiting for {v.machine} loses nothing.</>
+                      : <>It waits for {v.machine} and loses nothing. Move now restarts it on {c.move_to} from that copy instead.</>}
+              </>}
+        </Notice>
+      );
+    }
+    case "failed":
+      return <Notice tone="bad" title="It couldn't start">{v.error || "Its machine couldn't start it."} Its machine tries again every minute; Try again asks now.</Notice>;
+    case "lost":
+      return <Notice tone="bad" title="Its machine left the platform">{v.error || "Its disk went with it, and there was no copy to restart from."} Delete it to free its name.</Notice>;
+    case "deleting":
+      return <Notice tone="info" title="Deleting">Waiting for {v.machine} to erase it{v.machine_status !== "online" ? ": it is offline right now, so this finishes when it is back" : ""}.</Notice>;
+  }
+  return null;
+}
+
+// cliDownloads are the ccloud builds a control plane may hand out, for
+// people's own computers (scripts/package-provider.sh).
+const cliDownloads: [string, string][] = [
+  ["ccloud-linux-amd64", "Linux"],
+  ["ccloud-macos-arm64", "Mac (Apple chip)"],
+  ["ccloud-macos-amd64", "Mac (Intel)"],
+  ["ccloud-windows-amd64.exe", "Windows"],
+];
+
+// Connect: how to log in from your own computer.
+function Connect({ v }: { v: VPS }) {
+  const { me } = useSession();
+  const server = me?.public_url || location.origin;
+  const keys = v.ssh?.keys ?? 0;
+  const clis = cliDownloads.filter(([file]) => me?.downloads?.[file]);
+  return (
+    <div className="flex max-w-3xl flex-col gap-4">
+      <Card>
+        <CardHeader title="With ccloud" description="It has no address of its own (it runs behind its machine's router), so ssh reaches it through the platform, over HTTPS." />
+        <CardBody className="flex flex-col gap-4 p-5 pt-4">
+          {keys === 0 && (
+            <Notice tone="warn" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
+              Your account has no SSH keys yet: add your public key first.
+            </Notice>
+          )}
+          {clis.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-sm text-fg-2">
+                1. Get ccloud for your computer:{" "}
+                {clis.map(([file, label], i) => (
+                  <span key={file}>{i > 0 && " · "}<a className="text-link hover:underline" href={`/download/${file}`}>{label}</a></span>
+                ))}
+              </span>
+              <span className="text-sm text-fg-3">
+                Save it as ccloud (ccloud.exe on Windows) in a folder on your PATH. On Linux and macOS, <code className="font-mono text-[12.5px]">chmod +x ccloud</code>; on a Mac, if it won't open, <code className="font-mono text-[12.5px]">xattr -d com.apple.quarantine ccloud</code>. ssh comes with all three.
+              </span>
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm text-fg-2">{clis.length > 0 ? "2" : "1"}. Log in once (no sudo: it is your own login):</span>
+            <CopyField prompt text={`ccloud login --server ${server} --email ${me?.user.email ?? "you@example.com"}`} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm text-fg-2">{clis.length > 0 ? "3" : "2"}. Then, whenever you like:</span>
+            <CopyField prompt text={v.ssh?.command ?? `ccloud ssh ${v.name}`} />
+          </div>
+        </CardBody>
+      </Card>
+      <Card>
+        <CardHeader title="With plain ssh, scp and editors" description="Print a block for ~/.ssh/config with ccloud ssh config, or copy this one. VS Code's Remote-SSH works with it too." />
+        <CardBody className="flex flex-col gap-3 p-5 pt-4">
+          <CopyField prompt text={`ccloud ssh config ${v.name} >> ~/.ssh/config`} />
+          <CopyField text={v.ssh?.config ?? ""} label="Copy the config block" />
+          <p className="text-sm text-fg-3">Then <code className="font-mono text-[12.5px]">ssh {v.name}.meshly</code>. Modern scp and sftp need sftp-server inside the VPS: <code className="font-mono text-[12.5px]">apt install openssh-sftp-server</code>.</p>
+        </CardBody>
+      </Card>
+      {v.ssh?.known_host && (
+        <Card>
+          <CardHeader title="Its host key" description="ccloud checks it for you. To check it yourself, compare it with the key ssh shows the first time." />
+          <CardBody className="p-5 pt-4"><CopyField text={v.ssh.known_host} label="Copy the known_hosts line" /></CardBody>
+        </Card>
+      )}
+      <p className="flex items-center gap-2 text-sm text-fg-3">
+        <HardDrive className="size-4" />
+        {v.copies.on
+          ? <>Its files live on {v.machine || "its machine"}, with a sealed copy kept by the platform{v.copies.mode === "log" ? ", every write within seconds" : ` ${everyText(v.copies.every_s)}`}. Keep your own backups of anything you can't lose.</>
+          : <>Its files live on {v.machine || "its machine"}: they survive reboots and stops, not that machine leaving the platform.</>}
+      </p>
+    </div>
+  );
+}
+
+// --- SSH keys
+
+export function SSHKeysPage() {
+  const keys = usePoll(() => api<SSHKey[]>("/api/v1/ssh-keys"), 30_000);
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!key.trim()) return setErr("Paste a public key.");
+    setErr("");
+    setBusy(true);
+    try {
+      const k = await api<SSHKey>("/api/v1/ssh-keys", { method: "POST", body: { name: name.trim(), public_key: key.trim() } });
+      toast.success(`${k.name} was added: it logs in to your VPSs`);
+      setName("");
+      setKey("");
+      keys.reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (k: SSHKey) => {
+    const ok = await confirm({
+      title: `Remove ${k.name}?`,
+      description: "It stops logging in to your VPSs at once. Sessions already open stay open until they end.",
+      confirmLabel: "Remove key",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/ssh-keys/${k.id}`, { method: "DELETE" });
+      toast.success(`${k.name} was removed`);
+      keys.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader title="SSH keys" back={{ to: "/vps", label: "VPS" }} description="Every key here logs in to all your VPSs as root, with ccloud ssh. Only public keys: your private key never leaves your computer." />
+      <Card>
+        {keys.loading ? (
+          <TableSkeleton rows={2} cols={4} />
+        ) : !keys.data?.length ? (
+          <EmptyState icon={<KeyRound />} title="No keys yet" description="Add your public key below." />
+        ) : (
+          <Table>
+            <thead><tr><Th>Name</Th><Th>Fingerprint</Th><Th>Added</Th><Th className="w-12"><span className="sr-only">Remove</span></Th></tr></thead>
+            <tbody>
+              {keys.data.map((k) => (
+                <Tr key={k.id}>
+                  <Td><Cell2 top={k.name} sub={k.type} /></Td>
+                  <Td className="font-mono text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{k.fingerprint}</Td>
+                  <Td className="whitespace-nowrap text-fg-2" title={when(k.created)}>{stamp(k.created)}</Td>
+                  <Td><Button variant="ghost" size="icon-sm" onClick={() => remove(k)} aria-label={`Remove ${k.name}`}><Trash2 /></Button></Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+      <Card className="max-w-3xl">
+        <CardHeader title="Add a key" description={<>Paste the contents of your public key file, such as <code className="font-mono text-[12.5px]">~/.ssh/id_ed25519.pub</code>. Don't have one? Make one with <code className="font-mono text-[12.5px]">ssh-keygen -t ed25519</code>.</>} />
+        <CardBody className="p-5 pt-4">
+          <form onSubmit={add} noValidate className="flex flex-col gap-4">
+            <Field label="Name" optional htmlFor="key-name" hint="Which computer it is on. Empty: the key's own comment.">
+              <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="work laptop" autoComplete="off" className="max-w-80" />
+            </Field>
+            <Field label="Public key" htmlFor="key-text">
+              <Textarea id="key-text" value={key} onChange={(e) => setKey(e.target.value)} rows={3} placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… you@laptop" spellCheck={false}
+                className="font-mono text-[12.5px]" />
+            </Field>
+            {err && <Notice tone="bad">{err}</Notice>}
+            <div className="flex justify-end"><Button type="submit" disabled={busy}><Plus />{busy ? "Adding…" : "Add key"}</Button></div>
+          </form>
+        </CardBody>
+      </Card>
+    </>
+  );
+}

@@ -23,6 +23,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  SquareTerminal,
   Sun,
   UserRound,
   Users,
@@ -98,7 +99,11 @@ function Sidebar() {
   const u = me!.user;
   const org = inOrg(u);
   const groups: [string, Item[]][] = [
-    ["Deploy", [{ to: "/deploy", label: "Deployments", icon: Boxes }, { to: "/jobs", label: "Jobs", icon: CalendarClock }]],
+    ["Deploy", [
+      { to: "/deploy", label: "Deployments", icon: Boxes },
+      { to: "/jobs", label: "Jobs", icon: CalendarClock },
+      { to: "/vps", label: "VPS", icon: SquareTerminal },
+    ]],
   ];
   if (runsOrg(u))
     groups.push([
