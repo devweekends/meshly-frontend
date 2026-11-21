@@ -12,6 +12,7 @@ import { Shell, ThemeCtx } from "./shell";
 import { Login, Signup } from "./pages/auth";
 import { AccountPage } from "./pages/account";
 import { Landing } from "./pages/landing";
+import { PrivacyPage, TermsPage } from "./pages/legal";
 import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { ImportRepo } from "./pages/import";
 import { JobNew, JobPage, JobsHome } from "./pages/jobs";
@@ -69,6 +70,8 @@ function App() {
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
       <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />
       <Route path="/deploy/import" element={<Guard><ImportRepo /></Guard>} />
