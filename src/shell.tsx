@@ -6,6 +6,7 @@ import {
   ChartColumn,
   ChevronsUpDown,
   Coins,
+  Eye,
   Cpu,
   Gauge,
   Globe,
@@ -20,13 +21,14 @@ import {
   Receipt,
   Repeat,
   Server,
+  ShieldCheck,
   Sun,
   UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Logo, Wordmark } from "./components/logo";
 import { Button } from "./components/ui/button";
 import { Sheet } from "./components/ui/dialog";
@@ -53,7 +55,8 @@ interface Item {
 // community cloud people also provide machines and earn credits; in an
 // organization, servers join with the CLI and their person's key: its admin
 // runs every server and person, a server maintainer their own servers, and
-// nobody pays. The platform admin also runs everything.
+// nobody pays. The platform admin also runs everything, and can switch to
+// user view to see the dashboard as a normal account does.
 export function Shell({ children }: { children: ReactNode }) {
   const { me, cloud } = useSession();
   const [open, setOpen] = useState(false);
@@ -77,6 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <Wordmark className="h-[22px]" />
           </Link>
         </header>
+        <UserViewBar />
         <main className="min-w-0 flex-1">
           {/* Remount pages when the cloud changes, so their data reloads. */}
           <div key={cloud} className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
@@ -249,8 +253,40 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
+// useSwitchView moves the platform admin between user view and admin view, to
+// where each starts: their own home, or the Platform overview.
+function useSwitchView() {
+  const { setUserView } = useSession();
+  const navigate = useNavigate();
+  return (on: boolean) => {
+    setUserView(on);
+    navigate(on ? "/" : "/admin");
+  };
+}
+
+// UserViewBar: while the platform admin sees the dashboard as a normal account
+// does, this says so and takes them back.
+function UserViewBar() {
+  const { userView } = useSession();
+  const switchView = useSwitchView();
+  if (!userView) return null;
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-accent-soft px-4 py-2 text-sm sm:px-8 lg:px-10">
+      <Eye className="size-4 shrink-0 text-accent-fg" aria-hidden />
+      <span className="min-w-0 flex-1 basis-56 text-fg">
+        <span className="font-medium">User view.</span> <span className="text-fg-2">You see what a normal account sees. You are still the platform admin.</span>
+      </span>
+      <Button size="sm" variant="secondary" onClick={() => switchView(false)}>
+        <ShieldCheck />
+        Back to admin view
+      </Button>
+    </div>
+  );
+}
+
 function AccountMenu() {
-  const { me, logout } = useSession();
+  const { me, logout, platformAdmin, userView } = useSession();
+  const switchView = useSwitchView();
   const { pref, setPref } = useContext(ThemeCtx);
   const u = me!.user;
   const role = inOrg(u) ? orgRoleName(u) : u.role === "provider" ? "Provider" : "Consumer";
@@ -278,6 +314,16 @@ function AccountMenu() {
           <MenuRadioItem value="dark" onSelect={(e) => e.preventDefault()}><Moon />Dark</MenuRadioItem>
         </MenuRadioGroup>
         <MenuSeparator />
+        {platformAdmin && (
+          <>
+            {userView ? (
+              <MenuItem onSelect={() => switchView(false)}><ShieldCheck />Back to admin view</MenuItem>
+            ) : (
+              <MenuItem onSelect={() => switchView(true)}><Eye />Switch to user view</MenuItem>
+            )}
+            <MenuSeparator />
+          </>
+        )}
         <MenuItem onSelect={logout}><LogOut />Log out</MenuItem>
       </MenuContent>
     </Menu>
