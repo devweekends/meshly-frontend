@@ -20,6 +20,7 @@ import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { runway } from "../lib/credits";
 import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 import { Domains } from "./domains";
@@ -38,6 +39,24 @@ export const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ce
 export const perHour = (units: number, mode: string, replicas: number) =>
   units * 60 * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * 15 : 0);
 
+// costParts says how an hourly price is made up, in words: "60 to serve,
+// 15 for the warm standby".
+export function costParts(units: number, mode: string, replicas: number) {
+  const one = units * 60;
+  if (mode === "standby") return `${one} an hour to serve, ${units * 15} for the warm standby.`;
+  if (mode === "active") return `${one} an hour for each of the ${replicas} copies.`;
+  return `${one} an hour, nothing more.`;
+}
+
+// machinesWithRoom: how many machines could take a copy of this size now.
+// Every copy needs a machine of its own (the scheduler's rule), so a standby
+// needs two and an active app one per copy.
+function machinesWithRoom(p: Pool | null | undefined, spec: { cpu_milli: number; mem_mb: number }, size: string) {
+  if (!p) return undefined;
+  if (p.free) return p.free.filter((f) => f.cpu_milli >= spec.cpu_milli && f.mem_mb >= spec.mem_mb).length;
+  return size === "custom" ? undefined : Math.min(p.machines, p.fits[size] ?? 0); // an older server
+}
+
 const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
 const modeLabel = (d: Pick<Deployment, "mode" | "replicas">) => (modeText[d.mode]?.[0] ?? d.mode) + (d.mode === "active" ? ` × ${d.replicas}` : "");
 
@@ -49,7 +68,7 @@ export function DeployHome() {
   const pool = usePoll(() => api<Pool>("/api/v1/pool"), 5000);
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments"), 4000);
   const p = pool.data;
-  const fits = p ? Object.entries(p.fits).sort((a, b) => (p.sizes[a[0]]?.cpu_milli ?? 0) - (p.sizes[b[0]]?.cpu_milli ?? 0)) : [];
+  const fits = p ? Object.entries(p.fits).filter(([, n]) => n > 0).sort((a, b) => (p.sizes[a[0]]?.cpu_milli ?? 0) - (p.sizes[b[0]]?.cpu_milli ?? 0)) : [];
   const where = cloud === "all" ? "every cloud has" : cloud === "community" ? "the community cloud has" : `${name}'s servers have`;
   return (
     <>
@@ -57,14 +76,12 @@ export function DeployHome() {
         title="Deployments"
         description={`Your apps, and what ${where} free for them.`}
         actions={
-          // With no apps yet, the empty state carries the one main action.
+          // With no apps yet, the empty state carries the one main action. A
+          // GitHub repository starts from New deployment too (decision 0030).
           deps.data?.length === 0 ? undefined : (
-            <>
-              {me?.builds && <Button asChild variant="secondary"><Link to="/deploy/import">Import from GitHub</Link></Button>}
-              <Button asChild>
-                <Link to="/deploy/new"><Plus />New deployment</Link>
-              </Button>
-            </>
+            <Button asChild>
+              <Link to="/deploy/new"><Plus />New deployment</Link>
+            </Button>
           )
         }
       />
@@ -74,8 +91,9 @@ export function DeployHome() {
         <Stat
           label="Room for now"
           loading={pool.loading}
-          value={fits.length ? `${fits[0][1]} ${fits[0][0]}` : "—"}
-          hint={fits.length > 1 ? fits.slice(1).map(([s, n]) => `${n} ${s}`).join(" · ") : fits.length ? "apps of this size" : undefined}
+          value={fits.length ? `${fits[0][1]} ${fits[0][0]}` : p ? "None" : "—"}
+          hint={fits.length > 1 ? fits.slice(1).map(([s, n]) => `${n} ${s}`).join(" · ") : fits.length ? "apps of this size"
+            : p ? (p.machines ? "Every machine is full right now" : "No machine is sharing right now") : undefined}
         />
       </Stats>
       {deps.error && <Notice tone="bad" title="Could not load your deployments" onRetry={deps.reload}>{deps.error}</Notice>}
@@ -86,7 +104,7 @@ export function DeployHome() {
           <EmptyState
             icon={<Boxes />}
             title="No deployments yet"
-            description="Deploy any container image. It gets a public URL as soon as a copy starts."
+            description={me?.builds ? "Deploy a container image or a GitHub repository. It gets a public address as soon as it starts." : "Deploy any container image. It gets a public address as soon as it starts."}
             action={<Button asChild><Link to="/deploy/new"><Plus />New deployment</Link></Button>}
           />
         ) : (
@@ -411,6 +429,27 @@ export function DeployNew() {
   const toOrg = target !== "community"; // organization apps are free, and may have a lease
   const units = unitsFor(spec.cpu_milli, spec.mem_mb);
   const cost = perHour(units, mode, replicas);
+  const priced = (u: number, m: string) => (toOrg ? undefined : `${perHour(u, m, replicas)} credits / h`);
+  const run = runway(me?.credits, cost); // how long the balance lasts with this app too
+  // Whether it can start now: said before it is created, not after.
+  const pool = usePoll(() => api<Pool>("/api/v1/pool"), 10000);
+  const roomFor = machinesWithRoom(pool.data, spec, size);
+  const need = mode === "active" ? replicas : mode === "standby" ? 2 : 1;
+  const where = toOrg ? `${targetName}'s servers` : "the community cloud";
+  const room = roomFor === undefined ? null
+    : roomFor === 0 ? (
+      <Notice tone="warn" title="It won't start yet">
+        {pool.data?.machines
+          ? `No machine in ${where} has room for this size right now. It will wait and start when one has room, or pick a smaller size.`
+          : `No machine in ${where} is online right now. It will wait and start as soon as one joins.`}
+      </Notice>
+    ) : roomFor < need ? (
+      <Notice>
+        {mode === "standby"
+          ? "It starts now. Its warm standby needs a second machine and waits until one has room."
+          : `${roomFor} of the ${replicas} copies can start now: each needs a machine of its own. The rest start when more machines have room.`}
+      </Notice>
+    ) : null;
   // A variable suggested by the import and left empty is not sent at all.
   const envObj = Object.fromEntries(env.filter(([k, v]) => k.trim() && (v || !imported)).map(([k, v]) => [k.trim(), v]));
   const usedSecrets = secrets.filter((r) => r.value || !r.suggested);
@@ -467,7 +506,8 @@ export function DeployNew() {
         method: "POST",
         body: { name, ...what, port, size, ...(size === "custom" ? spec : {}), mode, replicas, env: envObj, secrets: secretBody(usedSecrets), lease_minutes: lease, health: healthBody(health) },
       });
-      toast.success(github ? `${name} is building` : `${name} is deploying`);
+      if (roomFor === 0) toast(`${name} is waiting for a machine with room`);
+      else toast.success(github ? `${name} is building` : `${name} is deploying`);
       // Warnings come only now: the app's page shows them until dismissed.
       nav(`/deploy/${name}`, { state: d.warnings?.length ? { warnings: d.warnings } : undefined });
     } catch (e) {
@@ -489,7 +529,7 @@ export function DeployNew() {
   return (
     <>
       <PageHeader title="New deployment" back={{ to: "/deploy", label: "Deployments" }} description={`Into ${targetName}${toOrg ? "'s servers" : ""}.`} />
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className={cn("grid items-start gap-6", step < 4 && "lg:grid-cols-[minmax(0,1fr)_300px]")}>
         <Card>
           <form onSubmit={next} noValidate>
             <ol className="flex flex-wrap gap-x-6 gap-y-2 border-b border-border px-5 py-4">
@@ -584,9 +624,11 @@ export function DeployNew() {
                     <legend className="mb-3 text-sm font-medium">Size</legend>
                     <ChoiceCards value={size} onChange={setSize} label="Size">
                       {Object.entries(sizes).sort((a, b) => a[1].cpu_milli - b[1].cpu_milli).map(([k, s]) => (
-                        <ChoiceCard key={k} value={k} title={<span className="capitalize">{k}</span>} description={`${cores(s.cpu_milli)} core · ${mem(s.mem_mb)}`} />
+                        <ChoiceCard key={k} value={k} title={<span className="capitalize">{k}</span>} description={`${cores(s.cpu_milli)} core · ${mem(s.mem_mb)}`}
+                          meta={priced(unitsFor(s.cpu_milli, s.mem_mb), mode)} />
                       ))}
-                      <ChoiceCard value="custom" title="Custom" description="Set the CPU and memory yourself." />
+                      <ChoiceCard value="custom" title="Custom" description="Set the CPU and memory yourself."
+                        meta={size === "custom" ? priced(units, mode) : undefined} />
                     </ChoiceCards>
                     {size === "custom" && lim && (
                       <div className="grid gap-4 rounded-lg border border-border bg-surface-2/50 p-4 sm:grid-cols-2">
@@ -607,7 +649,7 @@ export function DeployNew() {
                     <legend className="mb-3 text-sm font-medium">Reliability</legend>
                     <ChoiceCards value={mode} onChange={setMode} label="Reliability" className="sm:grid-cols-1">
                       {(["spot", "standby", "active"] as const).map((m) => (
-                        <ChoiceCard key={m} value={m} icon={modeIcon[m]} title={modeText[m][0]} description={modeText[m][1]} meta={m === "standby" ? "Default" : undefined} />
+                        <ChoiceCard key={m} value={m} icon={modeIcon[m]} title={<span className="flex items-center gap-2">{modeText[m][0]}{m === "standby" && <Tag>Default</Tag>}</span>} description={modeText[m][1]} meta={priced(units, m)} />
                       ))}
                     </ChoiceCards>
                     {mode === "active" && (
@@ -616,6 +658,7 @@ export function DeployNew() {
                       </Field>
                     )}
                   </fieldset>
+                  {room}
                   <HealthEditor value={health} onChange={setHealth} port={appPort} />
                   {toOrg && (
                     <Field label="Lease" hint="Organization apps can hold capacity for a set time; the app stops when the lease ends.">
@@ -681,10 +724,16 @@ export function DeployNew() {
                       </div>
                     ) : <span className="text-fg-3">None</span>],
                     ...(toOrg ? [["Lease", lease ? `${lease / 60} h` : "No end"] as [string, ReactNode]] : []),
-                    ["Estimated cost", toOrg ? "None · organization servers" : `${cost} credits an hour`],
+                    ["Estimated cost", toOrg ? "None · organization servers" : (
+                      <div className="flex flex-col gap-0.5">
+                        <span>{cost} credits an hour</span>
+                        <span className="text-fg-3">{costParts(units, mode, replicas)}{run.left && ` Your ${credits(me?.credits.balance ?? 0)} credits last about ${run.left}${run.spend > cost ? " with your other apps" : ""}.`}</span>
+                      </div>
+                    )],
                   ]}
                 />
               )}
+              {step === 4 && room}
               {step === 4 && !github && portMismatch && <Notice tone="warn" title="Check the port">{portMismatch}</Notice>}
               {err && <Notice tone="bad">{err}</Notice>}
             </div>
@@ -696,7 +745,8 @@ export function DeployNew() {
             </CardFooter>
           </form>
         </Card>
-        <Card className="lg:sticky lg:top-10">
+        {/* The review step says all of this itself, so the summary steps aside. */}
+        {step < 4 && <Card className="lg:sticky lg:top-10">
           <CardHeader title="Summary" />
           <CardBody className="flex flex-col gap-4 pt-4">
             <dl className="flex flex-col gap-3 text-sm">
@@ -718,13 +768,14 @@ export function DeployNew() {
                     <span className="text-sm text-fg-3">credits / hour</span>
                   </div>
                   <p className="mt-2 text-xs text-fg-3">
-                    {units} {units === 1 ? "unit" : "units"} a copy. A copy pays 1 credit a minute for every ¼ core or 256 MB it reserves, whichever needs more; a warm standby a quarter of that.
+                    {costParts(units, mode, replicas)}
+                    {run.left && ` Your ${credits(me?.credits.balance ?? 0)} credits last about ${run.left}${run.spend > cost ? " with your other apps" : ""}.`}
                   </p>
                 </>
               )}
             </div>
           </CardBody>
-        </Card>
+        </Card>}
       </div>
     </>
   );
@@ -910,8 +961,8 @@ function Overview({ d }: { d: Deployment }) {
       <Stats>
         <Stat label="Reliability" value={modeLabel(d)} />
         <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
-        <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies with an open tunnel" />
-        {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s · ${d.health.failures} fails → restart`} />}
+        <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies serving now" />
+        {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s, restart after ${d.health.failures} fails`} />}
         {!d.org_id && <Stat label="Credits spent" value={credits(d.credits)} />}
         {d.lease_until ? <Stat label="Lease ends" value={stamp(d.lease_until)} /> : null}
       </Stats>
@@ -919,7 +970,7 @@ function Overview({ d }: { d: Deployment }) {
         <CardHeader title="Copies" description="Where this app runs. A primary serves visitors; a standby waits warm to take over." />
         <div className="mt-4">
           {!d.copies.length ? (
-            <EmptyState title="No copy placed yet" description="The scheduler is looking for a machine with room for this size." className="py-10" />
+            <EmptyState title="Not running yet" description="It's waiting for a machine with room for this size, and starts as soon as one has room." className="py-10" />
           ) : (
             <Table>
               <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Health</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>

@@ -439,11 +439,11 @@ export function UsagePage({ mine }: { mine?: boolean }) {
   return (
     <>
       <PageHeader title={everyone ? "Usage" : "My usage"}
-        description={inOrg(u) ? "Apps in an organization cost no credits: this is the record of what each one used." : "How long your apps' copies ran, and the CPU and memory they held meanwhile."} />
+        description={inOrg(u) ? "Apps in an organization cost no credits: this is the record of what each one used." : "How long your apps ran, and the CPU and memory they held meanwhile."} />
       <Stats>
-        <Stat label="CPU core-hours" value={hours(sum("core_hours"))} loading={r.loading} />
-        <Stat label="Memory GB-hours" value={hours(sum("gb_hours"))} loading={r.loading} />
-        <Stat label="Copy-hours" value={hours(sum("minutes") / 60)} loading={r.loading} />
+        <Stat label="Running time" value={hours(sum("minutes") / 60)} hint="hours, every copy added up" loading={r.loading} />
+        <Stat label="CPU used" value={hours(sum("core_hours"))} hint="core-hours: 1 core for 1 hour" loading={r.loading} />
+        <Stat label="Memory used" value={hours(sum("gb_hours"))} hint="GB-hours: 1 GB for 1 hour" loading={r.loading} />
         <Stat label="Copies running now" value={sum("running")} loading={r.loading} />
       </Stats>
       {r.error && <Notice tone="bad" title="Could not load usage" onRetry={r.reload}>{r.error}</Notice>}
@@ -452,7 +452,7 @@ export function UsagePage({ mine }: { mine?: boolean }) {
           <CardHeader title="By person" />
           <div className="mt-4">
             <Table>
-              <thead><tr><Th>Person</Th><Th num>Apps</Th><Th num>Running copies</Th><Th num>Copy-hours</Th><Th num>CPU core-hours</Th><Th num>Memory GB-hours</Th></tr></thead>
+              <thead><tr><Th>Person</Th><Th num>Apps</Th><Th num>Running copies</Th><Th num>Running time (h)</Th><Th num>CPU (core-hours)</Th><Th num>Memory (GB-hours)</Th></tr></thead>
               <tbody>
                 {people.map((p) => (
                   <Tr key={p.owner}>
@@ -471,10 +471,10 @@ export function UsagePage({ mine }: { mine?: boolean }) {
           {r.loading ? (
             <TableSkeleton rows={3} cols={6} />
           ) : !rows.length ? (
-            <EmptyState icon={<Activity />} title="Nothing used yet" description="Usage starts when an app's copy runs." />
+            <EmptyState icon={<Activity />} title="Nothing used yet" description="Usage starts when one of your apps runs." />
           ) : (
             <Table>
-              <thead><tr><Th>App</Th>{everyone && <Th>Owner</Th>}{u?.is_admin && <Th>Cloud</Th>}<Th>Size a copy</Th><Th num>Copies</Th><Th num>Copy-hours</Th><Th num>CPU core-hours</Th><Th num>Memory GB-hours</Th></tr></thead>
+              <thead><tr><Th>App</Th>{everyone && <Th>Owner</Th>}{u?.is_admin && <Th>Cloud</Th>}<Th>Size a copy</Th><Th num>Copies</Th><Th num>Running time (h)</Th><Th num>CPU (core-hours)</Th><Th num>Memory (GB-hours)</Th></tr></thead>
               <tbody>
                 {rows.map((x, i) => (
                   <Tr key={i}>

@@ -49,7 +49,8 @@ export function Stat({ label, value, hint, loading, icon }: { label: ReactNode; 
         {label}
       </div>
       {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate font-display text-2xl font-bold tracking-[-0.02em] text-fg">{value}</div>}
-      {hint && <div className="truncate text-xs text-fg-3">{hint}</div>}
+      {/* A hint wraps rather than losing its end: "restart after 3 fails" matters. */}
+      {hint && <div className="text-xs text-fg-3">{hint}</div>}
     </div>
   );
 }
