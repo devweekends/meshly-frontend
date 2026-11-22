@@ -66,6 +66,9 @@ export interface Credits {
   balance: number;
   earned: number;
   spent: number;
+  // What running apps cost, and shared machines earn, an hour right now (an older server leaves them out).
+  spend_per_hour?: number;
+  earn_per_hour?: number;
 }
 
 export interface SizeSpec {
@@ -172,6 +175,7 @@ export interface Pool {
   mem_free_mb: number;
   fits: Record<string, number>;
   sizes: Record<string, SizeSpec>;
+  free?: { cpu_milli: number; mem_mb: number }[]; // each machine's free capacity, nameless
 }
 
 export interface Copy {

@@ -22,6 +22,7 @@ import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
+import { NotFound } from "./pages/notfound";
 
 // Home: visitors see the landing page; an organization's admin lands on its
 // overview, a server maintainer on their servers, a member on their apps, and
@@ -108,7 +109,7 @@ function App() {
       <Route path="/admin/failovers" element={<Guard admin><AdminFailovers /></Guard>} />
       <Route path="/admin/users" element={<Guard admin><AdminUsers /></Guard>} />
       <Route path="/admin/orgs" element={<Guard admin><AdminOrgs /></Guard>} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

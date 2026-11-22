@@ -150,7 +150,7 @@ function Hero() {
           </Button>
         </div>
         <p className="rise mt-5 text-sm text-fg-3" style={{ ["--d" as string]: "280ms" }}>
-          Every new community account starts with 500 credits: enough for a small app to run for about 8 hours.
+          Every new community account starts with 500 credits: enough for a small app with a warm standby to run for about 6½ hours.
         </p>
       </Container>
       <Container className="rise" >

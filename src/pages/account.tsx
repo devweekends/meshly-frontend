@@ -72,7 +72,9 @@ export function AccountPage() {
               ["Name", u.name],
               ["Email", u.email],
               ["Cloud", inOrg(u) ? u.org_name : "Community cloud"],
-              ["Role", inOrg(u) ? orgRoleName(u) : u.role === "provider" ? "Provider" : "Consumer"],
+              // In the community everyone both deploys and shares, so only an organization has roles.
+              ...(inOrg(u) ? [["Role", orgRoleName(u)] as [string, string]] : []),
+              ...(u.is_admin ? [["Platform", "Platform admin"] as [string, string]] : []),
             ]}
           />
         </div>

@@ -1,5 +1,6 @@
 import {
   Activity,
+  AlertTriangle,
   Boxes,
   Building2,
   CalendarClock,
@@ -36,6 +37,7 @@ import { Button } from "./components/ui/button";
 import { Sheet } from "./components/ui/dialog";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, MenuSeparator, MenuTrigger } from "./components/ui/menu";
 import { credits } from "./format";
+import { runway } from "./lib/credits";
 import type { ThemePref } from "./lib/theme";
 import { cn } from "./lib/utils";
 import { inOrg, maintainsServers, orgRoleName, runsOrg, useSession } from "./session";
@@ -83,6 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </Link>
         </header>
         <UserViewBar />
+        <CreditsBar />
         <main className="min-w-0 flex-1">
           {/* Remount pages when the cloud changes, so their data reloads. */}
           <div key={cloud} className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
@@ -186,7 +189,7 @@ function Sidebar() {
               <Coins className="size-4 text-fg-3" aria-hidden />
               Credits
             </span>
-            <span className="font-semibold text-fg tnum">{credits(me!.credits.balance)}</span>
+            <span className={cn("font-semibold tnum", runway(me!.credits).low ? "text-warn-fg" : "text-fg")}>{credits(me!.credits.balance)}</span>
           </Link>
         )}
         <AccountMenu />
@@ -290,13 +293,36 @@ function UserViewBar() {
   );
 }
 
+// CreditsBar: on every page while a community balance runs low (decision 0030),
+// so it never runs out unnoticed.
+function CreditsBar() {
+  const { me } = useSession();
+  if (!me || inOrg(me.user)) return null;
+  const r = runway(me.credits);
+  if (!r.low) return null;
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-sm sm:px-8 lg:px-10">
+      <AlertTriangle className="size-4 shrink-0 text-warn-fg" aria-hidden />
+      <span className="min-w-0 flex-1 basis-56 text-fg">
+        <span className="font-medium">{r.out ? "Your credits have run out." : `Your credits run out in about ${r.left}.`}</span>{" "}
+        <span className="text-fg-2">
+          {r.spend > 0 ? `Your apps spend ${credits(r.spend)} an hour${r.earn > 0 ? ` and your machines earn ${credits(r.earn)}` : ""}. ` : ""}
+          Share a machine to earn more{r.spend > 0 ? ", or stop apps you don't need" : ""}.
+        </span>
+      </span>
+      <Button size="sm" variant="secondary" asChild>
+        <Link to="/provide/add"><Laptop />Share a machine</Link>
+      </Button>
+    </div>
+  );
+}
+
 function AccountMenu() {
   const { me, logout, platformAdmin, userView } = useSession();
   const switchView = useSwitchView();
   const navigate = useNavigate();
   const { pref, setPref } = useContext(ThemeCtx);
   const u = me!.user;
-  const role = inOrg(u) ? orgRoleName(u) : u.role === "provider" ? "Provider" : "Consumer";
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -306,13 +332,14 @@ function AccountMenu() {
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-medium">{u.name}</span>
-            <span className="truncate text-xs text-fg-3">{role}{u.is_admin ? " · platform admin" : ""}</span>
+            <span className="truncate text-xs text-fg-3">{u.email}</span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-fg-3" aria-hidden />
         </button>
       </MenuTrigger>
       <MenuContent side="top" align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
-        <MenuLabel className="truncate font-normal">{u.email}</MenuLabel>
+        {inOrg(u) && <MenuLabel className="truncate font-normal">{orgRoleName(u)} in {u.org_name}</MenuLabel>}
+        {u.is_admin && <MenuLabel className="truncate font-normal">Platform admin</MenuLabel>}
         <MenuItem onSelect={() => navigate("/account")}><Settings />Account</MenuItem>
         <MenuSeparator />
         <MenuLabel>Theme</MenuLabel>
