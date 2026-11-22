@@ -21,6 +21,9 @@ export function dur(ms: number) {
   return `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
+// secs: a duration given in seconds, as people read it ("5.9 s", "10 min", "1 h 19 min").
+export const secs = (s: number) => (s < 60 ? `${s.toFixed(1)} s` : dur(s * 1000));
+
 export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "—");
 // build is an image digest as people read it: its first 12 hex digits.
 export const build = (digest?: string) => (digest ? digest.replace(/^sha256:/, "").slice(0, 12) : "");

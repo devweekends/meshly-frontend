@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, Cpu, Layers, Receipt, Trash2, Users } from "lucide-react";
+import { ArrowRight, Building2, ChevronDown, Cpu, Layers, Receipt, Search, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -11,12 +11,14 @@ import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
+import { Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
-import { ago, cores, credits, day, mem, stamp, when } from "../format";
+import { ago, cores, credits, day, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { cn } from "../lib/utils";
 import { useSession } from "../session";
 import { DeploymentTable, FailoverTable } from "./deploy";
 
@@ -41,14 +43,16 @@ export function AdminOverview() {
       {ov.data && ov.data.failovers > 0 && (
         <Notice
           tone="warn"
-          title={`${ov.data.failovers} ${ov.data.failovers === 1 ? "failover is" : "failovers are"} waiting for room`}
+          title={`${ov.data.failovers} ${ov.data.failovers === 1 ? "app is" : "apps are"} waiting for room`}
           action={<Button size="sm" variant="secondary" asChild><Link to={platform ? "/admin/failovers" : "/org/deployments"}>{platform ? "See failovers" : "See the apps"}<ArrowRight /></Link></Button>}
         >
-          An app lost its machine and no other machine has room for it yet.
+          {ov.data.failovers === 1 ? "It" : "Each"} lost its machine, and no other machine has room for it yet. Apps that failed or were deleted since aren't counted.
         </Notice>
       )}
       {ov.loading && <Skeleton className="h-56 w-full rounded-xl" />}
-      {(ov.data?.clouds ?? []).map((c) => <CloudCard key={c.org_id || "community"} c={c} />)}
+      {ov.data && (ov.data.clouds.length > 1
+        ? <CloudsTable clouds={ov.data.clouds} />
+        : ov.data.clouds.map((c) => <CloudCard key={c.org_id || "community"} c={c} />))}
       <div className="grid gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader title="Memory shared by status" description="Gigabytes, last 6 hours" />
@@ -68,6 +72,96 @@ export function AdminOverview() {
   );
 }
 
+// CloudsTable: every cloud on one line, for the platform admin, the busiest
+// first and the community on top, with a search: a card each stopped working
+// once test organizations piled up (decision 0031). Clouds with no machine and
+// no app are folded away. Opening one narrows the whole dashboard to it, where
+// its full card shows; the cloud switcher goes back to all of them.
+function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
+  const { switchCloud } = useSession();
+  const [q, setQ] = useState("");
+  const [showIdle, setShowIdle] = useState(false);
+  const apps = (c: CloudSummary) => Object.values(c.deployments).reduce((a, n) => a + n, 0);
+  const busy = (c: CloudSummary) => c.machines + apps(c);
+  const label = (c: CloudSummary) => (c.cloud === "community" ? "Community cloud" : c.cloud);
+  const community = (c: CloudSummary) => !c.org_id;
+  const sorted = [...clouds].sort((a, b) =>
+    +community(b) - +community(a) || busy(b) - busy(a) || b.members - a.members || label(a).localeCompare(label(b)));
+  const needle = q.trim().toLowerCase();
+  const matching = sorted.filter((c) => !needle || label(c).toLowerCase().includes(needle));
+  const idle = matching.filter((c) => !community(c) && busy(c) === 0);
+  const rows = showIdle || needle ? matching : matching.filter((c) => community(c) || busy(c) > 0);
+  const total = (c: CloudSummary) => statuses.reduce((a, st) => a + (c.mem_mb[st] ?? 0), 0);
+  return (
+    <Card>
+      <CardHeader
+        title="Clouds"
+        description={`The community cloud and ${clouds.length - 1} ${clouds.length === 2 ? "organization" : "organizations"}. Open one to see its capacity in detail.`}
+        actions={
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-4" aria-hidden />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a cloud" aria-label="Find a cloud" className="w-56 pl-8" />
+          </div>
+        }
+      />
+      <div className="mt-4">
+        {!rows.length ? (
+          <EmptyState title="No cloud matches" description={`Nothing named like “${q.trim()}”.`} />
+        ) : (
+          <Table>
+            <thead><tr><Th>Cloud</Th><Th num>People</Th><Th num>Machines</Th><Th>Memory shared</Th><Th>Free</Th><Th>Apps</Th></tr></thead>
+            <tbody>
+              {rows.map((c) => (
+                <Tr key={c.org_id || "community"} onClick={() => switchCloud(c.org_id || "community")}>
+                  {/* The row opens with a click; the name is the button for keyboards and screen readers. */}
+                  <Td className="font-medium">
+                    <button type="button" className="rounded-sm text-left hover:underline" onClick={(e) => { e.stopPropagation(); switchCloud(c.org_id || "community"); }}>
+                      {label(c)}
+                    </button>
+                  </Td>
+                  <Td num>{c.members}</Td>
+                  <Td num>{c.machines}</Td>
+                  <Td className="min-w-40">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-sm tnum">{mem(total(c))}</span>
+                      <StatusBar c={c} total={total(c)} />
+                    </div>
+                  </Td>
+                  <Td className="whitespace-nowrap text-fg-2 tnum">{mem(c.mem_free_mb)}</Td>
+                  <Td>
+                    <div className="flex flex-wrap gap-1.5">
+                      {apps(c) ? Object.entries(c.deployments).map(([st, n]) => <StatusBadge key={st} s={st} label={`${n} ${st}`} />) : <span className="text-sm text-fg-3">None</span>}
+                    </div>
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {!needle && idle.length > 0 && (
+          <div className="border-t border-border px-4 py-2.5">
+            <Button variant="ghost" size="sm" aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)}>
+              <ChevronDown className={cn("transition-transform", showIdle && "rotate-180")} />
+              {showIdle ? "Hide clouds with no machines or apps" : `Show ${idle.length} ${idle.length === 1 ? "cloud" : "clouds"} with no machines or apps`}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// StatusBar: a cloud's shared memory by capacity status, as one bar.
+function StatusBar({ c, total }: { c: CloudSummary; total: number }) {
+  return (
+    <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={statuses.map((st) => `${st}: ${mem(c.mem_mb[st] ?? 0)}`).join(", ")}>
+      {total > 0 && statuses.filter((st) => (c.mem_mb[st] ?? 0) > 0).map((st) => (
+        <span key={st} className="h-full first:rounded-l-full last:rounded-r-full" style={{ flexGrow: c.mem_mb[st], flexBasis: 0, background: toneVar(st), minWidth: 3 }} title={`${sentence(st)}: ${mem(c.mem_mb[st] ?? 0)}`} />
+      ))}
+    </div>
+  );
+}
+
 function CloudCard({ c }: { c: CloudSummary }) {
   const total = statuses.reduce((a, s) => a + (c.mem_mb[s] ?? 0), 0);
   const apps = Object.entries(c.deployments);
@@ -84,11 +178,7 @@ function CloudCard({ c }: { c: CloudSummary }) {
             <span className="text-fg-3 tnum">{mem(total)}</span>
           </div>
           {/* A part-to-whole bar: segments sized by memory, 2px apart. */}
-          <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={statuses.map((s) => `${s}: ${mem(c.mem_mb[s] ?? 0)}`).join(", ")}>
-            {total > 0 && statuses.filter((s) => (c.mem_mb[s] ?? 0) > 0).map((s) => (
-              <span key={s} className="h-full first:rounded-l-full last:rounded-r-full" style={{ flexGrow: c.mem_mb[s], flexBasis: 0, background: toneVar(s), minWidth: 3 }} title={`${sentence(s)}: ${mem(c.mem_mb[s] ?? 0)}`} />
-            ))}
-          </div>
+          <StatusBar c={c} total={total} />
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
             {statuses.map((s) => (
               <div key={s} className="flex flex-col gap-0.5">
@@ -129,6 +219,10 @@ function trend(data: Record<string, TrendPoint[]> | undefined, scale = 1): Serie
     pts: pts.map((p) => [p.t, p.v * scale] as [number, number]),
   }));
 }
+
+// unnamed: a machine that joined with no name is called by its id, which the
+// table already shows under the name.
+const unnamed = (c: Capacity) => (c.machine_name || c.name) === (c.machine_id || c.id);
 
 export function AdminCapacity() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
@@ -172,7 +266,7 @@ export function AdminCapacity() {
             <tbody>
               {list.map((c) => (
                 <Tr key={c.id}>
-                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
                   <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
                   <Td className="text-fg-2">{c.org_name || "Community"}</Td>
                   <Td>
@@ -258,8 +352,8 @@ export function AdminFailovers() {
       <PageHeader title="Failovers" description="When a serving copy was lost, how the app came back, and how long it took." />
       <Stats>
         <Stat label="Failovers" value={fos.data?.length ?? "—"} loading={fos.loading} />
-        <Stat label="Average time back to serving" value={done.length ? `${avg.toFixed(1)} s` : "—"} loading={fos.loading} />
-        <Stat label="Fastest" value={done.length ? `${Math.min(...done.map((f) => f.seconds ?? 0)).toFixed(1)} s` : "—"} loading={fos.loading} />
+        <Stat label="Average time back to serving" value={done.length ? secs(avg) : "—"} loading={fos.loading} />
+        <Stat label="Fastest" value={done.length ? secs(Math.min(...done.map((f) => f.seconds ?? 0))) : "—"} loading={fos.loading} />
       </Stats>
       {fos.error && <Notice tone="bad" title="Could not load failovers" onRetry={fos.reload}>{fos.error}</Notice>}
       {fos.loading ? <Card><TableSkeleton rows={3} cols={6} /></Card> : <FailoverTable fos={fos.data ?? []} />}

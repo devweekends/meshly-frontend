@@ -216,6 +216,7 @@ export interface Failover {
   detected_at: number;
   serving_at?: number;
   seconds?: number;
+  app_state?: string; // the app now: active, building, failed, removed or expired
 }
 
 export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
@@ -479,6 +480,17 @@ export interface Domain {
   cert_until: number; // when its certificate expires; 0: none yet
   cert_error: string; // why the last certificate request failed
   url: string;
+}
+
+// TrafficPoint: one step of an app's request graphs (decision 0031). The
+// counts are a minute; ms_p95 only where VictoriaMetrics keeps the numbers.
+export interface TrafficPoint {
+  t: number;
+  requests: number;
+  errors: number; // 5xx answers, and requests the app didn't accept
+  client_errors: number; // 4xx answers
+  ms_avg?: number;
+  ms_p95?: number;
 }
 
 export interface Point {

@@ -1,8 +1,8 @@
-import { ArrowRight, Boxes, Check, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { ArrowRight, Boxes, Check, ChevronDown, Download, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Build, Deployment, Failover, HealthCheck, ImageInspect, Point, Pool, RedeployResult, SecretInfo } from "../api";
+import { api, Build, Deployment, Failover, HealthCheck, ImageInspect, Point, Pool, RedeployResult, SecretInfo, TrafficPoint } from "../api";
 import { LineChart } from "../components/chart";
 import { Details, PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -18,7 +18,7 @@ import { StatusBadge, Tag, toneOf } from "../components/ui/status";
 import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
-import { ago, build, cores, credits, mem, stamp, when } from "../format";
+import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { runway } from "../lib/credits";
 import { cn, parseEnv, publicName } from "../lib/utils";
@@ -326,6 +326,16 @@ const secretWhere: Record<SecretInfo["where"], string> = {
   visible: "Readable by the machine's owner",
 };
 
+// knownPorts names ports images often list, to help pick the web one. Only a
+// hint: an image may use any port for anything.
+const knownPorts: Record<number, string> = {
+  // The address brings plain HTTP to the app, so a port that expects TLS won't answer it.
+  80: "web", 443: "HTTPS: won't work here", 3000: "web", 5000: "web", 8000: "web", 8080: "web", 8443: "HTTPS: won't work here",
+  15672: "web UI", 15671: "web UI over HTTPS: won't work here", 15692: "metrics", 15691: "metrics over HTTPS", 5672: "AMQP, not web", 5671: "AMQP, not web",
+  4369: "Erlang, not web", 25672: "Erlang, not web", 5432: "PostgreSQL, not web", 3306: "MySQL, not web",
+  6379: "Redis, not web", 27017: "MongoDB, not web", 9200: "web API", 9300: "not web",
+};
+
 // --- new deployment: a short wizard with a live summary beside it
 
 const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
@@ -401,6 +411,9 @@ export function DeployNew() {
   const known = !github && inspected?.image === wanted && inspected.checked ? inspected : null;
   const exposed = known?.ports.filter((p) => p.protocol === "tcp").map((p) => p.port) ?? [];
   const cantRun = known && !known.runs_here ? known.problem || "This image has no build for our machines (x86, amd64)." : "";
+  // A port the image doesn't list goes on only once its owner says so (decision 0031).
+  const [portOk, setPortOk] = useState(false);
+  useEffect(() => setPortOk(false), [port, wanted]);
   const portMismatch = exposed.length > 0 && !exposed.includes(port)
     ? `This image says its app listens on ${exposed.length === 1 ? `port ${exposed[0]}` : `ports ${exposed.join(", ")}`}, not ${port}. If nothing answers on port ${port}, visitors get 502 Bad Gateway.`
     : "";
@@ -470,6 +483,7 @@ export function DeployNew() {
       if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a GitHub repository, e.g. https://github.com/you/app";
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (cantRun) return "Pick an image built for x86 (amd64): this one can't run on our machines.";
+      if (portMismatch && !portOk) return `Pick one of the image's ports above, or tick "Keep port ${port}" if you know the app listens there.`;
       if (!(port > 0 && port < 65536)) return "Enter the port the container listens on.";
     }
     if (s === 2) {
@@ -610,10 +624,25 @@ export function DeployNew() {
                     <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => { portTyped.current = true; setPort(+e.target.value); }} className="max-w-36 tnum" />
                   </Field>
                   {!github && portMismatch && (
-                    <Notice tone="warn" action={exposed.length === 1 && (
-                      <Button size="sm" variant="secondary" onClick={() => { setPort(exposed[0]); setFilled(exposed[0]); }}>Use {exposed[0]}</Button>
-                    )}>
-                      {portMismatch}
+                    <Notice tone="warn" title={`Nothing may answer on port ${port}`}>
+                      <div className="flex flex-col gap-3">
+                        <span>
+                          {exposed.length === 1
+                            ? `This image says its app listens on port ${exposed[0]}.`
+                            : "This image says its app listens on these ports. Pick the one people open in a browser: the app's address carries web traffic (HTTP) only."}
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {exposed.map((x) => (
+                            <Button key={x} size="sm" variant="secondary" onClick={() => { portTyped.current = true; setPort(x); setFilled(x); setErr(""); }}>
+                              Use {x}{knownPorts[x] && <span className="font-normal text-fg-3">· {knownPorts[x]}</span>}
+                            </Button>
+                          ))}
+                        </div>
+                        <label className="flex items-center gap-2 text-fg">
+                          <input type="checkbox" checked={portOk} onChange={(e) => { setPortOk(e.target.checked); setErr(""); }} className="size-4 accent-[var(--accent)]" />
+                          Keep port {port}: I know the app listens there
+                        </label>
+                      </div>
                     </Notice>
                   )}
                 </>
@@ -734,7 +763,9 @@ export function DeployNew() {
                 />
               )}
               {step === 4 && room}
-              {step === 4 && !github && portMismatch && <Notice tone="warn" title="Check the port">{portMismatch}</Notice>}
+              {step === 4 && !github && portMismatch && (
+                <Notice tone="warn" title={`Port ${port} isn't one the image lists`}>You chose to keep it. If nothing answers there, visitors get 502 Bad Gateway.</Notice>
+              )}
               {err && <Notice tone="bad">{err}</Notice>}
             </div>
             <CardFooter>
@@ -875,7 +906,7 @@ export function DeploymentPage() {
         <TabPanel value="overview"><Overview d={d} /></TabPanel>
         {d.source && <TabPanel value="builds"><Builds d={d} /></TabPanel>}
         <TabPanel value="metrics"><Metrics d={d} /></TabPanel>
-        <TabPanel value="logs"><Logs name={d.name} /></TabPanel>
+        <TabPanel value="logs"><Logs d={d} /></TabPanel>
         <TabPanel value="events"><FailoverTable fos={d.failovers ?? []} /></TabPanel>
         {domainsTab && <TabPanel value="domains"><Domains name={d.name} /></TabPanel>}
         <TabPanel value="settings"><Settings d={d} onSaved={dep.reload} /></TabPanel>
@@ -954,14 +985,25 @@ function CopyHealth({ c }: { c: Deployment["copies"][number] }) {
 function Overview({ d }: { d: Deployment }) {
   const live = d.copies.filter(liveCopy);
   const serving = live.filter((c) => c.tunnel).length;
+  // A standby waits warm and never serves, so it isn't counted: "1 of 2" read
+  // as a fault when all was well.
+  const servers = live.filter((c) => c.role === "primary").length || (d.mode === "active" ? d.replicas : 1);
+  const standbyReady = live.some((c) => c.role === "standby" && c.state === "running");
   const building = d.build && (d.build.status === "queued" || d.build.status === "building");
+  // The copies that run come first (the serving one first of all); copies that
+  // stopped are history, folded away unless nothing runs.
+  const current = [...live].sort((a, b) => (a.role === "primary" ? 0 : 1) - (b.role === "primary" ? 0 : 1));
+  const earlier = d.copies.filter((c) => !liveCopy(c));
+  const [showEarlier, setShowEarlier] = useState(false);
+  const rows = showEarlier || !current.length ? [...current, ...earlier] : current;
   return (
     <>
       {building && <BuildLog name={d.name} id={d.build!.id} />}
       <Stats>
         <Stat label="Reliability" value={modeLabel(d)} />
         <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
-        <Stat label="Serving visitors" value={`${serving} of ${live.length || d.copies.length}`} hint="copies serving now" />
+        <Stat label="Serving visitors" value={`${serving} of ${servers}`}
+          hint={d.mode === "standby" ? (standbyReady ? "and a warm standby, ready" : "its warm standby isn't running yet") : "copies serving now"} />
         {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s, restart after ${d.health.failures} fails`} />}
         {!d.org_id && <Stat label="Credits spent" value={credits(d.credits)} />}
         {d.lease_until ? <Stat label="Lease ends" value={stamp(d.lease_until)} /> : null}
@@ -972,35 +1014,45 @@ function Overview({ d }: { d: Deployment }) {
           {!d.copies.length ? (
             <EmptyState title="Not running yet" description="It's waiting for a machine with room for this size, and starts as soon as one has room." className="py-10" />
           ) : (
-            <Table>
-              <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Health</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
-              <tbody>
-                {d.copies.map((c) => (
-                  <Tr key={c.id}>
-                    <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
-                    <Td>{liveCopy(c) ? <StatusBadge s={c.role} /> : <span className="text-xs text-fg-4">was {c.role}</span>}</Td>
-                    <Td className="font-medium">{c.machine}</Td>
-                    <Td className="hidden md:table-cell">
-                      {c.digest ? (
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
-                          {build(c.digest)}
-                          {d.rollout && c.current && liveCopy(c) && <Tag>new</Tag>}
-                        </span>
-                      ) : <span className="text-fg-4">—</span>}
-                    </Td>
-                    <Td>
-                      <div className="flex flex-col items-start gap-1">
-                        <StatusBadge s={c.state} />
-                        {c.error && <span className="max-w-72 text-xs text-bad-fg">{c.error}</span>}
-                      </div>
-                    </Td>
-                    <Td><CopyHealth c={c} /></Td>
-                    <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">—</span>}</Td>
-                    <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "—"}</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
+            <>
+              <Table>
+                <thead><tr><Th>Copy</Th><Th>Role</Th><Th>Machine</Th><Th className="hidden md:table-cell">Build</Th><Th>State</Th><Th>Health</Th><Th>Traffic</Th><Th>Started</Th></tr></thead>
+                <tbody>
+                  {rows.map((c, i) => (
+                    <Tr key={c.id} className={cn(i === current.length && current.length > 0 && "border-t-2 border-border")}>
+                      <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
+                      <Td>{liveCopy(c) ? <StatusBadge s={c.role} /> : <span className="text-xs text-fg-4">was {c.role}</span>}</Td>
+                      <Td className="font-medium">{c.machine}</Td>
+                      <Td className="hidden md:table-cell">
+                        {c.digest ? (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
+                            {build(c.digest)}
+                            {d.rollout && c.current && liveCopy(c) && <Tag>new</Tag>}
+                          </span>
+                        ) : <span className="text-fg-4">—</span>}
+                      </Td>
+                      <Td>
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge s={c.state} />
+                          {c.error && <span className="max-w-72 text-xs text-bad-fg">{c.error}</span>}
+                        </div>
+                      </Td>
+                      <Td><CopyHealth c={c} /></Td>
+                      <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">—</span>}</Td>
+                      <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "—"}</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+              {current.length > 0 && earlier.length > 0 && (
+                <div className="border-t border-border px-4 py-2.5">
+                  <Button variant="ghost" size="sm" aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}>
+                    <ChevronDown className={cn("transition-transform", showEarlier && "rotate-180")} />
+                    {showEarlier ? "Hide earlier copies" : `Show ${earlier.length} earlier ${earlier.length === 1 ? "copy" : "copies"}`}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </Card>
@@ -1010,24 +1062,86 @@ function Overview({ d }: { d: Deployment }) {
 
 const windows: [string, string][] = [["30", "30 min"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
 
+// ms: an answer's time as people read it.
+const ms = (v: number) => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`);
+
+// copyLabel tells a copy apart: where it runs, and what it is or was.
+const copyLabel = (c: { machine: string; role: string; state: string }) =>
+  liveCopy(c) ? `${c.machine || "No machine"} · ${c.role}` : `${c.machine || "No machine"} · was ${c.role} · ${c.state}`;
+
 function Metrics({ d }: { d: Deployment }) {
   const [minutes, setMinutes] = useState("30");
-  const m = usePoll(() => api<{ usage: Point[]; cpu_milli: number; mem_mb: number }>(`/api/v1/deployments/${d.name}/metrics?minutes=${minutes}`), 10000, [minutes]);
+  const [copy, setCopy] = useState("all");
+  const started = [...d.copies.filter((c) => c.started)].sort((a, b) => +liveCopy(b) - +liveCopy(a));
+  const one = copy !== "all" && started.some((c) => c.id === copy) ? copy : "all";
+  const m = usePoll(
+    () => api<{ usage: Point[]; traffic?: TrafficPoint[]; cpu_milli: number; mem_mb: number }>(
+      `/api/v1/deployments/${d.name}/metrics?minutes=${minutes}${one !== "all" ? `&instance=${one}` : ""}`),
+    10000, [minutes, one]);
   const pts = m.data?.usage ?? [];
+  const tr = m.data?.traffic ?? [];
   const win = +minutes * 60000;
   const sizeLine = (v: number): [number, number][] => [[Date.now() - win, v], [Date.now(), v]];
+  // Each traffic point is a step's rate a minute; the step is the gap between points.
+  const stepMin = tr.length > 1 ? (tr[1].t - tr[0].t) / 60000 : 0;
+  const total = tr.reduce((a, p) => a + p.requests * stepMin, 0);
+  const failed = tr.reduce((a, p) => a + p.errors * stepMin, 0);
+  const timed = tr.filter((p) => p.ms_avg != null);
+  const weight = timed.reduce((a, p) => a + p.requests, 0);
+  const avg = weight ? timed.reduce((a, p) => a + (p.ms_avg ?? 0) * p.requests, 0) / weight : 0;
+  const busy = m.busy && !!m.data;
+  const rate = (v: number) => (v >= 100 ? `${Math.round(v)}` : `${Math.round(v * 10) / 10}`);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented label="Time window" value={minutes} onChange={setMinutes} options={windows} />
-        <span className="text-sm text-fg-3">All copies together</span>
+        {started.length > 1 && (
+          <Select label="Which copy" value={one} onChange={setCopy} className="w-auto min-w-56"
+            options={[{ value: "all", label: "All copies together" }, ...started.map((c) => ({ value: c.id, label: copyLabel(c) }))]} />
+        )}
       </div>
       {m.error && <Notice tone="warn" title="Metrics are unavailable">{m.error}</Notice>}
+      {m.data && (total > 0 ? (
+        <>
+          <Stats>
+            <Stat label="Requests" value={Math.round(total).toLocaleString()} hint={`in the last ${windows.find(([k]) => k === minutes)?.[1]}`} />
+            <Stat label="Failed" value={Math.round(failed).toLocaleString()} hint={`${Math.round((failed / total) * 1000) / 10}% of requests: 5xx, or no answer`} />
+            <Stat label="Average answer" value={avg ? ms(avg) : "—"} hint="time to the first line, on its machine" />
+          </Stats>
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Card>
+              <CardHeader title="Requests" description="A minute: all of them, and those that failed" />
+              <CardBody>
+                <LineChart label="Requests a minute" window={win} refetching={busy} format={rate} series={[
+                  { label: "All", color: "var(--accent)", fill: true, pts: tr.map((p) => [p.t, p.requests]) },
+                  { label: "Failed (5xx, or no answer)", color: "var(--bad)", pts: tr.map((p) => [p.t, p.errors]) },
+                  { label: "Not found and other 4xx", color: "var(--warn)", pts: tr.map((p) => [p.t, p.client_errors]) },
+                ]} />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Time to answer" description="From a request reaching the app's machine to the first line of its answer" />
+              <CardBody>
+                <LineChart label="Time to answer in milliseconds" unit=" ms" window={win} refetching={busy} format={(v) => `${Math.round(v)}`} series={[
+                  { label: "Average", color: "var(--accent)", fill: true, pts: timed.map((p) => [p.t, p.ms_avg ?? 0]) },
+                  ...(tr.some((p) => p.ms_p95 != null)
+                    ? [{ label: "95 in 100 within", color: "var(--chart-muted)", pts: tr.filter((p) => p.ms_p95 != null).map((p) => [p.t, p.ms_p95 ?? 0] as [number, number]) }]
+                    : []),
+                ]} />
+              </CardBody>
+            </Card>
+          </div>
+        </>
+      ) : (
+        <Card>
+          <EmptyState title="No web requests in this window" description="Requests show here once visitors open the app's address. Apps that don't speak HTTP, such as a database or a message queue, have no request numbers, and nor do machines on an agent from before 22 November 2026." />
+        </Card>
+      ))}
       <div className="grid gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader title="CPU" description="Cores in use" />
           <CardBody>
-            <LineChart label="CPU in cores" window={win} refetching={m.busy && !!m.data} series={[
+            <LineChart label="CPU in cores" window={win} refetching={busy} series={[
               { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.cpu_milli / 1000]) },
               { label: "Limit a copy", color: "var(--chart-muted)", dashed: true, pts: sizeLine(d.cpu_milli / 1000) },
             ]} />
@@ -1036,7 +1150,7 @@ function Metrics({ d }: { d: Deployment }) {
         <Card>
           <CardHeader title="Memory" description="Megabytes in use" />
           <CardBody>
-            <LineChart label="Memory in MB" unit=" MB" window={win} refetching={m.busy && !!m.data} series={[
+            <LineChart label="Memory in MB" unit=" MB" window={win} refetching={busy} series={[
               { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.mem_mb]) },
               { label: "Limit a copy", color: "var(--chart-muted)", dashed: true, pts: sizeLine(d.mem_mb) },
             ]} />
@@ -1050,12 +1164,23 @@ function Metrics({ d }: { d: Deployment }) {
 interface LogBlock { instance: string; role: string; machine: string; state: string; logs: string; updated: number }
 interface LogLine { at: number; instance: string; machine: string; text: string }
 
-function Logs({ name }: { name: string }) {
+// saveText hands the viewer a text file.
+function saveText(filename: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const fileStamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+
+function Logs({ d }: { d: Deployment }) {
   const [view, setView] = useState<"live" | "history">("live");
   return (
     <>
       <Segmented label="Logs view" value={view} onChange={setView} options={[["live", "Live"], ["history", "History"]]} className="self-start" />
-      {view === "live" ? <LiveLogs name={name} /> : <LogHistory name={name} />}
+      {view === "live" ? <LiveLogs name={d.name} /> : <LogHistory name={d.name} copies={d.copies} />}
     </>
   );
 }
@@ -1063,33 +1188,59 @@ function Logs({ name }: { name: string }) {
 function LiveLogs({ name }: { name: string }) {
   // follow=1: while this view is open, the agents send new lines every few seconds.
   const logs = usePoll(() => api<LogBlock[]>(`/api/v1/deployments/${name}/logs?follow=1`), 2500, [name]);
+  const [pick, setPick] = useState("running");
+  const [find, setFind] = useState("");
+  const blocks = logs.data ?? [];
+  const running = blocks.filter(liveCopy);
+  const earlier = blocks.length - running.length;
+  const chosen = pick !== "running" && blocks.some((b) => b.instance === pick) ? pick : "running";
+  const shown = chosen === "running" ? running : blocks.filter((b) => b.instance === chosen);
+  const needle = find.trim().toLowerCase();
+  const save = () => saveText(`${name}-logs-${fileStamp()}.txt`,
+    shown.map((b) => `== ${b.machine}, copy ${b.instance} (${b.role}, ${b.state}) ==\n${keep(b.logs, needle)}`).join("\n\n"));
   return (
     <>
+      <div className="flex flex-wrap items-center gap-3">
+        {blocks.length > 1 && (
+          <Select label="Which copy" value={chosen} onChange={setPick} className="w-auto min-w-56" options={[
+            { value: "running", label: running.length === 1 ? "The running copy" : `Running copies (${running.length})` },
+            ...blocks.map((b) => ({ value: b.instance, label: copyLabel(b) })),
+          ]} />
+        )}
+        <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Show lines containing…" aria-label="Show lines containing" className="min-w-0 flex-1 basis-48 sm:max-w-xs" />
+        <Button variant="secondary" onClick={save} disabled={!shown.length}><Download />Download</Button>
+      </div>
       <div className="flex items-center gap-2 text-sm text-fg-3">
         <span className="relative flex size-2" aria-hidden>
           <span className="absolute inset-0 animate-ping rounded-full bg-ok opacity-60 motion-reduce:hidden" />
           <span className="relative size-2 rounded-full bg-ok" />
         </span>
         Live while this view is open: each copy's latest lines, new ones every few seconds.
+        {chosen === "running" && earlier > 0 && ` ${earlier} earlier ${earlier === 1 ? "copy's" : "copies'"} last lines are in the list above.`}
       </div>
       {logs.loading && <Skeleton className="h-64 w-full rounded-xl" />}
-      {(logs.data ?? []).map((l) => <LogView key={l.instance} l={l} />)}
-      {logs.data && !logs.data.length && (
-        <Card><EmptyState title="No logs yet" description="Lines appear here as soon as a copy writes to its output." /></Card>
+      {shown.map((l) => <LogView key={l.instance} l={l} find={needle} />)}
+      {logs.data && !shown.length && (
+        <Card><EmptyState title={blocks.length ? "No copy is running" : "No logs yet"} description={blocks.length ? "Pick an earlier copy above to see its last lines." : "Lines appear here as soon as a copy writes to its output."} /></Card>
       )}
     </>
   );
 }
 
+// keep: the lines that contain the text (already lower case), or all of them.
+const keep = (text: string, needle: string) =>
+  needle ? text.split("\n").filter((l) => l.toLowerCase().includes(needle)).join("\n") : text;
+
 // LogView follows new lines while you are at the bottom, and stays put when
 // you scroll up to read.
-function LogView({ l }: { l: LogBlock }) {
+function LogView({ l, find = "" }: { l: LogBlock; find?: string }) {
   const ref = useRef<HTMLPreElement>(null);
   const stick = useRef(true);
+  const text = keep(l.logs, find);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [l.logs]);
+  }, [text]);
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5">
@@ -1108,7 +1259,7 @@ function LogView({ l }: { l: LogBlock }) {
         tabIndex={0}
         aria-label={`Logs from ${l.machine}`}
       >
-        {l.logs || <span className="text-fg-4">No output yet.</span>}
+        {text || <span className="text-fg-4">{find ? "No lines match." : "No output yet."}</span>}
       </pre>
     </Card>
   );
@@ -1203,14 +1354,16 @@ const clock = (ms: number, withDay: boolean) =>
 
 // LogHistory searches every line the app's copies wrote (kept 7 days on the
 // server): the newest in the window, oldest first.
-function LogHistory({ name }: { name: string }) {
+function LogHistory({ name, copies: all }: { name: string; copies: Deployment["copies"] }) {
   const [minutes, setMinutes] = useState("60");
   const [draft, setDraft] = useState("");
   const [q, setQ] = useState("");
+  const [copy, setCopy] = useState("all");
   const h = usePoll(
-    () => api<{ lines: LogLine[]; limit: number }>(`/api/v1/deployments/${name}/logs/history?minutes=${minutes}&q=${encodeURIComponent(q)}`),
+    () => api<{ lines: LogLine[]; limit: number }>(
+      `/api/v1/deployments/${name}/logs/history?minutes=${minutes}&q=${encodeURIComponent(q)}${copy !== "all" ? `&instance=${copy}` : ""}`),
     30000,
-    [name, minutes, q],
+    [name, minutes, q, copy],
   );
   const lines = h.data?.lines ?? [];
   const full = !!h.data && lines.length === h.data.limit;
@@ -1219,14 +1372,21 @@ function LogHistory({ name }: { name: string }) {
     e.preventDefault();
     setQ(draft.trim());
   };
+  const save = () => saveText(`${name}-history-${fileStamp()}.txt`,
+    lines.map((l) => `${new Date(l.at).toISOString()} ${l.machine} ${l.instance} ${l.text}`).join("\n"));
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="Time window" value={minutes} onChange={setMinutes} options={logWindows} />
+        {all.length > 1 && (
+          <Select label="Which copy" value={copy} onChange={setCopy} className="w-auto min-w-56"
+            options={[{ value: "all", label: "All copies" }, ...all.map((c) => ({ value: c.id, label: copyLabel(c) }))]} />
+        )}
         <form onSubmit={find} role="search" className="flex min-w-0 flex-1 basis-64 items-center gap-2 sm:max-w-md">
           <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Find text in the lines" aria-label="Find text in the lines" maxLength={200} className="min-w-0 flex-1" />
           <Button type="submit" variant="secondary"><Search />Find</Button>
         </form>
+        <Button variant="secondary" onClick={save} disabled={!lines.length}><Download />Download</Button>
       </div>
       {h.error &&
         (h.error.includes("no log history") ? (
@@ -1281,7 +1441,7 @@ export function FailoverTable({ fos }: { fos: Failover[] }) {
         <tbody>
           {fos.map((f, i) => (
             <Tr key={i}>
-              <Td className="font-medium">{f.app}</Td>
+              <Td className="font-medium">{f.app}{f.app_state === "removed" && <Tag className="ml-2">Deleted</Tag>}</Td>
               <Td className="whitespace-nowrap">
                 <span className="inline-flex items-center gap-1.5">
                   {f.from_machine}
@@ -1292,7 +1452,13 @@ export function FailoverTable({ fos }: { fos: Failover[] }) {
               <Td className="text-fg-2">{f.how || "Waiting for room"}</Td>
               <Td className="max-w-72 text-fg-2">{f.reason}</Td>
               <Td className="whitespace-nowrap text-fg-3" title={when(f.detected_at)}>{ago(f.detected_at)}</Td>
-              <Td num>{f.seconds != null && f.serving_at ? `${f.seconds.toFixed(1)} s` : <StatusBadge s="waiting" label="Not yet" />}</Td>
+              <Td num>
+                {f.seconds != null && f.serving_at ? secs(f.seconds)
+                  : f.app_state === "failed" ? <span className="text-fg-3">Never: the app failed</span>
+                  : f.app_state === "removed" ? <span className="text-fg-3">Never: deleted</span>
+                  : f.app_state === "expired" ? <span className="text-fg-3">Never: its lease ended</span>
+                  : <StatusBadge s="waiting" label="Not yet" />}
+              </Td>
             </Tr>
           ))}
         </tbody>
