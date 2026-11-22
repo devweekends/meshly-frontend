@@ -318,6 +318,12 @@ export function Signup() {
           </Button>
         </div>
       </form>
+      {step === 1 && (
+        <p className="-mt-4 text-center text-xs text-fg-3">
+          By creating an account, you agree to the <Link to="/terms" className="link">Terms of service</Link> and the{" "}
+          <Link to="/privacy" className="link">Privacy policy</Link>.
+        </p>
+      )}
     </AuthLayout>
   );
 }

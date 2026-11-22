@@ -580,6 +580,8 @@ function Footer() {
           {nav.map(([label, href]) => <a key={href} href={href} className="hover:text-fg">{label}</a>)}
           <Link to="/login" className="hover:text-fg">Log in</Link>
           <Link to="/signup" className="hover:text-fg">Sign up</Link>
+          <Link to="/privacy" className="hover:text-fg">Privacy</Link>
+          <Link to="/terms" className="hover:text-fg">Terms</Link>
         </nav>
       </Container>
     </footer>
