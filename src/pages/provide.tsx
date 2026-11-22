@@ -274,7 +274,11 @@ export function MachinePage({ server }: { server?: boolean }) {
           </>
         }
       />
-      {c.runtime_error && <Notice tone="bad" title="The container runtime is not working">{c.runtime_error}</Notice>}
+      {c.runtime_error && (
+        <Notice tone="bad" title="The container runtime is not working">
+          Podman says: <span className="font-mono text-[12.5px]">{c.runtime_error}</span>. Its apps run on other machines meanwhile. Restarting the machine usually fixes it.
+        </Notice>
+      )}
       <Card>
         <CardHeader title="Status" />
         <CardBody><Lifecycle status={c.status} detail={c.detail} /></CardBody>
