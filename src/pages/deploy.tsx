@@ -823,6 +823,64 @@ function SummaryRow({ k, v, stack }: { k: string; v: ReactNode; stack?: boolean 
 
 // --- one deployment
 
+// PortCheck compares the app's port with what its app really listens on, as
+// the machine running it sees (decision 0032): the image's EXPOSE list is only
+// what its author declared. It speaks up when the port is wrong, or when the
+// app listens only inside its container (127.0.0.1), where nothing reaches it.
+function PortCheck({ d, onChanged }: { d: Deployment; onChanged: () => void }) {
+  const [busy, setBusy] = useState(0);
+  if (d.kind !== "service" || !d.port || d.rollout) return null;
+  // A running copy first; else the newest that ran: an app on the wrong port
+  // fails its checks and stops, and what it listened on is the clue.
+  const known = (c: Deployment["copies"][number]) => !!c.listening && c.listening.length > 0;
+  const seen = d.copies.find((c) => c.state === "running" && known(c)) ?? d.copies.find(known);
+  if (!seen?.listening) return null;
+  const ports = seen.listening;
+  const mine = ports.find((p) => p.port === d.port);
+  const outside = ports.filter((p) => !p.loopback);
+  const fromSource = !!d.source;
+  const use = async (port: number) => {
+    setBusy(port);
+    try {
+      await api(`/api/v1/deployments/${d.name}/config`, { method: "PUT", body: { port } });
+      toast.success(`${d.name} moves to port ${port}, one copy at a time`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(0);
+  };
+  if (mine && !mine.loopback) return null; // all is well
+  if (mine?.loopback)
+    return (
+      <Notice tone="warn" title={`The app listens on port ${d.port} only inside its container`}>
+        It is bound to 127.0.0.1, so nothing from outside the container reaches it and visitors get 502 Bad Gateway. Make it listen on 0.0.0.0
+        (for example <span className="font-mono text-[12.5px]">--host 0.0.0.0</span>, or <span className="font-mono text-[12.5px]">HOST=0.0.0.0</span>), then redeploy.
+      </Notice>
+    );
+  if (!outside.length) return null;
+  const list = outside.map((p) => p.port);
+  return (
+    <Notice tone="warn" title={`The app listens on ${list.length === 1 ? `port ${list[0]}` : `ports ${list.join(", ")}`}, not on ${d.port}`}>
+      <div className="flex flex-col gap-3">
+        <span>
+          {seen.machine} sees it. Visitors are sent to port {d.port}, where nothing answers.
+          {fromSource ? ` An app from source should listen on the port in $PORT (${d.port}).` : " Pick the port people should reach: the address carries web traffic (HTTP) only."}
+        </span>
+        {!fromSource && (
+          <div className="flex flex-wrap gap-2">
+            {outside.map((p) => (
+              <Button key={p.port} size="sm" variant="secondary" loading={busy === p.port} disabled={!!busy} onClick={() => use(p.port)}>
+                Use {p.port}{knownPorts[p.port] && <span className="font-normal text-fg-3">· {knownPorts[p.port]}</span>}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    </Notice>
+  );
+}
+
 export function DeploymentPage() {
   const { name = "" } = useParams();
   const { me } = useSession();
@@ -888,6 +946,7 @@ export function DeploymentPage() {
         )}
       />
       {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" || d.update_error ? "warn" : "info"}>{d.detail}</Notice>}
+      <PortCheck d={d} onChanged={dep.reload} />
       {warnings.map((w) => (
         <Notice key={w} tone="warn" title="Check the port" action={
           <Button size="sm" variant="ghost" onClick={() => nav(location.pathname, { replace: true, state: null })}>Dismiss</Button>
