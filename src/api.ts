@@ -619,7 +619,7 @@ export function removeDomain(app: string, host: string) {
 
 // VPSs (internal/cp/vps.go): a Linux box with root, placed once on one
 // machine, where it stays. People reach it through the dashboard's terminal or
-// `ccloud ssh`, both carried over its machine's own tunnel.
+// `meshly ssh`, both carried over its machine's own tunnel.
 export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
 
 export interface VPS {

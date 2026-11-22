@@ -24,7 +24,7 @@ import { inOrg, useCloud, useSession } from "../session";
 // copies (internal/cp/vpscopies.go), its machine sends every write within
 // seconds, and if that machine is offline for too long the VPS restarts on
 // another one with room from its newest copy (with none, it waits, losing
-// nothing). People reach it with the terminal on its page or `ccloud ssh`,
+// nothing). People reach it with the terminal on its page or `meshly ssh`,
 // over its machine's own tunnel. While it waits or moves, the page says in
 // plain words where its data is and that it is safe.
 
@@ -82,7 +82,7 @@ export function VPSHome() {
     <>
       <PageHeader
         title="VPS"
-        description="Linux machines with root access. Each one keeps its files through reboots, and opens in a terminal here or with ccloud ssh."
+        description="Linux machines with root access. Each one keeps its files through reboots, and opens in a terminal here or with meshly ssh."
         actions={
           <>
             <Button variant="secondary" asChild><Link to="/vps/keys"><KeyRound />SSH keys</Link></Button>
@@ -178,7 +178,7 @@ export function VPSNew() {
       <Card className="max-w-3xl">
         <CardBody className="p-5 sm:p-6">
           <form onSubmit={submit} noValidate className="flex flex-col gap-6">
-            <Field label="Name" htmlFor="vps-name" hint="Its hostname, and how you reach it: ccloud ssh NAME.">
+            <Field label="Name" htmlFor="vps-name" hint="Its hostname, and how you reach it: meshly ssh NAME.">
               <Input id="vps-name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-box" autoFocus autoComplete="off" spellCheck={false} />
             </Field>
 
@@ -218,7 +218,7 @@ export function VPSNew() {
                 <span className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Loading…</span>
               ) : keys.data?.length ? (
                 <p className="text-sm text-fg-2">
-                  Your {keys.data.length} key{keys.data.length > 1 ? "s" : ""} will log in as root with <code className="font-mono text-[12.5px]">ccloud ssh</code>.{" "}
+                  Your {keys.data.length} key{keys.data.length > 1 ? "s" : ""} will log in as root with <code className="font-mono text-[12.5px]">meshly ssh</code>.{" "}
                   <Link to="/vps/keys" className="text-link hover:underline">Manage keys</Link>
                 </p>
               ) : (
@@ -637,13 +637,13 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
   return null;
 }
 
-// cliDownloads are the ccloud builds a control plane may hand out, for
+// cliDownloads are the meshly builds a control plane may hand out, for
 // people's own computers (scripts/package-provider.sh).
 const cliDownloads: [string, string][] = [
-  ["ccloud-linux-amd64", "Linux"],
-  ["ccloud-macos-arm64", "Mac (Apple chip)"],
-  ["ccloud-macos-amd64", "Mac (Intel)"],
-  ["ccloud-windows-amd64.exe", "Windows"],
+  ["meshly-linux-amd64", "Linux"],
+  ["meshly-macos-arm64", "Mac (Apple chip)"],
+  ["meshly-macos-amd64", "Mac (Intel)"],
+  ["meshly-windows-amd64.exe", "Windows"],
 ];
 
 // Connect: how to log in from your own computer.
@@ -655,7 +655,7 @@ function Connect({ v }: { v: VPS }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Card>
-        <CardHeader title="With ccloud" description="It has no address of its own (it runs behind its machine's router), so ssh reaches it through the platform, over HTTPS." />
+        <CardHeader title="With meshly" description="It has no address of its own (it runs behind its machine's router), so ssh reaches it through the platform, over HTTPS." />
         <CardBody className="flex flex-col gap-4 p-5 pt-4">
           {keys === 0 && (
             <Notice tone="warn" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
@@ -665,37 +665,37 @@ function Connect({ v }: { v: VPS }) {
           {clis.length > 0 && (
             <div className="flex flex-col gap-1">
               <span className="text-sm text-fg-2">
-                1. Get ccloud for your computer:{" "}
+                1. Get meshly for your computer:{" "}
                 {clis.map(([file, label], i) => (
                   <span key={file}>{i > 0 && " · "}<a className="text-link hover:underline" href={`/download/${file}`}>{label}</a></span>
                 ))}
               </span>
               <span className="text-sm text-fg-3">
-                Save it as ccloud (ccloud.exe on Windows) in a folder on your PATH. On Linux and macOS, <code className="font-mono text-[12.5px]">chmod +x ccloud</code>; on a Mac, if it won't open, <code className="font-mono text-[12.5px]">xattr -d com.apple.quarantine ccloud</code>. ssh comes with all three.
+                Save it as meshly (meshly.exe on Windows) in a folder on your PATH. On Linux and macOS, <code className="font-mono text-[12.5px]">chmod +x meshly</code>; on a Mac, if it won't open, <code className="font-mono text-[12.5px]">xattr -d com.apple.quarantine meshly</code>. ssh comes with all three.
               </span>
             </div>
           )}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm text-fg-2">{clis.length > 0 ? "2" : "1"}. Log in once (no sudo: it is your own login):</span>
-            <CopyField prompt text={`ccloud login --server ${server} --email ${me?.user.email ?? "you@example.com"}`} />
+            <CopyField prompt text={`meshly login --server ${server} --email ${me?.user.email ?? "you@example.com"}`} />
           </div>
           <div className="flex flex-col gap-1.5">
             <span className="text-sm text-fg-2">{clis.length > 0 ? "3" : "2"}. Then, whenever you like:</span>
-            <CopyField prompt text={v.ssh?.command ?? `ccloud ssh ${v.name}`} />
+            <CopyField prompt text={v.ssh?.command ?? `meshly ssh ${v.name}`} />
           </div>
         </CardBody>
       </Card>
       <Card>
-        <CardHeader title="With plain ssh, scp and editors" description="Print a block for ~/.ssh/config with ccloud ssh config, or copy this one. VS Code's Remote-SSH works with it too." />
+        <CardHeader title="With plain ssh, scp and editors" description="Print a block for ~/.ssh/config with meshly ssh config, or copy this one. VS Code's Remote-SSH works with it too." />
         <CardBody className="flex flex-col gap-3 p-5 pt-4">
-          <CopyField prompt text={`ccloud ssh config ${v.name} >> ~/.ssh/config`} />
+          <CopyField prompt text={`meshly ssh config ${v.name} >> ~/.ssh/config`} />
           <CopyField text={v.ssh?.config ?? ""} label="Copy the config block" />
           <p className="text-sm text-fg-3">Then <code className="font-mono text-[12.5px]">ssh {v.name}.meshly</code>. Modern scp and sftp need sftp-server inside the VPS: <code className="font-mono text-[12.5px]">apt install openssh-sftp-server</code>.</p>
         </CardBody>
       </Card>
       {v.ssh?.known_host && (
         <Card>
-          <CardHeader title="Its host key" description="ccloud checks it for you. To check it yourself, compare it with the key ssh shows the first time." />
+          <CardHeader title="Its host key" description="meshly checks it for you. To check it yourself, compare it with the key ssh shows the first time." />
           <CardBody className="p-5 pt-4"><CopyField text={v.ssh.known_host} label="Copy the known_hosts line" /></CardBody>
         </Card>
       )}
@@ -755,7 +755,7 @@ export function SSHKeysPage() {
 
   return (
     <>
-      <PageHeader title="SSH keys" back={{ to: "/vps", label: "VPS" }} description="Every key here logs in to all your VPSs as root, with ccloud ssh. Only public keys: your private key never leaves your computer." />
+      <PageHeader title="SSH keys" back={{ to: "/vps", label: "VPS" }} description="Every key here logs in to all your VPSs as root, with meshly ssh. Only public keys: your private key never leaves your computer." />
       <Card>
         {keys.loading ? (
           <TableSkeleton rows={2} cols={4} />

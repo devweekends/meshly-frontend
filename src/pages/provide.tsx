@@ -168,8 +168,8 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
       <CardBody className="p-6">
         <StepList
           steps={[
-            ...(me?.downloads["ccloud-linux-amd64"]
-              ? [{ title: "Install the CLI", body: <CopyField prompt text={`curl -fsSL ${join.server}/download/ccloud-linux-amd64 -o /usr/local/bin/ccloud && chmod +x /usr/local/bin/ccloud`} label="Copy install command" /> }]
+            ...(me?.downloads["meshly-linux-amd64"]
+              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/meshly-linux-amd64 -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
               : []),
             {
               title: "Run the join command",

@@ -92,8 +92,8 @@ export function AccountPage() {
               title="Password"
               detail={
                 !methods ? null : methods.password
-                  ? "Set. The desktop app and the ccloud CLI log in with it."
-                  : "Not set. The desktop app and the ccloud CLI need one to log in."
+                  ? "Set. The desktop app and the meshly CLI log in with it."
+                  : "Not set. The desktop app and the meshly CLI need one to log in."
               }
               action={
                 methods && (
