@@ -1,6 +1,7 @@
 import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { peekNext } from "../lib/next";
 import { api, OrgRole, PendingSignin } from "../api";
 import { Wordmark } from "../components/logo";
 import { ProviderButtons, ProviderLogo, providerName, signinNotes, useProviders } from "../components/signin";
@@ -201,7 +202,7 @@ export function Signup() {
       const body = pending ? { name, role, org } : { name, email, password, role, org };
       await api("/api/v1/auth/signup", { method: "POST", body });
       await refresh();
-      nav(invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy");
+      nav(peekNext() ?? (invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy"));
     } catch (e) {
       setErr((e as Error).message);
     }

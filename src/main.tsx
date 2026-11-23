@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./index.css";
 import { Logo } from "./components/logo";
@@ -23,13 +23,21 @@ import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs
 import { AddBuilder, AdminBuilders } from "./pages/builders";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 import { NotFound } from "./pages/notfound";
+import { ActivatePage } from "./pages/activate";
+import { clearNext, peekNext, rememberNext } from "./lib/next";
 
 // Home: visitors see the landing page; an organization's admin lands on its
 // overview, a server maintainer on their servers, a member on their apps, and
 // in the community cloud the role picks.
 function Home() {
   const { me } = useSession();
+  // A page opened before signing in (such as /activate) comes first.
+  const next = me ? peekNext() : null;
+  useEffect(() => {
+    if (next) clearNext();
+  }, [next]);
   if (!me) return <Landing />;
+  if (next) return <Navigate to={next} replace />;
   const u = me.user;
   if (runsOrg(u)) return <Navigate to="/org" replace />;
   if (maintainsServers(u)) return <Navigate to="/servers" replace />;
@@ -41,8 +49,12 @@ function Home() {
 // credits).
 function Guard({ admin, org, maintainer, community, children }: { admin?: boolean; org?: boolean; maintainer?: boolean; community?: boolean; children: JSX.Element }) {
   const { me, loading } = useSession();
+  const loc = useLocation();
   if (loading) return <Splash />;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) {
+    rememberNext(loc.pathname + loc.search); // back here once signed in
+    return <Navigate to="/login" replace />;
+  }
   const u = me.user;
   if ((admin && !u.is_admin) || (org && !runsOrg(u)) || (maintainer && !maintainsServers(u)) || (community && inOrg(u)))
     return <Navigate to="/" replace />;
@@ -86,6 +98,7 @@ function App() {
       <Route path="/vps/:name" element={<Guard><VPSPage /></Guard>} />
       <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
       <Route path="/account" element={<Guard><AccountPage /></Guard>} />
+      <Route path="/activate" element={<Guard><ActivatePage /></Guard>} />
       <Route path="/provide" element={<Guard community><ProvideHome /></Guard>} />
       <Route path="/provide/add" element={<Guard community><AddMachine /></Guard>} />
       <Route path="/provide/:id" element={<Guard community><MachinePage /></Guard>} />
