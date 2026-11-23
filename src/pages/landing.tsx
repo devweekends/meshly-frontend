@@ -205,7 +205,7 @@ function HowItWorks() {
       visual: (
         <div className="rounded-lg border border-border bg-[#0a0a0a] px-3.5 py-3 font-mono text-[12px] leading-5 text-[#a3a3a3]">
           <span className="text-[#5c5c5c]">$ </span>
-          <span className="text-[#ededed]">sudo ccloud join --key sk_4f0b…</span>
+          <span className="text-[#ededed]">sudo meshly join --key sk_4f0b…</span>
           <div>CPU cores to share [7.2]: <span className="text-[#ededed]">6</span></div>
           <div className="text-[#3cc18f]">joined: it now shows in the dashboard</div>
         </div>
@@ -417,7 +417,7 @@ function ShareLaptop() {
   );
 }
 
-// The terminal shows what ccloud join really prints (cmd/ccloud).
+// The terminal shows what meshly join really prints (cmd/meshly).
 function Terminal() {
   const dim = "text-[#7a7a7a]", ink = "text-[#ededed]";
   return (
@@ -427,7 +427,7 @@ function Terminal() {
         root@lab-server-1
       </div>
       <pre className="whitespace-pre-wrap px-5 py-4 font-mono text-[12.5px] leading-[22px] text-[#a3a3a3] [overflow-wrap:anywhere]">
-        <span className="text-[#5c5c5c]">$ </span><span className={ink}>sudo ccloud join --server https://cloud.example.com --key sk_4f0b9a2e71c3</span>{"\n"}
+        <span className="text-[#5c5c5c]">$ </span><span className={ink}>sudo meshly join --server https://cloud.example.com --key sk_4f0b9a2e71c3</span>{"\n"}
         This server has 8 cores and 31.3 GB of memory. It can share up to 7.2 cores and 28.2 GB; the rest stays for the system.{"\n"}
         CPU cores to share [7.2]: <span className={ink}>6</span>{"\n"}
         Memory to share, in GB [28.2]: <span className={ink}>24</span>{"\n"}
@@ -524,7 +524,7 @@ const faqs: [string, ReactNode][] = [
   ["Can a machine's owner see my app?", "Apps run in isolated containers, but the owner of a machine has root on it, so environment variables are visible to them. Keep secrets out of community deployments, or deploy those apps on your organization's own servers."],
   ["What happens when a machine goes offline?", "A machine counts as offline after 30 seconds without checking in. A spot app restarts on another machine, a standby app's warm copy takes over in about 17 seconds, and an active app keeps serving from its other copies."],
   ["What can I deploy?", "Any public container image that listens on a port: an API, a website, a small service. The sizes go from small (¼ core, 256 MB) to large (1 core, 1 GB), and a custom size can be anything from 0.1 core and 128 MB up to 16 cores and 64 GB."],
-  ["Which machines can share capacity?", "Windows laptops and PCs, through the Meshly desktop app (it runs the agent in WSL), and Linux servers with Podman and systemd, through the ccloud command."],
+  ["Which machines can share capacity?", "Windows laptops and PCs, through the Meshly desktop app (it runs the agent in WSL), and Linux servers with Podman and systemd, through the meshly command."],
   ["What does it cost?", "In the community cloud, an app spends 1 credit a minute for each unit it reserves, and new community accounts start with 500 credits. You earn credits by sharing a machine. Inside an organization, apps cost nothing."],
 ];
 

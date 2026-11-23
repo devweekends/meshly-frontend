@@ -58,7 +58,7 @@ function ServerKeyCard({ description }: { description: string }) {
             steps={[
               {
                 title: "Install the CLI",
-                body: me?.downloads["ccloud-linux-amd64"] ? <CopyField prompt text={d.download} label="Copy install command" /> : <p className="text-fg-3">This control plane has no CLI to download yet: build it with scripts/package-provider.sh.</p>,
+                body: me?.downloads["meshly-linux-amd64"] ? <CopyField prompt text={d.download} label="Copy install command" /> : <p className="text-fg-3">This control plane has no CLI to download yet: build it with scripts/package-provider.sh.</p>,
               },
               { title: <>Join {d.org_name} with your key</>, body: <CopyField prompt text={d.join_command} label="Copy join command" /> },
             ]}

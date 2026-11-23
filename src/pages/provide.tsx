@@ -104,7 +104,7 @@ export function AddMachine() {
       <div className="flex max-w-3xl flex-col gap-6">
         <ChoiceCards value={kind} onChange={setKind} label="Kind of machine">
           <ChoiceCard value="laptop" icon={<Laptop />} title="A Windows laptop or PC" description="The desktop app sets everything up and shows live graphs." />
-          <ChoiceCard value="server" icon={<Server />} title="A Linux server" description="One command with the CLI; runs as a system service." />
+          <ChoiceCard value="server" icon={<Server />} title="A Linux computer or server" description="One command; you allow it in the browser. Runs as a system service." />
         </ChoiceCards>
         {kind === "laptop" && (
           <Card>
@@ -130,9 +130,23 @@ export function AddMachine() {
           </Card>
         )}
         {kind === "server" && !join && (
+          // One command (decision 0034): it installs Podman and meshly, asks how
+          // much to share, and opens the browser to allow the computer as yours.
+          <Card>
+            <CardHeader title="Run this on the computer" description="In its terminal. It installs Podman and the meshly command, asks how much to share, then opens your browser (or shows a link and a code, for a server with no screen) so you allow it as yours." />
+            <CardBody className="flex flex-col gap-3">
+              <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sudo sh`} label="Copy install command" />
+              <p className="text-sm text-fg-3">
+                Linux on x86-64 with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like. Read it first if you like:{" "}
+                <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.
+              </p>
+            </CardBody>
+          </Card>
+        )}
+        {kind === "server" && !join && (
           <Card>
             <form onSubmit={promise}>
-              <CardHeader title="Promise capacity" description="Say how much this server shares. The agent checks it against what the server really has and never shares more." />
+              <CardHeader title="Or with a one-time key" description="For a script, or a server where nobody can open a browser: say how much it shares here, and run the command it gives you. The agent checks it against what the server really has and never shares more." />
               <CardBody className="flex flex-col gap-4">
                 <Field label="Name" htmlFor="srv-name">
                   <Input id="srv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="lab-server-1" required autoComplete="off" spellCheck={false} />
@@ -168,8 +182,8 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
       <CardBody className="p-6">
         <StepList
           steps={[
-            ...(me?.downloads["ccloud-linux-amd64"]
-              ? [{ title: "Install the CLI", body: <CopyField prompt text={`curl -fsSL ${join.server}/download/ccloud-linux-amd64 -o /usr/local/bin/ccloud && chmod +x /usr/local/bin/ccloud`} label="Copy install command" /> }]
+            ...(me?.downloads["meshly-linux-amd64"]
+              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/meshly-linux-amd64 -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
               : []),
             {
               title: "Run the join command",

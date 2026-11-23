@@ -193,6 +193,9 @@ export interface Copy {
   health?: "starting" | "healthy" | "unhealthy"; // its health checks; absent from older agents
   health_error?: string; // the last failed check, e.g. "GET /healthz: 500"
   restarts?: number; // restarts for failing its checks
+  // The ports its app listens on inside the container, as its machine last saw
+  // them (decision 0032); absent while not known. loopback: on 127.0.0.1 only.
+  listening?: { port: number; loopback?: boolean }[];
 }
 
 // How the agent checks that a copy works, not only runs. Restarted after
@@ -616,7 +619,7 @@ export function removeDomain(app: string, host: string) {
 
 // VPSs (internal/cp/vps.go): a Linux box with root, placed once on one
 // machine, where it stays. People reach it through the dashboard's terminal or
-// `ccloud ssh`, both carried over its machine's own tunnel.
+// `meshly ssh`, both carried over its machine's own tunnel.
 export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
 
 export interface VPS {
