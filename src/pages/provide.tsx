@@ -314,18 +314,18 @@ export function MachinePage({ server }: { server?: boolean }) {
             <Card>
               <CardHeader title="CPU" description="Share of the whole machine" />
               <CardBody>
-                <LineChart label="CPU, whole machine and apps" unit="%" max={100} window={win} refetching={m.busy && !!m.data} format={(v) => `${Math.round(v)}`} series={[
+                <LineChart label="CPU, whole machine, and apps and VPSs" unit="%" max={100} window={win} refetching={m.busy && !!m.data} format={(v) => `${Math.round(v)}`} series={[
                   { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.cpu_pct]) },
-                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
+                  { label: "Apps and VPSs", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
                 ]} />
               </CardBody>
             </Card>
             <Card>
               <CardHeader title="Memory" description="Gigabytes in use" />
               <CardBody>
-                <LineChart label="Memory in GB, whole machine and apps" unit=" GB" window={win} refetching={m.busy && !!m.data} series={[
+                <LineChart label="Memory in GB, whole machine, and apps and VPSs" unit=" GB" window={win} refetching={m.busy && !!m.data} series={[
                   { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.mem_mb / 1024]) },
-                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
+                  { label: "Apps and VPSs", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
                 ]} />
               </CardBody>
             </Card>
