@@ -682,6 +682,7 @@ export interface VPS {
   copies: VPSCopies;
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
+  snapshots?: VPSSnapshots; // its page only (decision 0039)
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
 }
@@ -697,6 +698,27 @@ export interface VPSPorts {
 // How a VPS boots (decision 0035): with systemd, services enabled in it start by
 // themselves at every boot; basic, Meshly's own init runs rc.local, cron and the
 // startup command. Its machine keeps the startup command running either way.
+// Snapshots (internal/cp/vpssnapshots.go, decision 0039): its disk as it was
+// at one moment, to roll it back to.
+export interface VPSSnapshot {
+  id: string;
+  name?: string;
+  daily?: boolean;
+  state: "pending" | "ready" | "failed"; // pending: its machine is sending the copy it holds
+  error?: string;
+  created: number;
+  taken_at?: number; // the moment it holds
+}
+
+export interface VPSSnapshots {
+  on: boolean; // this platform keeps copies, so it can keep snapshots
+  daily: boolean; // one a day, the last `keep` kept
+  max: number; // snapshots of one's own
+  keep: number; // daily ones kept
+  bytes: number; // its copies and snapshots, sealed, in storage
+  list: VPSSnapshot[];
+}
+
 export interface VPSBoot {
   mode?: "systemd" | "basic" | "rescue" | ""; // as its machine last said ("" before it first ran)
   startup?: string; // the command its owner wants kept running (its page only)

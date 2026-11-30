@@ -2,7 +2,7 @@ import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareT
 import { FormEvent, lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
 import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -456,7 +456,8 @@ export function VPSPage() {
           It is stopped on {v.machine} while it sends everything it has saved; then it starts on {v.copies.moving_to} from that copy. Nothing is lost.
         </Notice>
       )}
-      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"}
+        onSmaller={() => setTab("settings")} onStop={() => power("stop")} />}
       {v?.boot.rescue && (
         <Notice tone="warn" title="Rescue mode"
           action={<Button size="sm" variant="secondary" onClick={() => setTab("settings")}>Leave rescue mode</Button>}>
@@ -499,7 +500,7 @@ export function VPSPage() {
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["snapshots", "Snapshots"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -517,6 +518,9 @@ export function VPSPage() {
         </TabPanel>
         <TabPanel value="ports" className="flex flex-col gap-4 pt-4">
           {v && <Ports v={v} onChanged={r.reload} />}
+        </TabPanel>
+        <TabPanel value="snapshots" className="flex flex-col gap-4 pt-4">
+          {v && <Snapshots v={v} onChanged={r.reload} />}
         </TabPanel>
         <TabPanel value="usage" className="flex flex-col gap-4 pt-4">
           {v && tab === "usage" && <Usage v={v} />}
@@ -548,6 +552,7 @@ export function VPSPage() {
         </TabPanel>
         <TabPanel value="settings" className="flex flex-col gap-4 pt-4">
           {v && !gone && <BootCard v={v} name={name} onChanged={r.reload} />}
+          {v && !gone && paid && <PriceCard v={v} />}
           {v && !gone && <SizeCard v={v} name={name} onChanged={r.reload} />}
           {v && !gone && <RescueCard v={v} name={name} onChanged={r.reload} />}
           {v?.copies.on && !gone && (
@@ -752,6 +757,145 @@ function SetupState({ v }: { v: VPS }) {
   return null;
 }
 
+// Snapshots (decision 0039): its disk as it was at one moment, to roll it
+// back to. Taking one asks its machine for a copy at once.
+function Snapshots({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState("");
+  const sn = v.snapshots;
+  if (!sn) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
+  if (!sn.on)
+    return (
+      <Card>
+        <EmptyState icon={<HardDrive />} title="No snapshots on this platform"
+          description="Snapshots are kept with VPSs' copies, and this platform keeps none." />
+      </Card>
+    );
+  const own = sn.list.filter((x) => !x.daily && x.state !== "failed").length;
+  const canTake = (v.status === "running" || v.status === "stopped") && !v.copies.moving_to;
+  const call = async (what: string, path: string, method: string, body: unknown, done: string) => {
+    setBusy(what);
+    try {
+      await api<VPS>(vpsPath(v.name, path), { method, body });
+      toast.success(done);
+      onChanged();
+      return true;
+    } catch (e) {
+      toast.error((e as Error).message);
+      return false;
+    } finally {
+      setBusy("");
+    }
+  };
+  const take = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await call("take", "/snapshots", "POST", { name }, `Taking a snapshot: ${v.machine} sends a copy of its disk now`)) setName("");
+  };
+  const label = (x: VPSSnapshot) => x.name || when(x.taken_at || x.created);
+  const rollBack = async (x: VPSSnapshot) => {
+    const ok = await confirm({
+      title: `Roll ${v.name} back to ${label(x)}?`,
+      description: `It restarts with its disk exactly as it was then (${when(x.taken_at!)}). Everything it wrote since is gone from it. The disk it has now stays aside on ${v.machine} for a day, just in case.`,
+      confirmLabel: "Roll back",
+      destructive: true,
+    });
+    if (ok) call(`back-${x.id}`, `/snapshots/${x.id}/restore`, "POST", undefined, `${v.name} is rolling back: it restarts in a moment`);
+  };
+  const remove = async (x: VPSSnapshot) => {
+    const ok = await confirm({ title: `Delete the snapshot ${label(x)}?`, description: "You can't roll back to it any more.", confirmLabel: "Delete", destructive: true });
+    if (ok) call(`del-${x.id}`, `/snapshots/${x.id}`, "DELETE", undefined, "Snapshot deleted");
+  };
+  return (
+    <>
+      <Card className="max-w-3xl">
+        <CardHeader title="Snapshots"
+          description="A snapshot keeps its whole disk as it is right now. If something goes wrong later, roll back to it: the VPS restarts exactly as it was then." />
+        <CardBody className="flex flex-col gap-4 p-5 pt-3">
+          <form onSubmit={take} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Field label="Name" optional htmlFor="snap-name">
+                <Input id="snap-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="before the upgrade" maxLength={60} />
+              </Field>
+            </div>
+            <Button type="submit" disabled={!!busy || !canTake || own >= sn.max}><Plus />{busy === "take" ? "Taking…" : "Take a snapshot"}</Button>
+          </form>
+          {!canTake && <p className="text-sm text-fg-3">Snapshots can be taken while it runs or is stopped, with its machine online.</p>}
+          {own >= sn.max && <p className="text-sm text-fg-3">It keeps {sn.max} snapshots of your own at most: delete one to take another.</p>}
+          <label className="flex items-start gap-3 text-sm">
+            <Switch aria-label="A snapshot every day" className="mt-0.5" checked={sn.daily} disabled={busy === "daily"}
+              onCheckedChange={(on) => call("daily", "/settings", "PUT", { daily_snapshots: on }, on ? "A snapshot every day, from now on" : "Daily snapshots off")} />
+            <span>
+              <span className="font-medium">A snapshot every day</span>
+              <span className="block text-fg-3">The last {sn.keep} are kept, and older ones let go.</span>
+            </span>
+          </label>
+        </CardBody>
+      </Card>
+      <Card className="max-w-3xl">
+        {sn.list.length === 0 ? (
+          <EmptyState icon={<HardDrive />} title="No snapshots yet" description="Take one before a big change, such as an upgrade." />
+        ) : (
+          <ul aria-label="Snapshots" className="divide-y divide-border">
+            {sn.list.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex items-center gap-2 text-sm font-medium [overflow-wrap:anywhere]">{label(x)}{x.daily && <Tag>daily</Tag>}</span>
+                  <span className="text-sm text-fg-3">
+                    {x.state === "pending" ? (
+                      <span className="flex items-center gap-1.5"><Spinner />Its machine is sending a copy…</span>
+                    ) : x.state === "failed" ? (
+                      <span className="text-bad-fg">{x.error || "It failed"}</span>
+                    ) : (
+                      <span title={when(x.taken_at!)}>Its disk as it was {ago(x.taken_at!)}</span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  {x.state === "ready" && (
+                    <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => rollBack(x)}><RotateCcw />Roll back</Button>
+                  )}
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => remove(x)}><Trash2 />Delete</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <p className="max-w-3xl text-sm text-fg-3">
+        Free for now: up to {sn.max} of your own, and the last {sn.keep} daily ones. Its copies and snapshots take{" "}
+        {mem(Math.max(1, Math.round(sn.bytes / (1 << 20))))} in storage, sealed with its own key.
+      </p>
+    </>
+  );
+}
+
+// PriceCard: what it costs in each state (decision 0040).
+function PriceCard({ v }: { v: VPS }) {
+  const rows: [string, string][] = [
+    ["Running", `${v.units} credit${v.units > 1 ? "s" : ""} a minute (its size: ${cores(v.cpu_milli)} vCPU, ${mem(v.mem_mb)} memory)`],
+    ["Stopped", "Free. Its disk and copies are kept."],
+    ["Waiting for a machine with room", "Free."],
+    ["Moving to another machine", "Free until it runs there."],
+    ["Snapshots", `Free for now: up to ${v.snapshots?.max ?? 7} of your own, and the last ${v.snapshots?.keep ?? 7} daily ones.`],
+  ];
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="What it costs" description="Credits are spent per minute, only while it runs." />
+      <CardBody className="p-5 pt-3">
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">
+          {rows.map(([k, val]) => (
+            <div key={k} className="contents">
+              <dt className="font-medium text-fg-2">{k}</dt>
+              <dd className="text-fg-3">{val}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardBody>
+    </Card>
+  );
+}
+
 // SizeCard: more or less CPU and memory (decision 0038). Its machine changes
 // it at once, without a restart; a bigger size needs room there.
 function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
@@ -847,22 +991,31 @@ function RescueCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: (
 }
 
 // StateNotice says what its state means for the person, in words.
-function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving: boolean }) {
+function StateNotice({ v, onMove, moving, onSmaller, onStop }: { v: VPS; onMove: () => void; moving: boolean; onSmaller: () => void; onStop: () => void }) {
   const restoring = v.copies.on && (v.copies.seq ?? 0) > 0;
   switch (v.status) {
     case "waiting": {
       const c = v.copies;
+      // Its choices while it waits (decision 0040): a smaller size fits more
+      // machines; stopping ends the wait. Waiting costs nothing either way.
+      const choices = (
+        <>
+          <Button size="sm" variant="secondary" onClick={onSmaller}>Pick a smaller size</Button>
+          <Button size="sm" variant="ghost" onClick={onStop}>Stop waiting</Button>
+        </>
+      );
       if (!restoring)
         return (
-          <Notice tone="warn" title="Waiting for a machine with room">
-            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.
+          <Notice tone="warn" title="Waiting for a machine with room" action={choices}>
+            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free. Waiting costs nothing.
           </Notice>
         );
       return (
-        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe.">
+        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe." action={choices}>
           {c.newest_on
             ? <>Its newest disk is on {c.newest_on}{c.newest_on_status !== "online" ? ", which is offline" : ""}. When {c.newest_on} is back with room, your VPS continues there from that disk and loses nothing. If another machine with room comes first, it starts there from its copy{savedAt(v) ? ` saved ${ago(savedAt(v))}` : ""}.</>
-            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}
+            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}{" "}
+          Waiting costs nothing.
         </Notice>
       );
     }
