@@ -649,8 +649,21 @@ export interface VPS {
   host_key?: string;
   disk_mb: number;
   copies: VPSCopies;
+  boot: VPSBoot;
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
+}
+
+// How a VPS boots (decision 0035): with systemd, services enabled in it start by
+// themselves at every boot; basic, Meshly's own init runs rc.local, cron and the
+// startup command. Its machine keeps the startup command running either way.
+export interface VPSBoot {
+  mode?: "systemd" | "basic" | ""; // as its machine last said ("" before it first ran)
+  startup?: string; // the command its owner wants kept running (its page only)
+  failed_units?: string[]; // systemd services that failed since it last started
+  note?: string; // why it boots basic when it could have systemd
+  machine_systemd: boolean; // its machine can start a VPS with systemd
+  installing?: boolean; // its machine is installing systemd into its disk
 }
 
 // A VPS's copies (internal/cp/vpscopies.go): its disk, sent by its machine

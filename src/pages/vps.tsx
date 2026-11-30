@@ -451,6 +451,11 @@ export function VPSPage() {
       {v && v.status === "running" && recentMove(v) && (
         <Notice tone="info" title={`It moved ${ago(recentMove(v)!.at)}`}>{recentMove(v)!.what.replace(/^moved by [^:]+: /, "")}.</Notice>
       )}
+      {v && v.status === "running" && (v.boot.failed_units?.length ?? 0) > 0 && (
+        <Notice tone="warn" title={v.boot.failed_units!.length === 1 ? "A service failed after it started" : "Some services failed after it started"}>
+          {v.boot.failed_units!.join(", ")}. In its terminal, <code className="font-mono text-[12.5px]">systemctl status {v.boot.failed_units![0]}</code> says why.
+        </Notice>
+      )}
       {v?.copies.throttled && v.status === "running" && (
         <Notice tone="info" title="Its disk is slowed to keep up">
           Its machine's upload can't keep up with what it writes: {bytes(v.copies.backlog_bytes ?? 0)} waits to be sent
@@ -508,6 +513,7 @@ export function VPSPage() {
           </Card>
         </TabPanel>
         <TabPanel value="settings" className="flex flex-col gap-4 pt-4">
+          {v && !gone && <BootCard v={v} name={name} onChanged={r.reload} />}
           {v?.copies.on && !gone && (
             <Card className="max-w-3xl">
               <CardHeader title="When its machine goes offline" />
@@ -524,6 +530,14 @@ export function VPSPage() {
                     </span>
                   </span>
                 </label>
+                <div className="mt-4 text-sm">
+                  <span className="font-medium">What a move keeps</span>
+                  <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-5 text-fg-3">
+                    <li>Its files, its name, its SSH host key and its settings. After a sudden machine failure, {lossText(v)} can be missing; a move you ask for loses nothing.</li>
+                    <li>It starts again there, as after a reboot: services enabled in it and its startup command start by themselves. Open connections and whatever was only in memory are gone.</li>
+                    <li>Its outgoing internet address becomes the new machine's.</li>
+                  </ul>
+                </div>
               </CardBody>
             </Card>
           )}
@@ -578,6 +592,90 @@ export function VPSPage() {
   );
 }
 
+// BootCard: what starts when it boots (decision 0035). With systemd, the
+// services enabled in it; either way, the startup command its machine keeps
+// running. A VPS without systemd can have it turned on.
+function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const saved = v.boot.startup ?? "";
+  const [cmd, setCmd] = useState(saved);
+  const [busy, setBusy] = useState("");
+  const mode = v.boot.mode;
+  const canTurnOn = mode === "basic" && v.boot.machine_systemd && v.machine_status === "online" &&
+    (v.status === "running" || v.status === "stopped") && !v.copies.moving_to;
+
+  const save = async () => {
+    setBusy("save");
+    try {
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body: { startup: cmd } });
+      toast.success(cmd.trim() ? "Saved: it runs now, and at every boot" : "Startup command removed");
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const turnOn = async () => {
+    const ok = await confirm({
+      title: `Turn on systemd for ${name}?`,
+      description: `It stops while ${v.machine} installs systemd, cron and dbus from ${v.image_label}'s own packages (a minute or two), then starts again with systemd. From then on, services you enable start by themselves at every boot. If they can't be installed, it runs as before.`,
+      confirmLabel: "Turn on systemd",
+    });
+    if (!ok) return;
+    setBusy("systemd");
+    try {
+      await api<VPS>(vpsPath(name, "/systemd"), { method: "POST" });
+      toast.success(`${name} is installing systemd`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Start programs by themselves" description="What starts when it boots: after a reboot, and after it moves to another machine." />
+      <CardBody className="flex flex-col gap-4 p-5 pt-3">
+        {v.boot.installing ? (
+          <p className="flex items-center gap-2 text-sm text-fg-2"><Spinner />Installing systemd…</p>
+        ) : mode === "systemd" ? (
+          <p className="text-sm text-fg-2">
+            It starts with <strong>systemd</strong>, like any Linux server: services you enable with{" "}
+            <code className="font-mono text-[12.5px]">systemctl enable --now NAME</code> start by themselves at every boot.
+          </p>
+        ) : mode === "basic" ? (
+          <div className="flex flex-col gap-3 text-sm text-fg-2">
+            <p>
+              It starts without systemd: Meshly's own small init runs <code className="font-mono text-[12.5px]">/etc/rc.local</code>, cron and the
+              startup command below. Turn systemd on to use <code className="font-mono text-[12.5px]">systemctl enable</code> as on any server.
+            </p>
+            {canTurnOn ? (
+              <div><Button variant="secondary" onClick={turnOn} disabled={!!busy}>{busy === "systemd" ? "Turning on…" : "Turn on systemd"}</Button></div>
+            ) : !v.boot.machine_systemd ? (
+              <p className="text-fg-3">Its machine can't start a VPS with systemd (that needs Podman on cgroup v2). The startup command still runs.</p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-fg-3">Its machine says how it boots once it runs.</p>
+        )}
+        {v.boot.note && !v.boot.installing && <Notice tone="info">{v.boot.note}</Notice>}
+        <Field label="Startup command" optional htmlFor="vps-startup"
+          hint="Kept running: started at every boot and after a move, and again 3 seconds after it stops. It runs as root, in /root, with a login shell. Its output: journalctl -u meshly-startup with systemd, /var/log/meshly-startup.log without.">
+          <Textarea id="vps-startup" value={cmd} onChange={(e) => setCmd(e.target.value)} rows={2} placeholder="cd /root/app && npm start"
+            spellCheck={false} className="font-mono text-[12.5px]" />
+        </Field>
+        <div className="flex justify-end">
+          <Button onClick={save} disabled={!!busy || cmd.trim() === saved.trim()}>{busy === "save" ? "Saving…" : "Save"}</Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
 // StateNotice says what its state means for the person, in words.
 function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving: boolean }) {
   const restoring = v.copies.on && (v.copies.seq ?? 0) > 0;
@@ -599,6 +697,12 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
       );
     }
     case "creating":
+      if (v.boot.installing)
+        return (
+          <Notice tone="info" title="Installing systemd">
+            It is stopped while {v.machine} installs systemd, cron and dbus from {v.image_label}'s own packages. It starts again, with systemd, in a minute or two.
+          </Notice>
+        );
       if (v.copies.continues)
         return <Notice tone="info" title="Continuing from its own disk">{v.machine} keeps its newest disk, so your VPS continues there from it and loses nothing.</Notice>;
       return restoring
