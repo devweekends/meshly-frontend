@@ -1,7 +1,7 @@
 import { Check, Globe, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { addDomain, ApiError, checkDomain, Domain, listDomains, removeDomain } from "../api";
+import { ApiError, appDomainCalls, Domain, DomainCalls } from "../api";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
@@ -17,7 +17,10 @@ import { useSession } from "../session";
 // Custom domains (internal/cp/domains.go): an app's owner adds a name such as
 // shop.example.com, proves it is theirs with a TXT record and points it here.
 // Once verified, the name serves the app over HTTPS with its own certificate.
-// Each name has one owner: the first account to verify it.
+// Each name has one owner: the first account to verify it. A shared VPS port
+// can have them too (vpsdomains.go): what = "port".
+
+type Served = "app" | "port";
 
 const statusLabel: Record<Domain["status"], string> = {
   pending: "Waiting for DNS",
@@ -25,11 +28,11 @@ const statusLabel: Record<Domain["status"], string> = {
   taken: "In use by another account",
 };
 
-const removeText: Record<Domain["status"], string> = {
+const removeText = (what: Served): Record<Domain["status"], string> => ({
   pending: "Its DNS records are no longer checked. You can delete them at your DNS provider.",
-  verified: "It stops serving this app at once. If you add it again later, it gets a new TXT value to set.",
+  verified: `It stops serving this ${what} at once. If you add it again later, it gets a new TXT value to set.`,
   taken: "Your claim is dropped. The domain stays with the account that connected it.",
-};
+});
 
 // What the API answers to every domain call when the server has no domain target.
 const isOff = (message: string) => message.includes("custom domains are off");
@@ -43,16 +46,21 @@ const hostOf = (s: string) => s.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").r
 const looksRoot = (host: string) => host.split(".").length === 2;
 const ipType = (ip: string) => (ip.includes(":") ? "AAAA" : "A");
 
-// Domains: the app's custom domains, the records each one still needs, and a
-// form to add another. Services only: a job has no address to serve.
+// Domains: the app's custom domains. Services only: a job has no address to serve.
 export function Domains({ name }: { name: string }) {
+  return <DomainList calls={appDomainCalls(name)} what="app" />;
+}
+
+// DomainList: custom domains, the records each one still needs, and a form to
+// add another.
+export function DomainList({ calls, what, title = "Custom domains" }: { calls: DomainCalls; what: Served; title?: string }) {
   const { me } = useSession();
   // Whether this server serves custom domains over HTTPS (an older one doesn't say).
   const https = me?.domains?.https ?? true;
   // Every 10 seconds while a claim waits for DNS, so a found record shows up
   // soon; otherwise every minute, for new certificates and lapsed records.
   const [waiting, setWaiting] = useState(false);
-  const list = usePoll(() => listDomains(name), waiting ? 10000 : 60000, [name]);
+  const list = usePoll(() => calls.list(), waiting ? 10000 : 60000, [calls.key]);
   const domains = list.data ?? [];
   const pending = domains.some((x) => x.status === "pending");
   useEffect(() => setWaiting(pending), [pending]);
@@ -66,7 +74,7 @@ export function Domains({ name }: { name: string }) {
     setErr("");
     setAdding(true);
     try {
-      const x = await addDomain(name, h);
+      const x = await calls.add(h);
       setHost("");
       if (x.status === "verified") toast.success(`${x.host} is connected`, { description: "Its TXT record was already in place." });
       else toast.success(`${x.host} was added`, { description: "Now create its DNS records." });
@@ -82,8 +90,8 @@ export function Domains({ name }: { name: string }) {
   return (
     <Card>
       <CardHeader
-        title="Custom domains"
-        description="Serve this app at a domain you own, over HTTPS. A TXT record proves the domain is yours, and a CNAME or A record sends its visitors here."
+        title={title}
+        description={`Serve this ${what} at a domain you own, over HTTPS. A TXT record proves the domain is yours, and a CNAME or A record sends its visitors here.`}
       />
       {list.loading ? (
         <CardBody className="flex flex-col gap-3" aria-busy="true">
@@ -109,12 +117,12 @@ export function Domains({ name }: { name: string }) {
               <Notice title="Custom domains don't serve visitors here yet">
                 You can add and verify a domain now. It starts serving, with its own certificate, once HTTPS for custom domains is switched on here.
                 {me?.user.is_admin && (
-                  <> Switch it on with the control plane's <code className="font-mono text-[12.5px]">-domains-https</code> and <code className="font-mono text-[12.5px]">-piko-proxy</code> flags.</>
+                  <> Switch it on with the control plane's <code className="font-mono text-[12.5px]">-domains-https</code> flag{what === "app" && <> and <code className="font-mono text-[12.5px]">-piko-proxy</code></>}.</>
                 )}
               </Notice>
             )}
             <form onSubmit={add} noValidate>
-              <Field label="Domain" htmlFor="domain-host" error={err} hint="A name you own, such as shop.example.com or example.com. Up to 10 for each app.">
+              <Field label="Domain" htmlFor="domain-host" error={err} hint={`A name you own, such as shop.example.com or example.com. Up to 10 for each ${what === "app" ? "app" : "VPS"}.`}>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input id="domain-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="shop.example.com" aria-invalid={!!err || undefined}
                     className="font-mono text-[13px] sm:max-w-sm" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} />
@@ -126,7 +134,7 @@ export function Domains({ name }: { name: string }) {
           </CardBody>
           {domains.length ? (
             <ul aria-label="Custom domains" className="divide-y divide-border border-t border-border">
-              {domains.map((x) => <DomainItem key={x.host} app={name} x={x} https={https} onChange={list.reload} />)}
+              {domains.map((x) => <DomainItem key={x.host} calls={calls} what={what} x={x} https={https} onChange={list.reload} />)}
             </ul>
           ) : (
             <EmptyState icon={<Globe />} title="No custom domains yet" description="Add one above to get the DNS records to create." className="border-t border-border py-10" />
@@ -138,13 +146,13 @@ export function Domains({ name }: { name: string }) {
 }
 
 // DomainItem: one domain, its state, and what to do next.
-function DomainItem({ app, x, https, onChange }: { app: string; x: Domain; https: boolean; onChange: () => void }) {
+function DomainItem({ calls, what, x, https, onChange }: { calls: DomainCalls; what: Served; x: Domain; https: boolean; onChange: () => void }) {
   const confirm = useConfirm();
   const [busy, setBusy] = useState<"" | "check" | "remove">("");
   const check = async () => {
     setBusy("check");
     try {
-      const y = await checkDomain(app, x.host);
+      const y = await calls.check(x.host);
       if (y.status === "verified" && !y.error) toast.success(`${y.host} is connected`);
       else if (y.status === "verified") toast(`${y.host} is still connected`, { description: y.error });
       else if (y.status === "taken") toast.error(`${y.host} is in use by another account`);
@@ -157,11 +165,11 @@ function DomainItem({ app, x, https, onChange }: { app: string; x: Domain; https
     onChange();
   };
   const remove = async () => {
-    const ok = await confirm({ title: `Remove ${x.host}?`, description: removeText[x.status], confirmLabel: "Remove domain", destructive: true });
+    const ok = await confirm({ title: `Remove ${x.host}?`, description: removeText(what)[x.status], confirmLabel: "Remove domain", destructive: true });
     if (!ok) return;
     setBusy("remove");
     try {
-      await removeDomain(app, x.host);
+      await calls.remove(x.host);
       toast.success(`${x.host} was removed`);
     } catch (e) {
       toast.error((e as Error).message);

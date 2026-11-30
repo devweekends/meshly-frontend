@@ -617,6 +617,37 @@ export function removeDomain(app: string, host: string) {
   return api<null>(domainsPath(app, host), { method: "DELETE" });
 }
 
+// DomainCalls are the calls a list of custom domains makes: an app's, or a
+// shared VPS port's (decision 0036). key names what the list belongs to.
+export interface DomainCalls {
+  key: string;
+  list: () => Promise<Domain[]>;
+  add: (host: string) => Promise<Domain>;
+  check: (host: string) => Promise<Domain>;
+  remove: (host: string) => Promise<null>;
+}
+
+export const appDomainCalls = (app: string): DomainCalls => ({
+  key: `app:${app}`,
+  list: () => listDomains(app),
+  add: (host) => addDomain(app, host),
+  check: (host) => checkDomain(app, host),
+  remove: (host) => removeDomain(app, host),
+});
+
+// A shared VPS port's custom domains (internal/cp/vpsdomains.go): the same
+// claims as an app's. They go when the port is no longer shared.
+const vpsDomainsPath = (vps: string, port: number, host?: string) =>
+  `/api/v1/vps/${encodeURIComponent(vps)}/ports/${port}/domains` + (host ? `/${encodeURIComponent(host)}` : "");
+
+export const vpsDomainCalls = (vps: string, port: number): DomainCalls => ({
+  key: `vps:${vps}:${port}`,
+  list: async () => (await api<Domain[] | null>(vpsDomainsPath(vps, port))) ?? [],
+  add: (host) => api<Domain>(vpsDomainsPath(vps, port), { method: "POST", body: { host } }),
+  check: (host) => api<Domain>(vpsDomainsPath(vps, port, host) + "/verify", { method: "POST" }),
+  remove: (host) => api<null>(vpsDomainsPath(vps, port, host), { method: "DELETE" }),
+});
+
 // VPSs (internal/cp/vps.go): a Linux box with root, placed once on one
 // machine, where it stays. People reach it through the dashboard's terminal or
 // `meshly ssh`, both carried over its machine's own tunnel.
@@ -650,8 +681,17 @@ export interface VPS {
   disk_mb: number;
   copies: VPSCopies;
   boot: VPSBoot;
+  ports?: VPSPorts; // its page only
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
+}
+
+// A VPS's ports (decision 0036): each shared one has a link that reaches it
+// through its machine's tunnel, wherever the VPS runs.
+export interface VPSPorts {
+  on: boolean; // this platform gives VPS ports links
+  links?: { port: number; url: string; dev?: boolean }[];
+  listening?: { port: number; loopback?: boolean }[]; // what its programs listen on now
 }
 
 // How a VPS boots (decision 0035): with systemd, services enabled in it start by

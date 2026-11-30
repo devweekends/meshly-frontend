@@ -2,7 +2,7 @@ import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareT
 import { FormEvent, lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Point, SSHKey, VPS, VPSOptions, vpsPath } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath } from "../api";
 import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -19,6 +19,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, useCloud, useSession } from "../session";
+import { DomainList } from "./domains";
 
 // VPSs (internal/cp/vps.go, decisions 0020 to 0023): a Linux box with root.
 // It runs on one machine, whose disk holds its files. When the platform keeps
@@ -472,7 +473,7 @@ export function VPSPage() {
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -487,6 +488,9 @@ export function VPSPage() {
                 action={!on && !gone ? <Button onClick={() => power("start")} disabled={!!busy}><Play />Start</Button> : undefined} />
             </Card>
           )}
+        </TabPanel>
+        <TabPanel value="ports" className="flex flex-col gap-4 pt-4">
+          {v && <Ports v={v} onChanged={r.reload} />}
         </TabPanel>
         <TabPanel value="usage" className="flex flex-col gap-4 pt-4">
           {v && tab === "usage" && <Usage v={v} />}
@@ -745,6 +749,140 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
   return null;
 }
 
+// Ports (decision 0036): a shared port gets a link that reaches it through its
+// machine's tunnel, the same link wherever the VPS runs.
+function Ports({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [port, setPort] = useState("");
+  const [dev, setDev] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const p = v.ports;
+  if (!p) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
+  if (!p.on)
+    return (
+      <Card>
+        <EmptyState icon={<SquareTerminal />} title="Links are off on this platform"
+          description="Its operator hasn't set an address for VPS links yet (VPS_LINK_URL). Until then, reach your programs with meshly ssh and ssh -L." />
+      </Card>
+    );
+  const links = p.links ?? [];
+  const shared = new Set(links.map((l) => l.port));
+  const share = async (n: number, asDev: boolean) => {
+    setErr("");
+    setBusy(`share-${n}`);
+    try {
+      await api<VPS>(vpsPath(v.name, "/ports"), { method: "POST", body: { port: n, dev: asDev } });
+      toast.success(`Port ${n} is shared`);
+      setPort("");
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const unshare = async (n: number) => {
+    const ok = await confirm({ title: `Stop sharing port ${n}?`, description: "Its link stops working at once. Sharing it again gives the same link.", confirmLabel: "Stop sharing", destructive: true });
+    if (!ok) return;
+    setBusy(`unshare-${n}`);
+    try {
+      await api<VPS>(vpsPath(v.name, `/ports/${n}`), { method: "DELETE" });
+      toast.success(`Port ${n} is no longer shared`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return setErr("A port is a number from 1 to 65535.");
+    share(n, dev);
+  };
+  const listening = (p.listening ?? []).filter((l) => !shared.has(l.port));
+  return (
+    <>
+      <Card className="max-w-3xl">
+        <CardHeader title="Shared ports" description="Each one has a link anyone can open. It stays the same when the VPS moves to another machine, and works while the VPS runs." />
+        <CardBody className="flex flex-col gap-3 p-5 pt-3">
+          {links.length === 0 ? (
+            <p className="text-sm text-fg-3">No port is shared yet.</p>
+          ) : (
+            links.map((l) => (
+              <div key={l.port} className="flex flex-col gap-2 rounded-lg border border-line p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Port {l.port}{l.dev && <Tag className="ml-2">dev server</Tag>}</span>
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => share(l.port, !l.dev)}>
+                      {l.dev ? "Not a dev server" : "It's a dev server"}
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => unshare(l.port)}><Trash2 />Stop sharing</Button>
+                  </span>
+                </div>
+                <CopyField text={l.url} label={`Copy port ${l.port}'s link`} />
+              </div>
+            ))
+          )}
+        </CardBody>
+      </Card>
+      {links.length > 0 && <PortDomains v={v} ports={links.map((l) => l.port)} />}
+      {listening.length > 0 && (
+        <Card className="max-w-3xl">
+          <CardHeader title="Listening now" description="Ports programs in it listen on, as its machine last saw." />
+          <CardBody className="flex flex-wrap gap-2 p-5 pt-3">
+            {listening.map((l) => (
+              <Button key={l.port} size="sm" variant="secondary" disabled={!!busy} onClick={() => share(l.port, false)}>
+                <Plus />Share {l.port}{l.loopback ? " (localhost)" : ""}
+              </Button>
+            ))}
+          </CardBody>
+        </Card>
+      )}
+      <Card className="max-w-3xl">
+        <CardHeader title="Share a port" />
+        <CardBody className="p-5 pt-3">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+            <Field label="Port" htmlFor="share-port" hint="A program in the VPS listens on it. Programs that listen on localhost only work too.">
+              <Input id="share-port" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5173" inputMode="numeric" className="max-w-40" />
+            </Field>
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} className="mt-0.5 size-4 accent-[var(--accent)]" />
+              <span>It's a dev server (Vite, webpack, Next.js dev): it is told its name is localhost, which it accepts. The link's own name is in X-Forwarded-Host.</span>
+            </label>
+            {err && <Notice tone="bad">{err}</Notice>}
+            <div className="flex justify-end"><Button type="submit" disabled={!!busy}>{busy.startsWith("share") ? "Sharing…" : "Share"}</Button></div>
+          </form>
+        </CardBody>
+      </Card>
+      <p className="max-w-3xl text-sm text-fg-3">
+        Visits go through Meshly to its machine, so no address of the machine shows and no port opens on it. Uploads up to 100 MB, and each
+        request within 100 seconds. For anything else, such as a database, use <code className="font-mono text-[12.5px]">ssh -L</code> (see Connect).
+      </p>
+    </>
+  );
+}
+
+// PortDomains: a shared port can also answer on its owner's own domain, such as
+// shop.example.com (vpsdomains.go). One port at a time; shown only where the
+// platform serves custom domains.
+function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
+  const { me } = useSession();
+  const [picked, setPicked] = useState("");
+  if (!me?.domains?.on) return null;
+  const port = ports.includes(Number(picked)) ? Number(picked) : ports[0];
+  return (
+    <div className="flex max-w-3xl flex-col gap-3">
+      {ports.length > 1 && (
+        <Segmented label="Port" value={String(port)} onChange={setPicked} options={ports.map((p): [string, string] => [String(p), `Port ${p}`])} />
+      )}
+      <DomainList calls={vpsDomainCalls(v.name, port)} what="port" title={`Your own domain for port ${port}`} />
+    </div>
+  );
+}
+
 const windows: [string, string][] = [["30", "30 min"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
 
 // Usage: its CPU and memory, as its machines measured them (one line across
@@ -841,6 +979,7 @@ function Connect({ v }: { v: VPS }) {
           <CopyField prompt text={`meshly ssh config ${v.name} >> ~/.ssh/config`} />
           <CopyField text={v.ssh?.config ?? ""} label="Copy the config block" />
           <p className="text-sm text-fg-3">Then <code className="font-mono text-[12.5px]">ssh {v.name}.meshly</code>. Modern scp and sftp need sftp-server inside the VPS: <code className="font-mono text-[12.5px]">apt install openssh-sftp-server</code>.</p>
+          <p className="text-sm text-fg-3">To reach a port inside it from your computer, such as a database: <code className="font-mono text-[12.5px]">ssh -L 5432:localhost:5432 {v.name}.meshly</code>, then connect to localhost:5432. Only ports on the VPS's own localhost can be forwarded.</p>
         </CardBody>
       </Card>
       {v.ssh?.known_host && (
