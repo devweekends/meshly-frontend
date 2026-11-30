@@ -2,11 +2,12 @@ import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareT
 import { FormEvent, lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, SSHKey, VPS, VPSOptions, vpsPath } from "../api";
+import { api, Point, SSHKey, VPS, VPSOptions, vpsPath } from "../api";
+import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
-import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
+import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
 import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
@@ -471,7 +472,7 @@ export function VPSPage() {
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["terminal", "Terminal"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -486,6 +487,9 @@ export function VPSPage() {
                 action={!on && !gone ? <Button onClick={() => power("start")} disabled={!!busy}><Play />Start</Button> : undefined} />
             </Card>
           )}
+        </TabPanel>
+        <TabPanel value="usage" className="flex flex-col gap-4 pt-4">
+          {v && tab === "usage" && <Usage v={v} />}
         </TabPanel>
         <TabPanel value="connect" className="pt-4">
           {v && <Connect v={v} />}
@@ -739,6 +743,48 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
       return <Notice tone="info" title="Deleting">Waiting for {v.machine} to erase it{v.machine_status !== "online" ? ": it is offline right now, so this finishes when it is back" : ""}.</Notice>;
   }
   return null;
+}
+
+const windows: [string, string][] = [["30", "30 min"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
+
+// Usage: its CPU and memory, as its machines measured them (one line across
+// moves: it keeps its id).
+function Usage({ v }: { v: VPS }) {
+  const [minutes, setMinutes] = useState("30");
+  const m = usePoll(() => api<{ usage: Point[]; cpu_milli: number; mem_mb: number }>(vpsPath(v.name, `/metrics?minutes=${minutes}`)), 10000, [minutes]);
+  const pts = m.data?.usage ?? [];
+  const win = +minutes * 60000;
+  const sizeLine = (n: number): [number, number][] => [[Date.now() - win, n], [Date.now(), n]];
+  const busy = m.busy && !!m.data;
+  return (
+    <>
+      <Segmented label="Time window" value={minutes} onChange={setMinutes} options={windows} />
+      {m.error && <Notice tone="warn" title="Usage is unavailable">{m.error}</Notice>}
+      {m.data && pts.length === 0 && (
+        <Card><EmptyState title="No readings in this window" description="Its machine sends readings every few seconds while it runs (on an agent from 30 November 2026 on)." /></Card>
+      )}
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="CPU" description="Cores in use" />
+          <CardBody>
+            <LineChart label="CPU in cores" window={win} refetching={busy} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.cpu_milli / 1000]) },
+              { label: "Its size", color: "var(--chart-muted)", dashed: true, pts: sizeLine(v.cpu_milli / 1000) },
+            ]} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Memory" description="Megabytes in use, its programs' and the files they keep cached" />
+          <CardBody>
+            <LineChart label="Memory in MB" unit=" MB" window={win} refetching={busy} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.mem_mb]) },
+              { label: "Its size", color: "var(--chart-muted)", dashed: true, pts: sizeLine(v.mem_mb) },
+            ]} />
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
 }
 
 // cliDownloads are the meshly builds a control plane may hand out, for
