@@ -149,6 +149,8 @@ export function VPSNew() {
   const [image, setImage] = useState("ubuntu-24.04");
   const [size, setSize] = useState("medium");
   const [disk, setDisk] = useState("10");
+  const [setup, setSetup] = useState("");
+  const [startup, setStartup] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,7 +166,7 @@ export function VPSNew() {
     setErr("");
     setBusy(true);
     try {
-      await api<VPS>("/api/v1/vps", { method: "POST", body: { name, image, size, disk_gb: Number(disk) } });
+      await api<VPS>("/api/v1/vps", { method: "POST", body: { name, image, size, disk_gb: Number(disk), setup, startup } });
       toast.success(`${name} is being created`);
       nav(`/vps/${name}`);
     } catch (e) {
@@ -213,6 +215,22 @@ export function VPSNew() {
                 ))}
               </ChoiceCards>
             </fieldset>
+
+            <details className="group flex flex-col gap-3 text-sm">
+              <summary className="cursor-pointer font-medium text-fg-2 hover:text-fg">When it starts (optional)</summary>
+              <div className="mt-3 flex flex-col gap-4">
+                <Field label="Setup script" optional htmlFor="new-setup"
+                  hint="Runs once, as root, when it first starts: install what your programs need. Its output: /var/log/meshly-setup.log.">
+                  <Textarea id="new-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4} spellCheck={false}
+                    placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"} className="font-mono text-[12.5px]" />
+                </Field>
+                <Field label="Startup command" optional htmlFor="new-startup"
+                  hint="Kept running: started after the setup script, at every boot and after a move, and again whenever it stops.">
+                  <Textarea id="new-startup" value={startup} onChange={(e) => setStartup(e.target.value)} rows={2} spellCheck={false}
+                    placeholder="cd /root/app && npm install && npm start" className="font-mono text-[12.5px]" />
+                </Field>
+              </div>
+            </details>
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-medium">SSH keys</span>
@@ -439,6 +457,14 @@ export function VPSPage() {
         </Notice>
       )}
       {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
+      {v?.boot.rescue && (
+        <Notice tone="warn" title="Rescue mode"
+          action={<Button size="sm" variant="secondary" onClick={() => setTab("settings")}>Leave rescue mode</Button>}>
+          {v.boot.mode === "rescue"
+            ? "None of its own programs run: no systemd services, cron, setup script or startup command. Fix what's wrong from the Terminal, then leave rescue mode to start it as usual."
+            : "It is starting in rescue mode."}
+        </Notice>
+      )}
       {v && v.status === "running" && !hideSuggest && betterMachine(v) && (
         <Notice tone="info" title="Move it to a machine that is online more?"
           action={
@@ -522,6 +548,8 @@ export function VPSPage() {
         </TabPanel>
         <TabPanel value="settings" className="flex flex-col gap-4 pt-4">
           {v && !gone && <BootCard v={v} name={name} onChanged={r.reload} />}
+          {v && !gone && <SizeCard v={v} name={name} onChanged={r.reload} />}
+          {v && !gone && <RescueCard v={v} name={name} onChanged={r.reload} />}
           {v?.copies.on && !gone && (
             <Card className="max-w-3xl">
               <CardHeader title="When its machine goes offline" />
@@ -606,17 +634,27 @@ export function VPSPage() {
 function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
   const confirm = useConfirm();
   const saved = v.boot.startup ?? "";
+  const savedSetup = v.boot.setup ?? "";
   const [cmd, setCmd] = useState(saved);
+  const [setup, setSetup] = useState(savedSetup);
   const [busy, setBusy] = useState("");
   const mode = v.boot.mode;
   const canTurnOn = mode === "basic" && v.boot.machine_systemd && v.machine_status === "online" &&
     (v.status === "running" || v.status === "stopped") && !v.copies.moving_to;
+  const cmdChanged = cmd.trim() !== saved.trim();
+  const setupChanged = setup.trim() !== savedSetup.trim();
+  // An agent from before setup scripts (decision 0037) doesn't say it can run them.
+  const oldMachine = !!v.machine && v.machine_status === "online" && !(v.boot.machine_can ?? []).includes("setup");
 
   const save = async () => {
     setBusy("save");
     try {
-      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body: { startup: cmd } });
-      toast.success(cmd.trim() ? "Saved: it runs now, and at every boot" : "Startup command removed");
+      const body: { startup?: string; setup?: string } = {};
+      if (cmdChanged) body.startup = cmd;
+      if (setupChanged) body.setup = setup;
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body });
+      toast.success(setupChanged && setup.trim() ? "Saved: the setup script runs once, then the startup command"
+        : cmd.trim() ? "Saved: it runs now, and at every boot" : "Saved");
       onChanged();
     } catch (e) {
       toast.error((e as Error).message);
@@ -671,14 +709,138 @@ function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
           <p className="text-sm text-fg-3">Its machine says how it boots once it runs.</p>
         )}
         {v.boot.note && !v.boot.installing && <Notice tone="info">{v.boot.note}</Notice>}
+        <Field label="Setup script" optional htmlFor="vps-setup"
+          hint="Runs once, as root: the first time it starts after you set or change it, before the startup command. Use it to install what your programs need. It doesn't run again after a reboot or a move. Its output: /var/log/meshly-setup.log.">
+          <Textarea id="vps-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4}
+            placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"}
+            spellCheck={false} className="font-mono text-[12.5px]" />
+        </Field>
+        {savedSetup && !setupChanged && <SetupState v={v} />}
+        {savedSetup && oldMachine && (
+          <p className="text-sm text-fg-3">Its machine runs an older Meshly that doesn't run setup scripts: it runs once that machine updates.</p>
+        )}
         <Field label="Startup command" optional htmlFor="vps-startup"
           hint="Kept running: started at every boot and after a move, and again 3 seconds after it stops. It runs as root, in /root, with a login shell. Its output: journalctl -u meshly-startup with systemd, /var/log/meshly-startup.log without.">
           <Textarea id="vps-startup" value={cmd} onChange={(e) => setCmd(e.target.value)} rows={2} placeholder="cd /root/app && npm start"
             spellCheck={false} className="font-mono text-[12.5px]" />
         </Field>
         <div className="flex justify-end">
-          <Button onClick={save} disabled={!!busy || cmd.trim() === saved.trim()}>{busy === "save" ? "Saving…" : "Save"}</Button>
+          <Button onClick={save} disabled={!!busy || (!cmdChanged && !setupChanged)}>{busy === "save" ? "Saving…" : "Save"}</Button>
         </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+// SetupState says how its setup script went (decision 0037).
+function SetupState({ v }: { v: VPS }) {
+  switch (v.boot.setup_state) {
+    case "running":
+      return <p className="flex items-center gap-2 text-sm text-fg-2"><Spinner />The setup script is running…</p>;
+    case "done":
+      return <p className="text-sm text-fg-2">The setup script finished.</p>;
+    case "failed":
+      return (
+        <Notice tone="bad">
+          The setup script failed (exit code {v.boot.setup_exit}). What it printed is in /var/log/meshly-setup.log. To run it again, change it
+          and save, or delete /var/lib/meshly/setup inside and restart.
+        </Notice>
+      );
+    case "waiting":
+      return <p className="text-sm text-fg-3">The setup script runs the next time it starts{v.status === "running" ? " (in a moment)" : ""}.</p>;
+  }
+  return null;
+}
+
+// SizeCard: more or less CPU and memory (decision 0038). Its machine changes
+// it at once, without a restart; a bigger size needs room there.
+function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const { me } = useSession();
+  const { target } = useCloud();
+  const confirm = useConfirm();
+  const opts = usePoll(() => api<VPSOptions>("/api/v1/vps-options"), 300_000);
+  const sizes = Object.entries(opts.data?.sizes ?? me?.sizes ?? {})
+    .filter(([, s]) => s.mem_mb >= (opts.data?.min_mem_mb ?? 512))
+    .sort((a, b) => a[1].cpu_milli - b[1].cpu_milli);
+  const [size, setSize] = useState(v.size);
+  const [busy, setBusy] = useState(false);
+  const pick = sizes.find(([k]) => k === size)?.[1];
+  const resize = async () => {
+    if (!pick) return;
+    const less = pick.mem_mb < v.mem_mb;
+    const ok = await confirm({
+      title: `Resize ${name} to ${size}?`,
+      description: `${cores(pick.cpu_milli)} vCPU and ${mem(pick.mem_mb)} memory, from now on, without a restart.` +
+        (less ? " With less memory, the system stops programs that use more than the new size." : ""),
+      confirmLabel: "Resize",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/resize"), { method: "POST", body: { size } });
+      toast.success(`${name} is now ${size}`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Size"
+        description={`Now ${cores(v.cpu_milli)} vCPU and ${mem(v.mem_mb)} memory. It changes without a restart; a bigger size needs room on its machine.`} />
+      <CardBody className="flex flex-col gap-4 p-5 pt-3">
+        <ChoiceCards value={size} onChange={setSize} label="Size">
+          {sizes.map(([k, s]) => (
+            <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
+              description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
+              meta={target === "community" ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+          ))}
+        </ChoiceCards>
+        <p className="text-sm text-fg-3">Its disk keeps its size ({mem(v.disk_mb)}): disks can't grow yet.</p>
+        <div className="flex justify-end">
+          <Button onClick={resize} disabled={busy || !pick || size === v.size}>{busy ? "Resizing…" : "Resize"}</Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+// RescueCard: start it with none of its own programs, to fix one that a
+// change broke (decision 0037).
+function RescueCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const on = !!v.boot.rescue;
+  const toggle = async () => {
+    if (!on) {
+      const ok = await confirm({
+        title: `Start ${name} in rescue mode?`,
+        description: "It restarts with none of its own programs: no systemd services, cron, setup script or startup command. Its files and links stay. Use the Terminal to fix what's wrong, then leave rescue mode.",
+        confirmLabel: "Start in rescue mode",
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/rescue"), { method: "POST", body: { on: !on } });
+      toast.success(on ? `${name} starts as usual again` : `${name} restarts in rescue mode`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Rescue mode"
+        description="If a change keeps it from working (a service that eats all its memory, a broken startup command), start it with nothing of its own running, and fix it from the Terminal." />
+      <CardBody className="p-5 pt-3">
+        <Button variant={on ? "primary" : "secondary"} onClick={toggle} disabled={busy}>
+          {busy ? "One moment…" : on ? "Leave rescue mode" : "Start in rescue mode"}
+        </Button>
       </CardBody>
     </Card>
   );
