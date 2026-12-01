@@ -682,6 +682,7 @@ export interface VPS {
   copies: VPSCopies;
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
+  snapshots?: VPSSnapshots; // its page only (decision 0039)
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
 }
@@ -690,20 +691,49 @@ export interface VPS {
 // through its machine's tunnel, wherever the VPS runs.
 export interface VPSPorts {
   on: boolean; // this platform gives VPS ports links
-  links?: { port: number; url: string; dev?: boolean }[];
+  can_limit?: boolean; // it knows visitors' addresses for sure, so a link can be limited to some (decision 0042)
+  links?: { port: number; url: string; dev?: boolean; allow?: string[] }[];
   listening?: { port: number; loopback?: boolean }[]; // what its programs listen on now
 }
 
 // How a VPS boots (decision 0035): with systemd, services enabled in it start by
 // themselves at every boot; basic, Meshly's own init runs rc.local, cron and the
 // startup command. Its machine keeps the startup command running either way.
+// Snapshots (internal/cp/vpssnapshots.go, decision 0039): its disk as it was
+// at one moment, to roll it back to.
+export interface VPSSnapshot {
+  id: string;
+  name?: string;
+  daily?: boolean;
+  state: "pending" | "ready" | "failed"; // pending: its machine is sending the copy it holds
+  error?: string;
+  created: number;
+  taken_at?: number; // the moment it holds
+}
+
+export interface VPSSnapshots {
+  on: boolean; // this platform keeps copies, so it can keep snapshots
+  daily: boolean; // one a day, the last `keep` kept
+  max: number; // snapshots of one's own
+  keep: number; // daily ones kept
+  bytes: number; // its copies and snapshots, sealed, in storage
+  list: VPSSnapshot[];
+}
+
 export interface VPSBoot {
-  mode?: "systemd" | "basic" | ""; // as its machine last said ("" before it first ran)
+  mode?: "systemd" | "basic" | "rescue" | ""; // as its machine last said ("" before it first ran)
   startup?: string; // the command its owner wants kept running (its page only)
   failed_units?: string[]; // systemd services that failed since it last started
   note?: string; // why it boots basic when it could have systemd
   machine_systemd: boolean; // its machine can start a VPS with systemd
   installing?: boolean; // its machine is installing systemd into its disk
+  // Decision 0037: rescue mode asked for; the setup script (its page only)
+  // and how it went; what its machine's agent can do ("rescue", "setup", "metadata").
+  rescue?: boolean;
+  setup?: string;
+  setup_state?: "waiting" | "running" | "done" | "failed";
+  setup_exit?: number;
+  machine_can?: string[];
 }
 
 // A VPS's copies (internal/cp/vpscopies.go): its disk, sent by its machine
@@ -736,6 +766,7 @@ export interface VPSCopies {
   // A planned move (decision 0024): its owner moves it, losing nothing.
   moving_to?: string; // the machine it is moving to
   moving_since?: number;
+  move_starts_at?: number; // a move that waits until then (its machine's owner is switching it off, decision 0041)
   move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
   machine_online_pct?: number; // how much of its life its machine has been online
 }
