@@ -783,6 +783,49 @@ function SetupState({ v }: { v: VPS }) {
   return null;
 }
 
+// WhoCanOpen: a shared port's link can be limited to some addresses
+// (decision 0042), as the platform sees them for sure.
+function WhoCanOpen({ v, port, dev, allow, onChanged }: { v: VPS; port: number; dev: boolean; allow: string[]; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(allow.join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async (list: string[]) => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api<VPS>(vpsPath(v.name, "/ports"), { method: "POST", body: { port, dev, allow: list } });
+      toast.success(list.length ? `Only those addresses can open port ${port}'s link` : `Anyone can open port ${port}'s link`);
+      setEditing(false);
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!editing)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="text-fg-3">{allow.length ? <>Only these can open it: <span className="font-mono text-[12.5px] text-fg-2">{allow.join(", ")}</span></> : "Anyone can open it."}</span>
+        <Button size="sm" variant="ghost" onClick={() => { setText(allow.join("\n")); setEditing(true); }}>Who can open it</Button>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Only these addresses" htmlFor={`allow-${port}`}
+        hint="One per line: an address (203.0.113.7) or a range (203.0.113.0/24). Anyone else sees that the site is private. Leave it empty for anyone.">
+        <Textarea id={`allow-${port}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} spellCheck={false} className="font-mono text-[12.5px]" />
+      </Field>
+      {err && <Notice tone="bad">{err}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</Button>
+        <Button size="sm" onClick={() => save(text.split(/[\s,]+/).filter(Boolean))} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+      </div>
+    </div>
+  );
+}
+
 // Snapshots (decision 0039): its disk as it was at one moment, to roll it
 // back to. Taking one asks its machine for a copy at once.
 function Snapshots({ v, onChanged }: { v: VPS; onChanged: () => void }) {
@@ -1195,6 +1238,7 @@ function Ports({ v, onChanged }: { v: VPS; onChanged: () => void }) {
                   </span>
                 </div>
                 <CopyField text={l.url} label={`Copy port ${l.port}'s link`} />
+                {p.can_limit && <WhoCanOpen v={v} port={l.port} dev={!!l.dev} allow={l.allow ?? []} onChanged={onChanged} />}
               </div>
             ))
           )}

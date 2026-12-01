@@ -691,7 +691,8 @@ export interface VPS {
 // through its machine's tunnel, wherever the VPS runs.
 export interface VPSPorts {
   on: boolean; // this platform gives VPS ports links
-  links?: { port: number; url: string; dev?: boolean }[];
+  can_limit?: boolean; // it knows visitors' addresses for sure, so a link can be limited to some (decision 0042)
+  links?: { port: number; url: string; dev?: boolean; allow?: string[] }[];
   listening?: { port: number; loopback?: boolean }[]; // what its programs listen on now
 }
 
