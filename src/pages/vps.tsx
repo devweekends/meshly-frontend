@@ -347,6 +347,21 @@ export function VPSPage() {
     }
   };
 
+  // startMoveNow: a move that waits for its warning time (decision 0041)
+  // starts now.
+  const startMoveNow = async () => {
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "POST" });
+      toast.success(`${name} is moving now`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   // planMove moves it while its machine is online (decision 0024): it stops,
   // sends everything it saved, and starts on the other machine from that.
   const planMove = async (to: string) => {
@@ -450,12 +465,23 @@ export function VPSPage() {
           </>
         )}
       />
-      {v?.copies.moving_to && (
+      {v?.copies.moving_to && (v.copies.move_starts_at ?? 0) > Date.now() ? (
+        <Notice tone="warn" title={`Moving to ${v.copies.moving_to} at ${new Date(v.copies.move_starts_at!).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+          action={
+            <>
+              <Button size="sm" variant="secondary" onClick={startMoveNow} disabled={busy === "move"}>Move now</Button>
+              <Button size="sm" variant="ghost" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>
+            </>
+          }>
+          Its machine, {v.machine}, is about to be switched off. Then it stops there, sends everything it has saved, and starts on {v.copies.moving_to} from that copy: nothing is lost.
+          Programs inside are told in /run/meshly/metadata.json. If you cancel, it stays on {v.machine}, and moves from its newest copy once that is off.
+        </Notice>
+      ) : v?.copies.moving_to ? (
         <Notice tone="info" title={`Moving to ${v.copies.moving_to}`}
           action={<Button size="sm" variant="secondary" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>}>
           It is stopped on {v.machine} while it sends everything it has saved; then it starts on {v.copies.moving_to} from that copy. Nothing is lost.
         </Notice>
-      )}
+      ) : null}
       {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"}
         onSmaller={() => setTab("settings")} onStop={() => power("stop")} />}
       {v?.boot.rescue && (
@@ -909,6 +935,25 @@ function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
   const [size, setSize] = useState(v.size);
   const [busy, setBusy] = useState(false);
   const pick = sizes.find(([k]) => k === size)?.[1];
+  const bigger = (opts.data?.disk_gb ?? [10, 20, 40]).filter((gb) => gb * 1024 > v.disk_mb);
+  const growDisk = async (gb: number) => {
+    const ok = await confirm({
+      title: `Grow ${name}'s disk to ${gb} GB?`,
+      description: `It grows while it runs, without a restart, and everything on it stays. A disk can't be made smaller again.`,
+      confirmLabel: `Grow to ${gb} GB`,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/disk"), { method: "POST", body: { disk_gb: gb } });
+      toast.success(`${name}'s disk grows to ${gb} GB`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const resize = async () => {
     if (!pick) return;
     const less = pick.mem_mb < v.mem_mb;
@@ -942,9 +987,21 @@ function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
               meta={target === "community" ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
           ))}
         </ChoiceCards>
-        <p className="text-sm text-fg-3">Its disk keeps its size ({mem(v.disk_mb)}): disks can't grow yet.</p>
         <div className="flex justify-end">
           <Button onClick={resize} disabled={busy || !pick || size === v.size}>{busy ? "Resizing…" : "Resize"}</Button>
+        </div>
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <span className="text-sm font-medium">Disk: {mem(v.disk_mb)}</span>
+          {bigger.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {bigger.map((gb) => (
+                <Button key={gb} size="sm" variant="secondary" disabled={busy} onClick={() => growDisk(gb)}>Grow to {gb} GB</Button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-fg-3">It has the biggest disk there is.</p>
+          )}
+          <p className="text-sm text-fg-3">A disk grows while the VPS runs, with nothing lost and no restart. It can't be made smaller again.</p>
         </div>
       </CardBody>
     </Card>

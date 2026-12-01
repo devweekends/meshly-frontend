@@ -765,6 +765,7 @@ export interface VPSCopies {
   // A planned move (decision 0024): its owner moves it, losing nothing.
   moving_to?: string; // the machine it is moving to
   moving_since?: number;
+  move_starts_at?: number; // a move that waits until then (its machine's owner is switching it off, decision 0041)
   move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
   machine_online_pct?: number; // how much of its life its machine has been online
 }
