@@ -217,6 +217,50 @@ const windows: [string, string][] = [["60", "1 h"], ["360", "6 h"], ["1440", "24
 // MachinePage: one shared machine, for its provider; with server, one of an
 // organization's servers, for its admin or the member whose key it joined with
 // (servers join again with that key).
+// MoveVPSAway: before its owner switches a machine off (decision 0041), its
+// VPSs move to machines with room as planned moves that lose nothing, after
+// a 10-minute warning to their programs.
+function MoveVPSAway({ machineId, label }: { machineId: string; label: string }) {
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ name: string; to?: string; at?: number; why?: string }[] | null>(null);
+  const go = async () => {
+    const ok = await confirm({
+      title: `Move the VPSs on ${label} away?`,
+      description: "Each moves to another machine with room in 10 minutes, losing nothing: it stops here, sends everything it has saved, and starts there. Their owners and programs are told now. Wait until they have moved before you switch it off.",
+      confirmLabel: "Move them away",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const out = await api<{ vps: { name: string; to?: string; at?: number; why?: string }[] }>(`/api/v1/machines/${machineId}/move-vps`, { method: "POST" });
+      setDone(out.vps);
+      if (out.vps.length === 0) toast("No VPS runs on it");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Card>
+      <CardHeader title="Before you switch it off"
+        description="VPSs on a machine that just goes off move later, from their newest copy, and their programs restart. Moved first, they lose nothing." />
+      <CardBody className="flex flex-col gap-3">
+        <div><Button variant="secondary" onClick={go} loading={busy}><ArrowRight />Move its VPSs away</Button></div>
+        {done && done.length > 0 && (
+          <ul className="flex flex-col gap-1 text-sm">
+            {done.map((x) => (
+              <li key={x.name} className={x.why ? "text-fg-3" : "text-fg-2"}>
+                <span className="font-medium">{x.name}</span>: {x.why ? x.why : `moves to ${x.to}${x.at ? ` at ${new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
   const { me } = useSession();
@@ -314,24 +358,25 @@ export function MachinePage({ server }: { server?: boolean }) {
             <Card>
               <CardHeader title="CPU" description="Share of the whole machine" />
               <CardBody>
-                <LineChart label="CPU, whole machine and apps" unit="%" max={100} window={win} refetching={m.busy && !!m.data} format={(v) => `${Math.round(v)}`} series={[
+                <LineChart label="CPU, whole machine, and apps and VPSs" unit="%" max={100} window={win} refetching={m.busy && !!m.data} format={(v) => `${Math.round(v)}`} series={[
                   { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.cpu_pct]) },
-                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
+                  { label: "Apps and VPSs", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.cpu_pct]) },
                 ]} />
               </CardBody>
             </Card>
             <Card>
               <CardHeader title="Memory" description="Gigabytes in use" />
               <CardBody>
-                <LineChart label="Memory in GB, whole machine and apps" unit=" GB" window={win} refetching={m.busy && !!m.data} series={[
+                <LineChart label="Memory in GB, whole machine, and apps and VPSs" unit=" GB" window={win} refetching={m.busy && !!m.data} series={[
                   { label: "Whole machine", color: "var(--chart-muted)", pts: dev.map((p) => [p.t, p.mem_mb / 1024]) },
-                  { label: "Apps", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
+                  { label: "Apps and VPSs", color: "var(--accent)", fill: true, pts: apps.map((p) => [p.t, p.mem_mb / 1024]) },
                 ]} />
               </CardBody>
             </Card>
           </div>
         </section>
       )}
+      {c.machine_id && <MoveVPSAway machineId={c.machine_id} label={label} />}
       {!server && (
         <Card>
           <CardHeader title="Join again" description="A fresh one-time key, for a machine that was reinstalled or removed. The old machine leaves when the new one joins." />

@@ -2,11 +2,12 @@ import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareT
 import { FormEvent, lazy, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, SSHKey, VPS, VPSOptions, vpsPath } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
+import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
-import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
+import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
 import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
@@ -18,6 +19,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, cores, credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, useCloud, useSession } from "../session";
+import { DomainList } from "./domains";
 
 // VPSs (internal/cp/vps.go, decisions 0020 to 0023): a Linux box with root.
 // It runs on one machine, whose disk holds its files. When the platform keeps
@@ -147,6 +149,8 @@ export function VPSNew() {
   const [image, setImage] = useState("ubuntu-24.04");
   const [size, setSize] = useState("medium");
   const [disk, setDisk] = useState("10");
+  const [setup, setSetup] = useState("");
+  const [startup, setStartup] = useState("");
   const [understood, setUnderstood] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,7 +166,7 @@ export function VPSNew() {
     setErr("");
     setBusy(true);
     try {
-      await api<VPS>("/api/v1/vps", { method: "POST", body: { name, image, size, disk_gb: Number(disk) } });
+      await api<VPS>("/api/v1/vps", { method: "POST", body: { name, image, size, disk_gb: Number(disk), setup, startup } });
       toast.success(`${name} is being created`);
       nav(`/vps/${name}`);
     } catch (e) {
@@ -211,6 +215,22 @@ export function VPSNew() {
                 ))}
               </ChoiceCards>
             </fieldset>
+
+            <details className="group flex flex-col gap-3 text-sm">
+              <summary className="cursor-pointer font-medium text-fg-2 hover:text-fg">When it starts (optional)</summary>
+              <div className="mt-3 flex flex-col gap-4">
+                <Field label="Setup script" optional htmlFor="new-setup"
+                  hint="Runs once, as root, when it first starts: install what your programs need. Its output: /var/log/meshly-setup.log.">
+                  <Textarea id="new-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4} spellCheck={false}
+                    placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"} className="font-mono text-[12.5px]" />
+                </Field>
+                <Field label="Startup command" optional htmlFor="new-startup"
+                  hint="Kept running: started after the setup script, at every boot and after a move, and again whenever it stops.">
+                  <Textarea id="new-startup" value={startup} onChange={(e) => setStartup(e.target.value)} rows={2} spellCheck={false}
+                    placeholder="cd /root/app && npm install && npm start" className="font-mono text-[12.5px]" />
+                </Field>
+              </div>
+            </details>
 
             <div className="flex flex-col gap-2">
               <span className="text-sm font-medium">SSH keys</span>
@@ -327,6 +347,21 @@ export function VPSPage() {
     }
   };
 
+  // startMoveNow: a move that waits for its warning time (decision 0041)
+  // starts now.
+  const startMoveNow = async () => {
+    setBusy("move");
+    try {
+      await api<VPS>(vpsPath(name, "/move"), { method: "POST" });
+      toast.success(`${name} is moving now`);
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   // planMove moves it while its machine is online (decision 0024): it stops,
   // sends everything it saved, and starts on the other machine from that.
   const planMove = async (to: string) => {
@@ -430,13 +465,33 @@ export function VPSPage() {
           </>
         )}
       />
-      {v?.copies.moving_to && (
+      {v?.copies.moving_to && (v.copies.move_starts_at ?? 0) > Date.now() ? (
+        <Notice tone="warn" title={`Moving to ${v.copies.moving_to} at ${new Date(v.copies.move_starts_at!).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+          action={
+            <>
+              <Button size="sm" variant="secondary" onClick={startMoveNow} disabled={busy === "move"}>Move now</Button>
+              <Button size="sm" variant="ghost" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>
+            </>
+          }>
+          Its machine, {v.machine}, is about to be switched off. Then it stops there, sends everything it has saved, and starts on {v.copies.moving_to} from that copy: nothing is lost.
+          Programs inside are told in /run/meshly/metadata.json. If you cancel, it stays on {v.machine}, and moves from its newest copy once that is off.
+        </Notice>
+      ) : v?.copies.moving_to ? (
         <Notice tone="info" title={`Moving to ${v.copies.moving_to}`}
           action={<Button size="sm" variant="secondary" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>}>
           It is stopped on {v.machine} while it sends everything it has saved; then it starts on {v.copies.moving_to} from that copy. Nothing is lost.
         </Notice>
+      ) : null}
+      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"}
+        onSmaller={() => setTab("settings")} onStop={() => power("stop")} />}
+      {v?.boot.rescue && (
+        <Notice tone="warn" title="Rescue mode"
+          action={<Button size="sm" variant="secondary" onClick={() => setTab("settings")}>Leave rescue mode</Button>}>
+          {v.boot.mode === "rescue"
+            ? "None of its own programs run: no systemd services, cron, setup script or startup command. Fix what's wrong from the Terminal, then leave rescue mode to start it as usual."
+            : "It is starting in rescue mode."}
+        </Notice>
       )}
-      {v && !v.copies.moving_to && <StateNotice v={v} onMove={move} moving={busy === "move"} />}
       {v && v.status === "running" && !hideSuggest && betterMachine(v) && (
         <Notice tone="info" title="Move it to a machine that is online more?"
           action={
@@ -450,6 +505,11 @@ export function VPSPage() {
       )}
       {v && v.status === "running" && recentMove(v) && (
         <Notice tone="info" title={`It moved ${ago(recentMove(v)!.at)}`}>{recentMove(v)!.what.replace(/^moved by [^:]+: /, "")}.</Notice>
+      )}
+      {v && v.status === "running" && (v.boot.failed_units?.length ?? 0) > 0 && (
+        <Notice tone="warn" title={v.boot.failed_units!.length === 1 ? "A service failed after it started" : "Some services failed after it started"}>
+          {v.boot.failed_units!.join(", ")}. In its terminal, <code className="font-mono text-[12.5px]">systemctl status {v.boot.failed_units![0]}</code> says why.
+        </Notice>
       )}
       {v?.copies.throttled && v.status === "running" && (
         <Notice tone="info" title="Its disk is slowed to keep up">
@@ -466,7 +526,7 @@ export function VPSPage() {
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["snapshots", "Snapshots"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -481,6 +541,15 @@ export function VPSPage() {
                 action={!on && !gone ? <Button onClick={() => power("start")} disabled={!!busy}><Play />Start</Button> : undefined} />
             </Card>
           )}
+        </TabPanel>
+        <TabPanel value="ports" className="flex flex-col gap-4 pt-4">
+          {v && <Ports v={v} onChanged={r.reload} />}
+        </TabPanel>
+        <TabPanel value="snapshots" className="flex flex-col gap-4 pt-4">
+          {v && <Snapshots v={v} onChanged={r.reload} />}
+        </TabPanel>
+        <TabPanel value="usage" className="flex flex-col gap-4 pt-4">
+          {v && tab === "usage" && <Usage v={v} />}
         </TabPanel>
         <TabPanel value="connect" className="pt-4">
           {v && <Connect v={v} />}
@@ -508,6 +577,10 @@ export function VPSPage() {
           </Card>
         </TabPanel>
         <TabPanel value="settings" className="flex flex-col gap-4 pt-4">
+          {v && !gone && <BootCard v={v} name={name} onChanged={r.reload} />}
+          {v && !gone && paid && <PriceCard v={v} />}
+          {v && !gone && <SizeCard v={v} name={name} onChanged={r.reload} />}
+          {v && !gone && <RescueCard v={v} name={name} onChanged={r.reload} />}
           {v?.copies.on && !gone && (
             <Card className="max-w-3xl">
               <CardHeader title="When its machine goes offline" />
@@ -524,6 +597,14 @@ export function VPSPage() {
                     </span>
                   </span>
                 </label>
+                <div className="mt-4 text-sm">
+                  <span className="font-medium">What a move keeps</span>
+                  <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-5 text-fg-3">
+                    <li>Its files, its name, its SSH host key and its settings. After a sudden machine failure, {lossText(v)} can be missing; a move you ask for loses nothing.</li>
+                    <li>It starts again there, as after a reboot: services enabled in it and its startup command start by themselves. Open connections and whatever was only in memory are gone.</li>
+                    <li>Its outgoing internet address becomes the new machine's.</li>
+                  </ul>
+                </div>
               </CardBody>
             </Card>
           )}
@@ -578,27 +659,473 @@ export function VPSPage() {
   );
 }
 
+// BootCard: what starts when it boots (decision 0035). With systemd, the
+// services enabled in it; either way, the startup command its machine keeps
+// running. A VPS without systemd can have it turned on.
+function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const saved = v.boot.startup ?? "";
+  const savedSetup = v.boot.setup ?? "";
+  const [cmd, setCmd] = useState(saved);
+  const [setup, setSetup] = useState(savedSetup);
+  const [busy, setBusy] = useState("");
+  const mode = v.boot.mode;
+  const canTurnOn = mode === "basic" && v.boot.machine_systemd && v.machine_status === "online" &&
+    (v.status === "running" || v.status === "stopped") && !v.copies.moving_to;
+  const cmdChanged = cmd.trim() !== saved.trim();
+  const setupChanged = setup.trim() !== savedSetup.trim();
+  // An agent from before setup scripts (decision 0037) doesn't say it can run them.
+  const oldMachine = !!v.machine && v.machine_status === "online" && !(v.boot.machine_can ?? []).includes("setup");
+
+  const save = async () => {
+    setBusy("save");
+    try {
+      const body: { startup?: string; setup?: string } = {};
+      if (cmdChanged) body.startup = cmd;
+      if (setupChanged) body.setup = setup;
+      await api<VPS>(vpsPath(name, "/settings"), { method: "PUT", body });
+      toast.success(setupChanged && setup.trim() ? "Saved: the setup script runs once, then the startup command"
+        : cmd.trim() ? "Saved: it runs now, and at every boot" : "Saved");
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const turnOn = async () => {
+    const ok = await confirm({
+      title: `Turn on systemd for ${name}?`,
+      description: `It stops while ${v.machine} installs systemd, cron and dbus from ${v.image_label}'s own packages (a minute or two), then starts again with systemd. From then on, services you enable start by themselves at every boot. If they can't be installed, it runs as before.`,
+      confirmLabel: "Turn on systemd",
+    });
+    if (!ok) return;
+    setBusy("systemd");
+    try {
+      await api<VPS>(vpsPath(name, "/systemd"), { method: "POST" });
+      toast.success(`${name} is installing systemd`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Start programs by themselves" description="What starts when it boots: after a reboot, and after it moves to another machine." />
+      <CardBody className="flex flex-col gap-4 p-5 pt-3">
+        {v.boot.installing ? (
+          <p className="flex items-center gap-2 text-sm text-fg-2"><Spinner />Installing systemd…</p>
+        ) : mode === "systemd" ? (
+          <p className="text-sm text-fg-2">
+            It starts with <strong>systemd</strong>, like any Linux server: services you enable with{" "}
+            <code className="font-mono text-[12.5px]">systemctl enable --now NAME</code> start by themselves at every boot.
+          </p>
+        ) : mode === "basic" ? (
+          <div className="flex flex-col gap-3 text-sm text-fg-2">
+            <p>
+              It starts without systemd: Meshly's own small init runs <code className="font-mono text-[12.5px]">/etc/rc.local</code>, cron and the
+              startup command below. Turn systemd on to use <code className="font-mono text-[12.5px]">systemctl enable</code> as on any server.
+            </p>
+            {canTurnOn ? (
+              <div><Button variant="secondary" onClick={turnOn} disabled={!!busy}>{busy === "systemd" ? "Turning on…" : "Turn on systemd"}</Button></div>
+            ) : !v.boot.machine_systemd ? (
+              <p className="text-fg-3">Its machine can't start a VPS with systemd (that needs Podman on cgroup v2). The startup command still runs.</p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-fg-3">Its machine says how it boots once it runs.</p>
+        )}
+        {v.boot.note && !v.boot.installing && <Notice tone="info">{v.boot.note}</Notice>}
+        <Field label="Setup script" optional htmlFor="vps-setup"
+          hint="Runs once, as root: the first time it starts after you set or change it, before the startup command. Use it to install what your programs need. It doesn't run again after a reboot or a move. Its output: /var/log/meshly-setup.log.">
+          <Textarea id="vps-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4}
+            placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"}
+            spellCheck={false} className="font-mono text-[12.5px]" />
+        </Field>
+        {savedSetup && !setupChanged && <SetupState v={v} />}
+        {savedSetup && oldMachine && (
+          <p className="text-sm text-fg-3">Its machine runs an older Meshly that doesn't run setup scripts: it runs once that machine updates.</p>
+        )}
+        <Field label="Startup command" optional htmlFor="vps-startup"
+          hint="Kept running: started at every boot and after a move, and again 3 seconds after it stops. It runs as root, in /root, with a login shell. Its output: journalctl -u meshly-startup with systemd, /var/log/meshly-startup.log without.">
+          <Textarea id="vps-startup" value={cmd} onChange={(e) => setCmd(e.target.value)} rows={2} placeholder="cd /root/app && npm start"
+            spellCheck={false} className="font-mono text-[12.5px]" />
+        </Field>
+        <div className="flex justify-end">
+          <Button onClick={save} disabled={!!busy || (!cmdChanged && !setupChanged)}>{busy === "save" ? "Saving…" : "Save"}</Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+// SetupState says how its setup script went (decision 0037).
+function SetupState({ v }: { v: VPS }) {
+  switch (v.boot.setup_state) {
+    case "running":
+      return <p className="flex items-center gap-2 text-sm text-fg-2"><Spinner />The setup script is running…</p>;
+    case "done":
+      return <p className="text-sm text-fg-2">The setup script finished.</p>;
+    case "failed":
+      return (
+        <Notice tone="bad">
+          The setup script failed (exit code {v.boot.setup_exit}). What it printed is in /var/log/meshly-setup.log. To run it again, change it
+          and save, or delete /var/lib/meshly/setup inside and restart.
+        </Notice>
+      );
+    case "waiting":
+      return <p className="text-sm text-fg-3">The setup script runs the next time it starts{v.status === "running" ? " (in a moment)" : ""}.</p>;
+  }
+  return null;
+}
+
+// WhoCanOpen: a shared port's link can be limited to some addresses
+// (decision 0042), as the platform sees them for sure.
+function WhoCanOpen({ v, port, dev, allow, onChanged }: { v: VPS; port: number; dev: boolean; allow: string[]; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(allow.join("\n"));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async (list: string[]) => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api<VPS>(vpsPath(v.name, "/ports"), { method: "POST", body: { port, dev, allow: list } });
+      toast.success(list.length ? `Only those addresses can open port ${port}'s link` : `Anyone can open port ${port}'s link`);
+      setEditing(false);
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!editing)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="text-fg-3">{allow.length ? <>Only these can open it: <span className="font-mono text-[12.5px] text-fg-2">{allow.join(", ")}</span></> : "Anyone can open it."}</span>
+        <Button size="sm" variant="ghost" onClick={() => { setText(allow.join("\n")); setEditing(true); }}>Who can open it</Button>
+      </div>
+    );
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Only these addresses" htmlFor={`allow-${port}`}
+        hint="One per line: an address (203.0.113.7) or a range (203.0.113.0/24). Anyone else sees that the site is private. Leave it empty for anyone.">
+        <Textarea id={`allow-${port}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} spellCheck={false} className="font-mono text-[12.5px]" />
+      </Field>
+      {err && <Notice tone="bad">{err}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</Button>
+        <Button size="sm" onClick={() => save(text.split(/[\s,]+/).filter(Boolean))} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+      </div>
+    </div>
+  );
+}
+
+// Snapshots (decision 0039): its disk as it was at one moment, to roll it
+// back to. Taking one asks its machine for a copy at once.
+function Snapshots({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState("");
+  const sn = v.snapshots;
+  if (!sn) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
+  if (!sn.on)
+    return (
+      <Card>
+        <EmptyState icon={<HardDrive />} title="No snapshots on this platform"
+          description="Snapshots are kept with VPSs' copies, and this platform keeps none." />
+      </Card>
+    );
+  const own = sn.list.filter((x) => !x.daily && x.state !== "failed").length;
+  const canTake = (v.status === "running" || v.status === "stopped") && !v.copies.moving_to;
+  const call = async (what: string, path: string, method: string, body: unknown, done: string) => {
+    setBusy(what);
+    try {
+      await api<VPS>(vpsPath(v.name, path), { method, body });
+      toast.success(done);
+      onChanged();
+      return true;
+    } catch (e) {
+      toast.error((e as Error).message);
+      return false;
+    } finally {
+      setBusy("");
+    }
+  };
+  const take = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await call("take", "/snapshots", "POST", { name }, `Taking a snapshot: ${v.machine} sends a copy of its disk now`)) setName("");
+  };
+  const label = (x: VPSSnapshot) => x.name || when(x.taken_at || x.created);
+  const rollBack = async (x: VPSSnapshot) => {
+    const ok = await confirm({
+      title: `Roll ${v.name} back to ${label(x)}?`,
+      description: `It restarts with its disk exactly as it was then (${when(x.taken_at!)}). Everything it wrote since is gone from it. The disk it has now stays aside on ${v.machine} for a day, just in case.`,
+      confirmLabel: "Roll back",
+      destructive: true,
+    });
+    if (ok) call(`back-${x.id}`, `/snapshots/${x.id}/restore`, "POST", undefined, `${v.name} is rolling back: it restarts in a moment`);
+  };
+  const remove = async (x: VPSSnapshot) => {
+    const ok = await confirm({ title: `Delete the snapshot ${label(x)}?`, description: "You can't roll back to it any more.", confirmLabel: "Delete", destructive: true });
+    if (ok) call(`del-${x.id}`, `/snapshots/${x.id}`, "DELETE", undefined, "Snapshot deleted");
+  };
+  return (
+    <>
+      <Card className="max-w-3xl">
+        <CardHeader title="Snapshots"
+          description="A snapshot keeps its whole disk as it is right now. If something goes wrong later, roll back to it: the VPS restarts exactly as it was then." />
+        <CardBody className="flex flex-col gap-4 p-5 pt-3">
+          <form onSubmit={take} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Field label="Name" optional htmlFor="snap-name">
+                <Input id="snap-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="before the upgrade" maxLength={60} />
+              </Field>
+            </div>
+            <Button type="submit" disabled={!!busy || !canTake || own >= sn.max}><Plus />{busy === "take" ? "Taking…" : "Take a snapshot"}</Button>
+          </form>
+          {!canTake && <p className="text-sm text-fg-3">Snapshots can be taken while it runs or is stopped, with its machine online.</p>}
+          {own >= sn.max && <p className="text-sm text-fg-3">It keeps {sn.max} snapshots of your own at most: delete one to take another.</p>}
+          <label className="flex items-start gap-3 text-sm">
+            <Switch aria-label="A snapshot every day" className="mt-0.5" checked={sn.daily} disabled={busy === "daily"}
+              onCheckedChange={(on) => call("daily", "/settings", "PUT", { daily_snapshots: on }, on ? "A snapshot every day, from now on" : "Daily snapshots off")} />
+            <span>
+              <span className="font-medium">A snapshot every day</span>
+              <span className="block text-fg-3">The last {sn.keep} are kept, and older ones let go.</span>
+            </span>
+          </label>
+        </CardBody>
+      </Card>
+      <Card className="max-w-3xl">
+        {sn.list.length === 0 ? (
+          <EmptyState icon={<HardDrive />} title="No snapshots yet" description="Take one before a big change, such as an upgrade." />
+        ) : (
+          <ul aria-label="Snapshots" className="divide-y divide-border">
+            {sn.list.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex items-center gap-2 text-sm font-medium [overflow-wrap:anywhere]">{label(x)}{x.daily && <Tag>daily</Tag>}</span>
+                  <span className="text-sm text-fg-3">
+                    {x.state === "pending" ? (
+                      <span className="flex items-center gap-1.5"><Spinner />Its machine is sending a copy…</span>
+                    ) : x.state === "failed" ? (
+                      <span className="text-bad-fg">{x.error || "It failed"}</span>
+                    ) : (
+                      <span title={when(x.taken_at!)}>Its disk as it was {ago(x.taken_at!)}</span>
+                    )}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  {x.state === "ready" && (
+                    <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => rollBack(x)}><RotateCcw />Roll back</Button>
+                  )}
+                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => remove(x)}><Trash2 />Delete</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <p className="max-w-3xl text-sm text-fg-3">
+        Free for now: up to {sn.max} of your own, and the last {sn.keep} daily ones. Its copies and snapshots take{" "}
+        {mem(Math.max(1, Math.round(sn.bytes / (1 << 20))))} in storage, sealed with its own key.
+      </p>
+    </>
+  );
+}
+
+// PriceCard: what it costs in each state (decision 0040).
+function PriceCard({ v }: { v: VPS }) {
+  const rows: [string, string][] = [
+    ["Running", `${v.units} credit${v.units > 1 ? "s" : ""} a minute (its size: ${cores(v.cpu_milli)} vCPU, ${mem(v.mem_mb)} memory)`],
+    ["Stopped", "Free. Its disk and copies are kept."],
+    ["Waiting for a machine with room", "Free."],
+    ["Moving to another machine", "Free until it runs there."],
+    ["Snapshots", `Free for now: up to ${v.snapshots?.max ?? 7} of your own, and the last ${v.snapshots?.keep ?? 7} daily ones.`],
+  ];
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="What it costs" description="Credits are spent per minute, only while it runs." />
+      <CardBody className="p-5 pt-3">
+        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">
+          {rows.map(([k, val]) => (
+            <div key={k} className="contents">
+              <dt className="font-medium text-fg-2">{k}</dt>
+              <dd className="text-fg-3">{val}</dd>
+            </div>
+          ))}
+        </dl>
+      </CardBody>
+    </Card>
+  );
+}
+
+// SizeCard: more or less CPU and memory (decision 0038). Its machine changes
+// it at once, without a restart; a bigger size needs room there.
+function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const { me } = useSession();
+  const { target } = useCloud();
+  const confirm = useConfirm();
+  const opts = usePoll(() => api<VPSOptions>("/api/v1/vps-options"), 300_000);
+  const sizes = Object.entries(opts.data?.sizes ?? me?.sizes ?? {})
+    .filter(([, s]) => s.mem_mb >= (opts.data?.min_mem_mb ?? 512))
+    .sort((a, b) => a[1].cpu_milli - b[1].cpu_milli);
+  const [size, setSize] = useState(v.size);
+  const [busy, setBusy] = useState(false);
+  const pick = sizes.find(([k]) => k === size)?.[1];
+  const bigger = (opts.data?.disk_gb ?? [10, 20, 40]).filter((gb) => gb * 1024 > v.disk_mb);
+  const growDisk = async (gb: number) => {
+    const ok = await confirm({
+      title: `Grow ${name}'s disk to ${gb} GB?`,
+      description: `It grows while it runs, without a restart, and everything on it stays. A disk can't be made smaller again.`,
+      confirmLabel: `Grow to ${gb} GB`,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/disk"), { method: "POST", body: { disk_gb: gb } });
+      toast.success(`${name}'s disk grows to ${gb} GB`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const resize = async () => {
+    if (!pick) return;
+    const less = pick.mem_mb < v.mem_mb;
+    const ok = await confirm({
+      title: `Resize ${name} to ${size}?`,
+      description: `${cores(pick.cpu_milli)} vCPU and ${mem(pick.mem_mb)} memory, from now on, without a restart.` +
+        (less ? " With less memory, the system stops programs that use more than the new size." : ""),
+      confirmLabel: "Resize",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/resize"), { method: "POST", body: { size } });
+      toast.success(`${name} is now ${size}`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Size"
+        description={`Now ${cores(v.cpu_milli)} vCPU and ${mem(v.mem_mb)} memory. It changes without a restart; a bigger size needs room on its machine.`} />
+      <CardBody className="flex flex-col gap-4 p-5 pt-3">
+        <ChoiceCards value={size} onChange={setSize} label="Size">
+          {sizes.map(([k, s]) => (
+            <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
+              description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
+              meta={target === "community" ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+          ))}
+        </ChoiceCards>
+        <div className="flex justify-end">
+          <Button onClick={resize} disabled={busy || !pick || size === v.size}>{busy ? "Resizing…" : "Resize"}</Button>
+        </div>
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <span className="text-sm font-medium">Disk: {mem(v.disk_mb)}</span>
+          {bigger.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {bigger.map((gb) => (
+                <Button key={gb} size="sm" variant="secondary" disabled={busy} onClick={() => growDisk(gb)}>Grow to {gb} GB</Button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-fg-3">It has the biggest disk there is.</p>
+          )}
+          <p className="text-sm text-fg-3">A disk grows while the VPS runs, with nothing lost and no restart. It can't be made smaller again.</p>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+// RescueCard: start it with none of its own programs, to fix one that a
+// change broke (decision 0037).
+function RescueCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const on = !!v.boot.rescue;
+  const toggle = async () => {
+    if (!on) {
+      const ok = await confirm({
+        title: `Start ${name} in rescue mode?`,
+        description: "It restarts with none of its own programs: no systemd services, cron, setup script or startup command. Its files and links stay. Use the Terminal to fix what's wrong, then leave rescue mode.",
+        confirmLabel: "Start in rescue mode",
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    try {
+      await api<VPS>(vpsPath(name, "/rescue"), { method: "POST", body: { on: !on } });
+      toast.success(on ? `${name} starts as usual again` : `${name} restarts in rescue mode`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Rescue mode"
+        description="If a change keeps it from working (a service that eats all its memory, a broken startup command), start it with nothing of its own running, and fix it from the Terminal." />
+      <CardBody className="p-5 pt-3">
+        <Button variant={on ? "primary" : "secondary"} onClick={toggle} disabled={busy}>
+          {busy ? "One moment…" : on ? "Leave rescue mode" : "Start in rescue mode"}
+        </Button>
+      </CardBody>
+    </Card>
+  );
+}
+
 // StateNotice says what its state means for the person, in words.
-function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving: boolean }) {
+function StateNotice({ v, onMove, moving, onSmaller, onStop }: { v: VPS; onMove: () => void; moving: boolean; onSmaller: () => void; onStop: () => void }) {
   const restoring = v.copies.on && (v.copies.seq ?? 0) > 0;
   switch (v.status) {
     case "waiting": {
       const c = v.copies;
+      // Its choices while it waits (decision 0040): a smaller size fits more
+      // machines; stopping ends the wait. Waiting costs nothing either way.
+      const choices = (
+        <>
+          <Button size="sm" variant="secondary" onClick={onSmaller}>Pick a smaller size</Button>
+          <Button size="sm" variant="ghost" onClick={onStop}>Stop waiting</Button>
+        </>
+      );
       if (!restoring)
         return (
-          <Notice tone="warn" title="Waiting for a machine with room">
-            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.
+          <Notice tone="warn" title="Waiting for a machine with room" action={choices}>
+            It starts as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free. Waiting costs nothing.
           </Notice>
         );
       return (
-        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe.">
+        <Notice tone="warn" title="Waiting for a machine with room. Your data is safe." action={choices}>
           {c.newest_on
             ? <>Its newest disk is on {c.newest_on}{c.newest_on_status !== "online" ? ", which is offline" : ""}. When {c.newest_on} is back with room, your VPS continues there from that disk and loses nothing. If another machine with room comes first, it starts there from its copy{savedAt(v) ? ` saved ${ago(savedAt(v))}` : ""}.</>
-            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}
+            : <>The platform keeps its copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. It starts from that copy as soon as a machine in its cloud has {sizeText(v)} and {mem(v.disk_mb)} of disk free.</>}{" "}
+          Waiting costs nothing.
         </Notice>
       );
     }
     case "creating":
+      if (v.boot.installing)
+        return (
+          <Notice tone="info" title="Installing systemd">
+            It is stopped while {v.machine} installs systemd, cron and dbus from {v.image_label}'s own packages. It starts again, with systemd, in a minute or two.
+          </Notice>
+        );
       if (v.copies.continues)
         return <Notice tone="info" title="Continuing from its own disk">{v.machine} keeps its newest disk, so your VPS continues there from it and loses nothing.</Notice>;
       return restoring
@@ -635,6 +1162,183 @@ function StateNotice({ v, onMove, moving }: { v: VPS; onMove: () => void; moving
       return <Notice tone="info" title="Deleting">Waiting for {v.machine} to erase it{v.machine_status !== "online" ? ": it is offline right now, so this finishes when it is back" : ""}.</Notice>;
   }
   return null;
+}
+
+// Ports (decision 0036): a shared port gets a link that reaches it through its
+// machine's tunnel, the same link wherever the VPS runs.
+function Ports({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [port, setPort] = useState("");
+  const [dev, setDev] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const p = v.ports;
+  if (!p) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
+  if (!p.on)
+    return (
+      <Card>
+        <EmptyState icon={<SquareTerminal />} title="Links are off on this platform"
+          description="Its operator hasn't set an address for VPS links yet (VPS_LINK_URL). Until then, reach your programs with meshly ssh and ssh -L." />
+      </Card>
+    );
+  const links = p.links ?? [];
+  const shared = new Set(links.map((l) => l.port));
+  const share = async (n: number, asDev: boolean) => {
+    setErr("");
+    setBusy(`share-${n}`);
+    try {
+      await api<VPS>(vpsPath(v.name, "/ports"), { method: "POST", body: { port: n, dev: asDev } });
+      toast.success(`Port ${n} is shared`);
+      setPort("");
+      onChanged();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const unshare = async (n: number) => {
+    const ok = await confirm({ title: `Stop sharing port ${n}?`, description: "Its link stops working at once. Sharing it again gives the same link.", confirmLabel: "Stop sharing", destructive: true });
+    if (!ok) return;
+    setBusy(`unshare-${n}`);
+    try {
+      await api<VPS>(vpsPath(v.name, `/ports/${n}`), { method: "DELETE" });
+      toast.success(`Port ${n} is no longer shared`);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return setErr("A port is a number from 1 to 65535.");
+    share(n, dev);
+  };
+  const listening = (p.listening ?? []).filter((l) => !shared.has(l.port));
+  return (
+    <>
+      <Card className="max-w-3xl">
+        <CardHeader title="Shared ports" description="Each one has a link anyone can open. It stays the same when the VPS moves to another machine, and works while the VPS runs." />
+        <CardBody className="flex flex-col gap-3 p-5 pt-3">
+          {links.length === 0 ? (
+            <p className="text-sm text-fg-3">No port is shared yet.</p>
+          ) : (
+            links.map((l) => (
+              <div key={l.port} className="flex flex-col gap-2 rounded-lg border border-line p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Port {l.port}{l.dev && <Tag className="ml-2">dev server</Tag>}</span>
+                  <span className="flex gap-2">
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => share(l.port, !l.dev)}>
+                      {l.dev ? "Not a dev server" : "It's a dev server"}
+                    </Button>
+                    <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => unshare(l.port)}><Trash2 />Stop sharing</Button>
+                  </span>
+                </div>
+                <CopyField text={l.url} label={`Copy port ${l.port}'s link`} />
+                {p.can_limit && <WhoCanOpen v={v} port={l.port} dev={!!l.dev} allow={l.allow ?? []} onChanged={onChanged} />}
+              </div>
+            ))
+          )}
+        </CardBody>
+      </Card>
+      {links.length > 0 && <PortDomains v={v} ports={links.map((l) => l.port)} />}
+      {listening.length > 0 && (
+        <Card className="max-w-3xl">
+          <CardHeader title="Listening now" description="Ports programs in it listen on, as its machine last saw." />
+          <CardBody className="flex flex-wrap gap-2 p-5 pt-3">
+            {listening.map((l) => (
+              <Button key={l.port} size="sm" variant="secondary" disabled={!!busy} onClick={() => share(l.port, false)}>
+                <Plus />Share {l.port}{l.loopback ? " (localhost)" : ""}
+              </Button>
+            ))}
+          </CardBody>
+        </Card>
+      )}
+      <Card className="max-w-3xl">
+        <CardHeader title="Share a port" />
+        <CardBody className="p-5 pt-3">
+          <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+            <Field label="Port" htmlFor="share-port" hint="A program in the VPS listens on it. Programs that listen on localhost only work too.">
+              <Input id="share-port" value={port} onChange={(e) => setPort(e.target.value)} placeholder="5173" inputMode="numeric" className="max-w-40" />
+            </Field>
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} className="mt-0.5 size-4 accent-[var(--accent)]" />
+              <span>It's a dev server (Vite, webpack, Next.js dev): it is told its name is localhost, which it accepts. The link's own name is in X-Forwarded-Host.</span>
+            </label>
+            {err && <Notice tone="bad">{err}</Notice>}
+            <div className="flex justify-end"><Button type="submit" disabled={!!busy}>{busy.startsWith("share") ? "Sharing…" : "Share"}</Button></div>
+          </form>
+        </CardBody>
+      </Card>
+      <p className="max-w-3xl text-sm text-fg-3">
+        Visits go through Meshly to its machine, so no address of the machine shows and no port opens on it. Uploads up to 100 MB, and each
+        request within 100 seconds. For anything else, such as a database, use <code className="font-mono text-[12.5px]">ssh -L</code> (see Connect).
+      </p>
+    </>
+  );
+}
+
+// PortDomains: a shared port can also answer on its owner's own domain, such as
+// shop.example.com (vpsdomains.go). One port at a time; shown only where the
+// platform serves custom domains.
+function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
+  const { me } = useSession();
+  const [picked, setPicked] = useState("");
+  if (!me?.domains?.on) return null;
+  const port = ports.includes(Number(picked)) ? Number(picked) : ports[0];
+  return (
+    <div className="flex max-w-3xl flex-col gap-3">
+      {ports.length > 1 && (
+        <Segmented label="Port" value={String(port)} onChange={setPicked} options={ports.map((p): [string, string] => [String(p), `Port ${p}`])} />
+      )}
+      <DomainList calls={vpsDomainCalls(v.name, port)} what="port" title={`Your own domain for port ${port}`} />
+    </div>
+  );
+}
+
+const windows: [string, string][] = [["30", "30 min"], ["360", "6 h"], ["1440", "24 h"], ["10080", "7 d"]];
+
+// Usage: its CPU and memory, as its machines measured them (one line across
+// moves: it keeps its id).
+function Usage({ v }: { v: VPS }) {
+  const [minutes, setMinutes] = useState("30");
+  const m = usePoll(() => api<{ usage: Point[]; cpu_milli: number; mem_mb: number }>(vpsPath(v.name, `/metrics?minutes=${minutes}`)), 10000, [minutes]);
+  const pts = m.data?.usage ?? [];
+  const win = +minutes * 60000;
+  const sizeLine = (n: number): [number, number][] => [[Date.now() - win, n], [Date.now(), n]];
+  const busy = m.busy && !!m.data;
+  return (
+    <>
+      <Segmented label="Time window" value={minutes} onChange={setMinutes} options={windows} />
+      {m.error && <Notice tone="warn" title="Usage is unavailable">{m.error}</Notice>}
+      {m.data && pts.length === 0 && (
+        <Card><EmptyState title="No readings in this window" description="Its machine sends readings every few seconds while it runs (on an agent from 30 November 2026 on)." /></Card>
+      )}
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Card>
+          <CardHeader title="CPU" description="Cores in use" />
+          <CardBody>
+            <LineChart label="CPU in cores" window={win} refetching={busy} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.cpu_milli / 1000]) },
+              { label: "Its size", color: "var(--chart-muted)", dashed: true, pts: sizeLine(v.cpu_milli / 1000) },
+            ]} />
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Memory" description="Megabytes in use, its programs' and the files they keep cached" />
+          <CardBody>
+            <LineChart label="Memory in MB" unit=" MB" window={win} refetching={busy} series={[
+              { label: "Used", color: "var(--accent)", fill: true, pts: pts.map((p) => [p.t, p.mem_mb]) },
+              { label: "Its size", color: "var(--chart-muted)", dashed: true, pts: sizeLine(v.mem_mb) },
+            ]} />
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
 }
 
 // cliDownloads are the meshly builds a control plane may hand out, for
@@ -691,6 +1395,7 @@ function Connect({ v }: { v: VPS }) {
           <CopyField prompt text={`meshly ssh config ${v.name} >> ~/.ssh/config`} />
           <CopyField text={v.ssh?.config ?? ""} label="Copy the config block" />
           <p className="text-sm text-fg-3">Then <code className="font-mono text-[12.5px]">ssh {v.name}.meshly</code>. Modern scp and sftp need sftp-server inside the VPS: <code className="font-mono text-[12.5px]">apt install openssh-sftp-server</code>.</p>
+          <p className="text-sm text-fg-3">To reach a port inside it from your computer, such as a database: <code className="font-mono text-[12.5px]">ssh -L 5432:localhost:5432 {v.name}.meshly</code>, then connect to localhost:5432. Only ports on the VPS's own localhost can be forwarded.</p>
         </CardBody>
       </Card>
       {v.ssh?.known_host && (

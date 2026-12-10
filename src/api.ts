@@ -617,6 +617,37 @@ export function removeDomain(app: string, host: string) {
   return api<null>(domainsPath(app, host), { method: "DELETE" });
 }
 
+// DomainCalls are the calls a list of custom domains makes: an app's, or a
+// shared VPS port's (decision 0036). key names what the list belongs to.
+export interface DomainCalls {
+  key: string;
+  list: () => Promise<Domain[]>;
+  add: (host: string) => Promise<Domain>;
+  check: (host: string) => Promise<Domain>;
+  remove: (host: string) => Promise<null>;
+}
+
+export const appDomainCalls = (app: string): DomainCalls => ({
+  key: `app:${app}`,
+  list: () => listDomains(app),
+  add: (host) => addDomain(app, host),
+  check: (host) => checkDomain(app, host),
+  remove: (host) => removeDomain(app, host),
+});
+
+// A shared VPS port's custom domains (internal/cp/vpsdomains.go): the same
+// claims as an app's. They go when the port is no longer shared.
+const vpsDomainsPath = (vps: string, port: number, host?: string) =>
+  `/api/v1/vps/${encodeURIComponent(vps)}/ports/${port}/domains` + (host ? `/${encodeURIComponent(host)}` : "");
+
+export const vpsDomainCalls = (vps: string, port: number): DomainCalls => ({
+  key: `vps:${vps}:${port}`,
+  list: async () => (await api<Domain[] | null>(vpsDomainsPath(vps, port))) ?? [],
+  add: (host) => api<Domain>(vpsDomainsPath(vps, port), { method: "POST", body: { host } }),
+  check: (host) => api<Domain>(vpsDomainsPath(vps, port, host) + "/verify", { method: "POST" }),
+  remove: (host) => api<null>(vpsDomainsPath(vps, port, host), { method: "DELETE" }),
+});
+
 // VPSs (internal/cp/vps.go): a Linux box with root, placed once on one
 // machine, where it stays. People reach it through the dashboard's terminal or
 // `meshly ssh`, both carried over its machine's own tunnel.
@@ -649,8 +680,60 @@ export interface VPS {
   host_key?: string;
   disk_mb: number;
   copies: VPSCopies;
+  boot: VPSBoot;
+  ports?: VPSPorts; // its page only
+  snapshots?: VPSSnapshots; // its page only (decision 0039)
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
+}
+
+// A VPS's ports (decision 0036): each shared one has a link that reaches it
+// through its machine's tunnel, wherever the VPS runs.
+export interface VPSPorts {
+  on: boolean; // this platform gives VPS ports links
+  can_limit?: boolean; // it knows visitors' addresses for sure, so a link can be limited to some (decision 0042)
+  links?: { port: number; url: string; dev?: boolean; allow?: string[] }[];
+  listening?: { port: number; loopback?: boolean }[]; // what its programs listen on now
+}
+
+// How a VPS boots (decision 0035): with systemd, services enabled in it start by
+// themselves at every boot; basic, Meshly's own init runs rc.local, cron and the
+// startup command. Its machine keeps the startup command running either way.
+// Snapshots (internal/cp/vpssnapshots.go, decision 0039): its disk as it was
+// at one moment, to roll it back to.
+export interface VPSSnapshot {
+  id: string;
+  name?: string;
+  daily?: boolean;
+  state: "pending" | "ready" | "failed"; // pending: its machine is sending the copy it holds
+  error?: string;
+  created: number;
+  taken_at?: number; // the moment it holds
+}
+
+export interface VPSSnapshots {
+  on: boolean; // this platform keeps copies, so it can keep snapshots
+  daily: boolean; // one a day, the last `keep` kept
+  max: number; // snapshots of one's own
+  keep: number; // daily ones kept
+  bytes: number; // its copies and snapshots, sealed, in storage
+  list: VPSSnapshot[];
+}
+
+export interface VPSBoot {
+  mode?: "systemd" | "basic" | "rescue" | ""; // as its machine last said ("" before it first ran)
+  startup?: string; // the command its owner wants kept running (its page only)
+  failed_units?: string[]; // systemd services that failed since it last started
+  note?: string; // why it boots basic when it could have systemd
+  machine_systemd: boolean; // its machine can start a VPS with systemd
+  installing?: boolean; // its machine is installing systemd into its disk
+  // Decision 0037: rescue mode asked for; the setup script (its page only)
+  // and how it went; what its machine's agent can do ("rescue", "setup", "metadata").
+  rescue?: boolean;
+  setup?: string;
+  setup_state?: "waiting" | "running" | "done" | "failed";
+  setup_exit?: number;
+  machine_can?: string[];
 }
 
 // A VPS's copies (internal/cp/vpscopies.go): its disk, sent by its machine
@@ -683,6 +766,7 @@ export interface VPSCopies {
   // A planned move (decision 0024): its owner moves it, losing nothing.
   moving_to?: string; // the machine it is moving to
   moving_since?: number;
+  move_starts_at?: number; // a move that waits until then (its machine's owner is switching it off, decision 0041)
   move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
   machine_online_pct?: number; // how much of its life its machine has been online
 }
