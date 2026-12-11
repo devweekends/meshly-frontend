@@ -1,7 +1,13 @@
 import {
   ArrowRight,
+  Boxes,
   Building2,
+  CalendarClock,
   ChartColumn,
+  Coins,
+  Plus,
+  Search,
+  SquareTerminal,
   ChevronDown,
   Cpu,
   Gauge,
@@ -19,13 +25,13 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import deployDark from "../assets/landing/deployments-dark.webp";
-import deployLight from "../assets/landing/deployments-light.webp";
 import desktopDark from "../assets/landing/desktop-dark.webp";
 import desktopLight from "../assets/landing/desktop-light.webp";
-import { Wordmark } from "../components/logo";
+import { Dither } from "../components/dither";
+import { Logo, Wordmark } from "../components/logo";
+import { StatusBadge } from "../components/ui/status";
 import { Button } from "../components/ui/button";
 import { Segmented } from "../components/ui/choice";
 import { cn } from "../lib/utils";
@@ -36,19 +42,19 @@ import { ThemeCtx } from "../shell";
 // platform itself (the billing rates, the welcome credits, the measured
 // failover), never from marketing.
 
-function Container({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("mx-auto w-full max-w-[1200px] px-5 sm:px-8", className)}>{children}</div>;
+function Container({ className, children, style }: { className?: string; children: ReactNode; style?: CSSProperties }) {
+  return <div className={cn("mx-auto w-full max-w-[1200px] px-5 sm:px-8", className)} style={style}>{children}</div>;
 }
 
 function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="text-sm font-medium text-fg-2">{children}</p>;
+  return <p className="text-sm font-semibold text-primary">{children}</p>;
 }
 
 function SectionHead({ eyebrow, title, children, center }: { eyebrow: string; title: ReactNode; children?: ReactNode; center?: boolean }) {
   return (
     <div className={cn("flex flex-col gap-4", center && "items-center text-center")}>
       <Eyebrow>{eyebrow}</Eyebrow>
-      <h2 className="max-w-[22ch] font-display text-3xl font-bold tracking-[-0.03em] sm:text-[40px] sm:leading-[46px]">{title}</h2>
+      <h2 className="max-w-[22ch] font-display text-3xl font-bold tracking-[-0.03em] sm:text-[42px] sm:leading-[48px]">{title}</h2>
       {children && <p className={cn("max-w-[60ch] text-lg text-fg-3", center && "mx-auto")}>{children}</p>}
     </div>
   );
@@ -129,32 +135,211 @@ function Nav() {
 
 function Hero() {
   return (
-    <section className="relative overflow-hidden">
+    <section className="relative overflow-hidden border-b border-border">
       <div aria-hidden className="hero-grid absolute inset-0 -z-10" />
-      <Container className="flex flex-col items-center pb-14 pt-16 text-center sm:pb-20 sm:pt-24">
-        <div className="rise inline-flex items-center gap-2.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-[0.14em] text-accent-fg shadow-xs" style={{ ["--d" as string]: "0ms" }}>
-          SHARE<span className="size-1 rounded-full bg-accent" aria-hidden />DEPLOY<span className="size-1 rounded-full bg-accent" aria-hidden />SCALE
+      <Container className="grid items-center gap-12 pb-16 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:pb-24">
+        <div className="flex flex-col items-start">
+          <a href="#organizations" className="rise group inline-flex items-center gap-2 rounded-full border border-border bg-surface py-1 pl-1 pr-3 text-xs font-medium text-fg-2 shadow-xs hover:border-border-strong" style={{ ["--d" as string]: "0ms" }}>
+            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-fg">New</span>
+            Private clouds on your own servers
+            <ArrowRight className="size-3 text-fg-3 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+          </a>
+          <h1 className="rise mt-6 max-w-[16ch] font-display text-[42px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[60px]" style={{ ["--d" as string]: "60ms" }}>
+            A cloud made of the computers you already have
+          </h1>
+          <p className="rise mt-6 max-w-[54ch] text-lg text-fg-2 sm:text-xl sm:leading-8" style={{ ["--d" as string]: "110ms" }}>
+            Deploy any container image and get a public URL. It runs on laptops and servers people share with the community, or on your organization's own servers.
+          </p>
+          <div className="rise mt-8 flex flex-wrap gap-2.5" style={{ ["--d" as string]: "150ms" }}>
+            <Button size="lg" className="px-4" asChild>
+              <Link to="/signup">Start deploying for free<ArrowRight /></Link>
+            </Button>
+            <Button size="lg" variant="secondary" className="px-4" asChild>
+              <a href="#share"><Laptop />Share a machine</a>
+            </Button>
+          </div>
+          <p className="rise mt-5 max-w-[56ch] text-sm text-fg-3" style={{ ["--d" as string]: "180ms" }}>
+            500 free credits for every new community account: a small app with a warm standby runs for about 6½ hours.
+          </p>
         </div>
-        <h1 className="rise mt-7 max-w-[15ch] font-display text-[44px] font-extrabold leading-[1.04] tracking-[-0.04em] sm:text-[68px]" style={{ ["--d" as string]: "70ms" }}>
-          A cloud made of the computers you already have
-        </h1>
-        <p className="rise mt-6 max-w-[62ch] text-lg text-fg-3 sm:text-xl sm:leading-8" style={{ ["--d" as string]: "140ms" }}>
-          Deploy any container image and get a public URL. It runs on laptops and servers people share with the community, or on your organization's own servers.
-        </p>
-        <div className="rise mt-9 flex flex-wrap justify-center gap-3" style={{ ["--d" as string]: "210ms" }}>
-          <Button size="lg" asChild>
-            <Link to="/signup">Get started<ArrowRight /></Link>
-          </Button>
-          <Button size="lg" variant="secondary" asChild>
-            <a href="#how">See how it works</a>
-          </Button>
+        <div className="rise relative" style={{ ["--d" as string]: "220ms" }}>
+          <Dither className="absolute -inset-x-16 -inset-y-12 -z-10 h-[calc(100%+96px)] w-[calc(100%+128px)] [mask-image:radial-gradient(ellipse_at_center,#000_35%,transparent_72%)]" />
+          <NetworkArt />
         </div>
-        <p className="rise mt-5 text-sm text-fg-3" style={{ ["--d" as string]: "280ms" }}>
-          Every new community account starts with 500 credits: enough for a small app with a warm standby to run for about 6½ hours.
-        </p>
       </Container>
-      <Container className="rise" >
-        <ProductShot eager fade light={deployLight} dark={deployDark} alt="The Meshly dashboard: a list of deployed apps with their status, size and the machines they run on." />
+      <Facts />
+    </section>
+  );
+}
+
+// NetworkArt: what Meshly is, in one picture: machines people share join
+// one network, and an app runs on them behind its own address.
+const artMachines: { x: number; y: number; name: string; icon: LucideIcon; note: string }[] = [
+  { x: 70, y: 352, name: "ada-mbp", icon: Laptop, note: "laptop" },
+  { x: 200, y: 392, name: "lab-1", icon: Server, note: "server" },
+  { x: 330, y: 392, name: "rack-02", icon: Server, note: "server" },
+  { x: 460, y: 352, name: "tokyo-7", icon: Laptop, note: "laptop" },
+];
+
+function NetworkArt() {
+  const hub = { x: 265, y: 226 };
+  const app = { x: 265, y: 64 };
+  return (
+    <div className="relative mx-auto aspect-[530/440] w-full max-w-[560px]" role="img" aria-label="Laptops and servers join Meshly; an app runs on two of them behind its public address.">
+      <svg viewBox="0 0 530 440" className="absolute inset-0 size-full" aria-hidden>
+        <path d={`M ${hub.x} ${hub.y} L ${app.x} ${app.y + 40}`} stroke="var(--primary)" strokeOpacity="0.55" strokeWidth="2" strokeDasharray="6 6" fill="none" className="net-flow" />
+        {artMachines.map((m) => (
+          <path key={m.name} d={`M ${hub.x} ${hub.y} C ${hub.x} ${(hub.y + m.y) / 2}, ${m.x} ${(hub.y + m.y) / 2 - 20}, ${m.x} ${m.y - 26}`}
+            stroke="var(--fg-4)" strokeWidth="1.5" fill="none" strokeDasharray="4 5" className="net-flow" />
+        ))}
+      </svg>
+      {/* The app, served from two of the machines. */}
+      <div className="absolute w-[62%] -translate-x-1/2 -translate-y-1/2" style={{ left: `${(app.x / 530) * 100}%`, top: `${(app.y / 440) * 100}%` }}>
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-3 shadow-md">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-fg-2" aria-hidden><Globe className="size-[18px]" strokeWidth={1.75} /></span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-sm font-semibold">storefront</span>
+            <span className="truncate text-xs text-link">storefront.meshlycloud.com</span>
+          </span>
+          <StatusBadge s="serving" />
+        </div>
+      </div>
+      {/* Meshly: the network in the middle. */}
+      <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(hub.x / 530) * 100}%`, top: `${(hub.y / 440) * 100}%` }}>
+        <div className="flex items-center gap-2.5 rounded-full border border-primary/30 bg-surface py-2 pl-2 pr-4 shadow-lg ring-4 ring-primary/10">
+          <span className="flex size-8 items-center justify-center rounded-full bg-accent-soft"><Logo className="size-5" /></span>
+          <span className="flex flex-col leading-tight">
+            <span className="text-sm font-semibold">Meshly</span>
+            <span className="text-[11px] text-fg-3">4 machines · 2 copies</span>
+          </span>
+        </div>
+      </div>
+      {artMachines.map((m, i) => (
+        <div key={m.name} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(m.x / 530) * 100}%`, top: `${(m.y / 440) * 100}%` }}>
+          <div className="flex flex-col items-center gap-1.5">
+            <span className={cn("relative flex size-11 items-center justify-center rounded-lg border bg-surface shadow-sm", i === 1 || i === 2 ? "border-primary/40 text-primary" : "border-border text-fg-2")}>
+              <m.icon className="size-5" aria-hidden />
+              <span className={cn("absolute -right-1 -top-1 size-2.5 rounded-full ring-2 ring-bg", i === 1 ? "bg-ok" : i === 2 ? "bg-info" : "bg-neutral")} aria-hidden />
+            </span>
+            <span className="text-[11px] font-medium text-fg-2">{m.name}</span>
+            <span className="-mt-1 text-[10px] text-fg-3">{i === 1 ? "primary" : i === 2 ? "standby" : m.note}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// HeroPreview: the dashboard, drawn in the page itself rather than a
+// screenshot, so it is always the current design and follows the theme.
+const previewApps: { name: string; src: string; status: string; mode: string; size: string; on: string }[] = [
+  { name: "checkout-api", src: "acme/checkout-api", status: "serving", mode: "Standby", size: "Small", on: "lab-1" },
+  { name: "docs-site", src: "nginx:1.27", status: "serving", mode: "Spot", size: "Small", on: "tokyo-7" },
+  { name: "image-resizer", src: "ghcr.io/acme/resizer:0.9", status: "starting", mode: "Active × 3", size: "Medium", on: "rack-02" },
+  { name: "worker-queue", src: "ghcr.io/acme/worker", status: "serving", mode: "Spot", size: "Small", on: "ada-mbp" },
+];
+
+function HeroPreview() {
+  return (
+    <div className="relative" role="img" aria-label="The Meshly dashboard: deployed apps with their status, reliability, size and the machines they run on, beside free capacity and credits.">
+      <div aria-hidden className="fade-foot overflow-hidden rounded-xl border border-border bg-surface text-left shadow-lg">
+        <div className="flex">
+          <div className="hidden w-52 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
+            <div className="flex h-12 items-center gap-2 border-b border-border px-3">
+              <Logo className="size-5" />
+              <span className="flex flex-col leading-tight"><span className="text-[12px] font-semibold">Community cloud</span><span className="text-[10px] text-fg-3">Open to everyone</span></span>
+            </div>
+            <div className="p-2.5">
+              <span className="flex h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2 text-[11px] text-fg-3"><Search className="size-3" />Quick search…</span>
+            </div>
+            <span className="px-3.5 pb-1 pt-2 text-[10px] font-medium text-fg-3">Deploy</span>
+            {[["Deployments", Boxes, true], ["Jobs", CalendarClock], ["VPS", SquareTerminal]].map(([l, I, on]) => {
+              const Icon = I as LucideIcon;
+              return (
+                <span key={l as string} className={cn("mx-2 flex h-7 items-center gap-2 rounded-md px-2 text-[12px]", on ? "bg-surface-3/80 font-medium text-fg" : "text-fg-2")}>
+                  <Icon className="size-3.5" />{l as string}
+                </span>
+              );
+            })}
+            <span className="px-3.5 pb-1 pt-3 text-[10px] font-medium text-fg-3">Provide</span>
+            <span className="mx-2 flex h-7 items-center gap-2 rounded-md px-2 text-[12px] text-fg-2"><Laptop className="size-3.5" />Machines</span>
+            <span className="px-3.5 pb-1 pt-3 text-[10px] font-medium text-fg-3">Account</span>
+            <span className="mx-2 mb-3 flex h-7 items-center gap-2 rounded-md px-2 text-[12px] text-fg-2"><Coins className="size-3.5" />Credits</span>
+          </div>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex h-12 items-center gap-2 border-b border-border px-5 text-[12px]">
+              <span className="text-fg-3">Community cloud</span><span className="text-fg-4">/</span><span className="font-medium">Deployments</span>
+              <span className="ml-auto flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-medium text-primary-fg"><Plus className="size-3" />Add</span>
+              <span className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-fg-2"><Coins className="size-3" />500</span>
+            </div>
+            <div className="flex gap-5 p-5">
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                <span className="text-[17px] font-semibold tracking-[-0.02em]">Deployments</span>
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <div className="grid grid-cols-[1.4fr_1fr_0.8fr_0.8fr] border-b border-border bg-surface-2/60 px-3 py-2 text-[10.5px] text-fg-3">
+                    <span>App</span><span>Status</span><span>Reliability</span><span className="hidden sm:block">Running on</span>
+                  </div>
+                  {previewApps.map((a) => (
+                    <div key={a.name} className="grid grid-cols-[1.4fr_1fr_0.8fr_0.8fr] items-center border-b border-border px-3 py-2.5 last:border-0">
+                      <span className="flex min-w-0 flex-col"><span className="truncate text-[12px] font-medium">{a.name}</span><span className="truncate font-mono text-[10px] text-fg-3">{a.src}</span></span>
+                      <span><StatusBadge s={a.status} className="h-5 px-1.5 text-[10.5px]" /></span>
+                      <span className="text-[11.5px] text-fg-2">{a.mode}</span>
+                      <span className="hidden text-[11px] text-fg-2 sm:block">{a.on}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="hidden w-48 shrink-0 flex-col gap-3 lg:flex">
+                {[["Free capacity", [["Machines", "12"], ["Memory free", "46.9 GB"]]], ["Credits", [["Balance", "500"], ["Lasts", "~6 h"]]]].map(([t, rows]) => (
+                  <div key={t as string} className="rounded-lg border border-border">
+                    <div className="border-b border-border px-3 py-2 text-[11.5px] font-semibold">{t as string}</div>
+                    <div className="flex flex-col gap-1.5 px-3 py-2.5">
+                      {(rows as string[][]).map(([k, v]) => <span key={k} className="flex justify-between text-[11px]"><span className="text-fg-3">{k}</span><span className="font-medium">{v}</span></span>)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Facts: four numbers, each from the platform itself.
+function Facts() {
+  const facts: [string, string][] = [
+    ["~17 s", "back to serving after a machine is lost, in standby mode"],
+    ["¼ core", "the smallest app: pay for what it reserves, not a server"],
+    ["500", "credits for every new community account"],
+    ["Free", "on your own organization's servers"],
+  ];
+  return (
+    <div className="border-t border-border bg-surface-2/60">
+      <Container>
+        <dl className="grid grid-cols-2 lg:grid-cols-4">
+          {facts.map(([n, l], i) => (
+            <div key={n} className={cn("flex flex-col gap-2 py-8 pr-6", i > 0 && "lg:border-l lg:border-border lg:pl-8", i % 2 === 1 && "max-lg:border-l max-lg:border-border max-lg:pl-6", i > 1 && "max-lg:border-t max-lg:border-border")}>
+              <dt className="order-2 text-sm text-fg-3">{l}</dt>
+              <dd className="order-1 font-display text-[38px] font-bold leading-none tracking-[-0.03em] text-primary">{n}</dd>
+            </div>
+          ))}
+        </dl>
+      </Container>
+    </div>
+  );
+}
+
+// Product: the dashboard itself, as the next thing after the hero.
+function Product() {
+  return (
+    <section className="pt-24 sm:pt-28">
+      <Container className="flex flex-col gap-12">
+        <SectionHead eyebrow="The dashboard" title="Every app, machine and credit in one place" center>
+          See what runs where, how much room is left and what it costs. Deploy, redeploy and roll back from the same page.
+        </SectionHead>
+        <HeroPreview />
       </Container>
     </section>
   );
@@ -168,29 +353,84 @@ const benefits: { icon: LucideIcon; title: string; body: string }[] = [
 ];
 
 function Problem() {
+  const Tile = ({ b, className, children }: { b: (typeof benefits)[number]; className?: string; children: ReactNode }) => (
+    <div className={cn("group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs", className)}>
+      <div className="dots relative flex min-h-44 flex-1 items-center justify-center overflow-hidden border-b border-border bg-surface-2/40 p-6 [background-size:16px_16px]">
+        <div className="absolute inset-0 bg-gradient-to-b from-transparent to-surface/80" aria-hidden />
+        <div className="relative w-full max-w-sm transition-transform duration-300 ease-out group-hover:-translate-y-0.5">{children}</div>
+      </div>
+      <div className="flex flex-col gap-1.5 p-6">
+        <h3 className="flex items-center gap-2 text-md font-semibold tracking-[-0.015em]"><b.icon className="size-4 text-fg-3" aria-hidden />{b.title}</h3>
+        <p className="text-sm leading-[21px] text-fg-3">{b.body}</p>
+      </div>
+    </div>
+  );
   return (
     <section className="py-24 sm:py-32">
       <Container className="flex flex-col gap-14">
         <div className="grid gap-6 md:grid-cols-2 md:items-end md:gap-16">
           <div className="flex flex-col gap-4">
             <Eyebrow>Why Meshly</Eyebrow>
-            <h2 className="max-w-[18ch] font-display text-3xl font-bold tracking-[-0.03em] sm:text-[40px] sm:leading-[46px]">Small apps pay for whole servers. Spare computers sit idle.</h2>
+            <h2 className="max-w-[18ch] font-display text-3xl font-semibold tracking-[-0.04em] sm:text-[44px] sm:leading-[48px]">Small apps pay for whole servers. Spare computers sit idle.</h2>
           </div>
           <p className="text-lg text-fg-3">
             Side projects, demos and lab tools need a fraction of a core, yet they are billed by the server. Meanwhile laptops and lab machines spend much of the day waiting.
             Meshly pools that spare capacity and runs apps on it, with each owner's own work always first.
           </p>
         </div>
-        <div className="grid gap-px overflow-hidden rounded-2xl border border-border bg-border shadow-xs sm:grid-cols-2 lg:grid-cols-4">
-          {benefits.map((b) => (
-            <div key={b.title} className="flex flex-col gap-3 bg-surface p-6">
-              <span className="flex size-9 items-center justify-center rounded-lg border border-border bg-surface-2 text-fg-2">
-                <b.icon className="size-[18px]" aria-hidden />
-              </span>
-              <h3 className="mt-2 text-md font-semibold tracking-[-0.01em]">{b.title}</h3>
-              <p className="text-sm leading-[21px] text-fg-3">{b.body}</p>
+        <div className="grid gap-4 md:grid-cols-6">
+          <Tile b={benefits[0]} className="md:col-span-4">
+            <div className="flex flex-col gap-2.5">
+              <div className="grid grid-cols-[1fr_88px] gap-2">
+                <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface px-3 py-2 shadow-sm">
+                  <span className="text-[10.5px] text-fg-3">Image</span>
+                  <span className="truncate font-mono text-[12px] text-fg">ghcr.io/acme/api:2.1</span>
+                </div>
+                <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface px-3 py-2 shadow-sm">
+                  <span className="text-[10.5px] text-fg-3">Port</span>
+                  <span className="font-mono text-[12px] text-fg">8080</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 rounded-lg border border-ok/25 bg-ok-soft px-3 py-2.5 text-[12px]">
+                <span className="size-1.5 rounded-full bg-ok" />
+                <span className="text-ok-fg">Serving at</span>
+                <span className="truncate font-medium text-fg">api.meshlycloud.com</span>
+              </div>
             </div>
-          ))}
+          </Tile>
+          <Tile b={benefits[1]} className="md:col-span-2">
+            <div className="flex flex-col gap-1.5">
+              {[["Spot", "1 copy", Zap, false], ["Standby", "+ warm copy", ShieldCheck, true], ["Active", "2–5 copies", Layers, false]].map(([m, d, I, on]) => {
+                const Icon = I as LucideIcon;
+                return (
+                  <span key={m as string} className={cn("flex items-center justify-between rounded-md border px-3 py-2 text-xs", on ? "border-accent bg-accent-soft text-fg shadow-[0_0_0_1px_var(--accent)]" : "border-border bg-surface text-fg-2")}>
+                    <span className="flex items-center gap-2 font-medium"><Icon className="size-3.5" />{m as string}</span>
+                    <span className="text-fg-3">{d as string}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </Tile>
+          <Tile b={benefits[2]} className="md:col-span-2">
+            <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-3.5 shadow-sm">
+              {[["Your work", 78, "bg-fg"], ["Shared apps", 22, "bg-info"]].map(([l, v, c]) => (
+                <div key={l as string} className="flex flex-col gap-1">
+                  <span className="flex justify-between text-[11px] text-fg-3"><span>{l as string}</span><span className="tnum">{v as number}% CPU</span></span>
+                  <span className="h-1.5 overflow-hidden rounded-full bg-surface-3"><span className={cn("block h-full rounded-full", c as string)} style={{ width: `${v}%` }} /></span>
+                </div>
+              ))}
+            </div>
+          </Tile>
+          <Tile b={benefits[3]} className="md:col-span-4">
+            <div className="grid grid-cols-3 gap-2">
+              {["lab-server-1", "lab-server-2", "gpu-box"].map((n, i) => (
+                <div key={n} className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-3 shadow-sm">
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium"><Server className="size-3 text-fg-3" />{n}</span>
+                  <span className="flex items-center gap-1 text-[10.5px] text-fg-3"><span className="size-1.5 rounded-full bg-ok" />{[3, 2, 4][i]} apps</span>
+                </div>
+              ))}
+            </div>
+          </Tile>
         </div>
       </Container>
     </section>
@@ -248,16 +488,16 @@ function HowItWorks() {
     },
   ];
   return (
-    <section id="how" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+    <section id="how" className="scroll-mt-20 border-y border-border bg-surface-2/60 py-24 sm:py-32">
       <Container className="flex flex-col gap-14">
         <SectionHead eyebrow="How it works" title="From a spare machine to a live app in three steps">
           The same platform serves both sides: people who share capacity, and people who deploy on it.
         </SectionHead>
         <ol className="grid gap-6 lg:grid-cols-3">
           {steps.map((s, i) => (
-            <li key={s.title} className="flex flex-col gap-5 rounded-2xl border border-border bg-bg p-6">
+            <li key={s.title} className="relative flex flex-col gap-5 rounded-2xl border border-border bg-bg p-6 shadow-xs">
               <div className="flex items-center gap-3">
-                <span className="flex size-7 items-center justify-center rounded-full border border-border-strong bg-surface text-sm font-medium tnum">{i + 1}</span>
+                <span className="flex size-8 items-center justify-center rounded-full bg-fg text-sm font-semibold text-bg tnum">{i + 1}</span>
                 <h3 className="text-md font-semibold tracking-[-0.01em]">{s.title}</h3>
               </div>
               <p className="text-sm leading-[21px] text-fg-3">{s.body}</p>
@@ -371,7 +611,7 @@ function Reliability() {
             Machines in a community cloud come and go. Every app picks a mode for that, and every failover is recorded: which machine was lost, where the app went, and how long it took to serve again.
           </SectionHead>
           <div className="flex flex-col gap-2 border-l-2 border-primary pl-5">
-            <span className="whitespace-nowrap font-display text-5xl font-extrabold tracking-[-0.04em]">~17 s</span>
+            <span className="whitespace-nowrap font-display text-5xl font-semibold tracking-[-0.05em]">~17 s</span>
             <span className="max-w-[44ch] text-sm text-fg-3">Back to serving after an abrupt machine loss, in standby mode: 15 s to be sure the machine is gone, then about 1 s. Measured, not estimated.</span>
           </div>
         </div>
@@ -391,7 +631,7 @@ const protections: { icon: LucideIcon; title: string; body: string }[] = [
 
 function ShareLaptop() {
   return (
-    <section id="share" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+    <section id="share" className="scroll-mt-20 border-y border-border bg-surface-2/60 py-24 sm:py-32">
       <Container className="grid items-center gap-12 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-16">
         <ProductShot light={desktopLight} dark={desktopDark} alt="The Meshly desktop app: this laptop is sharing 2 cores and 4 GB, with live CPU and memory charts." className="order-2 lg:order-1" />
         <div className="order-1 flex flex-col gap-8 lg:order-2">
@@ -481,16 +721,17 @@ function Pricing() {
     </li>
   );
   return (
-    <section id="pricing" className="scroll-mt-20 border-t border-border bg-surface py-24 sm:py-32">
+    <section id="pricing" className="scroll-mt-20 border-y border-border bg-surface-2/60 py-24 sm:py-32">
       <Container className="flex flex-col gap-14">
         <SectionHead center eyebrow="Pricing" title="Credits, not invoices">
           In the community cloud, what one person's app spends, the machine's owner earns. In an organization, nobody pays.
         </SectionHead>
         <div className="mx-auto grid w-full max-w-4xl gap-6 md:grid-cols-2">
-          <div className="flex flex-col gap-6 rounded-2xl border border-border bg-bg p-7 shadow-sm">
+          <div className="relative flex flex-col gap-6 rounded-2xl border border-fg bg-bg p-7 shadow-lg">
+            <span className="absolute -top-3 left-7 rounded-full bg-fg px-2.5 py-0.5 text-[11px] font-semibold text-bg">Start here</span>
             <div className="flex items-center gap-2.5 text-sm font-medium"><Globe className="size-4 text-fg-3" aria-hidden />Community cloud</div>
             <div className="flex flex-col gap-1">
-              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-extrabold tracking-[-0.04em]">500</span><span className="text-fg-3">credits to start</span></div>
+              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-semibold tracking-[-0.05em]">500</span><span className="text-fg-3">credits to start</span></div>
               <p className="text-sm text-fg-3">Given to every new community account, so you can deploy at once.</p>
             </div>
             <ul className="flex flex-col gap-3">
@@ -503,7 +744,7 @@ function Pricing() {
           <div className="flex flex-col gap-6 rounded-2xl border border-border bg-bg p-7">
             <div className="flex items-center gap-2.5 text-sm font-medium"><Building2 className="size-4 text-fg-3" aria-hidden />Organization cloud</div>
             <div className="flex flex-col gap-1">
-              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-extrabold tracking-[-0.04em]">Free</span><span className="text-fg-3">on your servers</span></div>
+              <div className="flex items-baseline gap-2"><span className="font-display text-5xl font-semibold tracking-[-0.05em]">Free</span><span className="text-fg-3">on your servers</span></div>
               <p className="text-sm text-fg-3">For a team, a lab or a class with machines of its own.</p>
             </div>
             <ul className="flex flex-col gap-3">
@@ -551,15 +792,18 @@ function Faq() {
 
 function FinalCta() {
   return (
-    <section className="pb-24 sm:pb-32">
+    <section className="py-20 sm:py-24">
       <Container>
-        <div className="relative overflow-hidden rounded-3xl border border-border bg-surface px-6 py-16 text-center shadow-sm sm:py-20">
-          <div className="relative flex flex-col items-center gap-5">
-            <h2 className="max-w-[20ch] font-display text-4xl font-extrabold tracking-[-0.035em] sm:text-[56px] sm:leading-[60px]">Compute together.</h2>
-            <p className="max-w-[52ch] text-lg text-fg-3">Deploy your first image and get its URL, or share a machine and start earning credits.</p>
-            <div className="mt-3 flex flex-wrap justify-center gap-3">
-              <Button size="lg" asChild><Link to="/signup">Get started<ArrowRight /></Link></Button>
-              <Button size="lg" variant="ghost" asChild><Link to="/login">Log in</Link></Button>
+        <div className="relative overflow-hidden rounded-2xl bg-primary px-6 py-14 text-primary-fg sm:px-14 sm:py-16">
+          <div aria-hidden className="absolute inset-0 opacity-[0.12] [background-image:linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] [background-size:48px_48px] [mask-image:linear-gradient(to_left,#000,transparent_70%)]" />
+          <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-3">
+              <h2 className="max-w-[20ch] font-display text-4xl font-bold tracking-[-0.03em] sm:text-[48px] sm:leading-[54px]">Compute together.</h2>
+              <p className="max-w-[52ch] text-lg text-white/80">Deploy your first image and get its URL, or share a machine and start earning credits.</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button size="lg" variant="secondary" className="h-12 border-transparent px-6 text-md" asChild><Link to="/signup">Get started for free<ArrowRight /></Link></Button>
+              <Button size="lg" variant="ghost" className="h-12 px-6 text-md text-white hover:bg-white/10 hover:text-white" asChild><Link to="/login">Log in</Link></Button>
             </div>
           </div>
         </div>
@@ -569,20 +813,31 @@ function FinalCta() {
 }
 
 function Footer() {
+  const cols: [string, [string, string, boolean?][]][] = [
+    ["Product", [["How it works", "#how"], ["Reliability", "#reliability"], ["Share a laptop", "#share"], ["Organizations", "#organizations"], ["Pricing", "#pricing"]]],
+    ["Account", [["Log in", "/login", true], ["Sign up", "/signup", true], ["FAQ", "#faq"]]],
+    ["Legal", [["Privacy", "/privacy", true], ["Terms", "/terms", true]]],
+  ];
   return (
-    <footer className="border-t border-border">
-      <Container className="flex flex-col gap-6 py-10 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col items-start gap-2">
-          <Wordmark className="h-5" />
-          <span className="text-sm text-fg-3">Built from unused capacity. Designed for developers.</span>
+    <footer className="border-t border-border bg-surface-2/60">
+      <Container className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
+        <div className="flex flex-col items-start gap-3">
+          <Wordmark className="h-6" />
+          <span className="max-w-[32ch] text-sm text-fg-3">Built from unused capacity. Designed for developers.</span>
+          <span className="mt-2 flex items-center gap-2 text-xs text-fg-3"><span className="size-1.5 rounded-full bg-ok" />Compute together.</span>
         </div>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg-3">
-          {nav.map(([label, href]) => <a key={href} href={href} className="hover:text-fg">{label}</a>)}
-          <Link to="/login" className="hover:text-fg">Log in</Link>
-          <Link to="/signup" className="hover:text-fg">Sign up</Link>
-          <Link to="/privacy" className="hover:text-fg">Privacy</Link>
-          <Link to="/terms" className="hover:text-fg">Terms</Link>
-        </nav>
+        {cols.map(([title, links]) => (
+          <nav key={title} aria-label={title} className="flex flex-col gap-3 text-sm">
+            <span className="font-medium text-fg">{title}</span>
+            {links.map(([l, href, route]) => route
+              ? <Link key={href} to={href} className="w-fit text-fg-3 hover:text-fg">{l}</Link>
+              : <a key={href} href={href} className="w-fit text-fg-3 hover:text-fg">{l}</a>)}
+          </nav>
+        ))}
+      </Container>
+      <Container className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-6 text-xs text-fg-3">
+        <span>© {new Date().getFullYear()} Meshly</span>
+        <ThemeButton />
       </Container>
     </footer>
   );
@@ -600,6 +855,7 @@ export function Landing() {
       <Nav />
       <main>
         <Hero />
+        <Product />
         <Problem />
         <HowItWorks />
         <Reliability />

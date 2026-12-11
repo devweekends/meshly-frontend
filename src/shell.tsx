@@ -1,236 +1,425 @@
 import {
-  Activity,
   AlertTriangle,
-  Boxes,
   Building2,
-  CalendarClock,
-  ChartColumn,
+  ChevronDown,
   ChevronsUpDown,
   Coins,
   Eye,
-  Cpu,
-  Gauge,
   Globe,
-  Hammer,
-  LayoutDashboard,
   Laptop,
   Layers,
   LogOut,
   Menu as MenuIcon,
   Monitor,
   Moon,
-  Receipt,
-  Repeat,
-  Server,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
   Settings,
   ShieldCheck,
-  SquareTerminal,
+  Slash,
   Sun,
-  UserRound,
-  Users,
-  type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Logo, Wordmark } from "./components/logo";
+import { CommandPalette, Kbd, useCommandPalette } from "./components/command";
+import { Logo } from "./components/logo";
+import { createItems, navGroups, pageNames, type NavItem } from "./components/nav";
 import { Button } from "./components/ui/button";
 import { Sheet } from "./components/ui/dialog";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, MenuSeparator, MenuTrigger } from "./components/ui/menu";
+import { Tooltip } from "./components/ui/tooltip";
 import { credits } from "./format";
 import { runway } from "./lib/credits";
+import { ThemeCtx } from "./lib/theme-ctx";
 import type { ThemePref } from "./lib/theme";
-import { cn } from "./lib/utils";
-import { inOrg, maintainsServers, orgRoleName, runsOrg, useSession } from "./session";
+import { cn, gradientFor } from "./lib/utils";
+import { cloudName, inOrg, orgRoleName, useSession } from "./session";
 
 export { Logo };
 
-// The theme lives above the router (the toaster needs it too); the account
-// menu changes it.
-export const ThemeCtx = createContext<{ pref: ThemePref; setPref: (p: ThemePref) => void }>({ pref: "system", setPref: () => {} });
+export { ThemeCtx };
 
-interface Item {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  end?: boolean;
-}
-
-// Shell: the sidebar, grouped by what you do. Everyone deploys. In the
-// community cloud people also provide machines and earn credits; in an
-// organization, servers join with the CLI and their person's key: its admin
-// runs every server and person, a server maintainer their own servers, and
-// nobody pays. The platform admin also runs everything, and can switch to
-// user view to see the dashboard as a normal account does.
+// Shell, in the manner of the Cloudflare dashboard: a light sidebar with the
+// account switcher, Quick search (⌘K) and the pages grouped by what you do,
+// which folds to icons; a white header with where you are, "Add", credits
+// and your account; then the page and a row of links under it.
 export function Shell({ children }: { children: ReactNode }) {
   const { me, cloud } = useSession();
   const [open, setOpen] = useState(false);
+  const [narrow, setNarrow] = useNarrowSidebar();
+  const palette = useCommandPalette();
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
   if (!me) return null;
   return (
     <div className="flex min-h-full">
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col border-r border-border bg-bg lg:flex">
-        <Sidebar />
+      <aside className={cn("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar lg:flex", narrow ? "w-[60px]" : "w-[248px]")}>
+        <Sidebar narrow={narrow} onNarrow={setNarrow} onSearch={() => palette.setOpen(true)} />
       </aside>
       <Sheet open={open} onOpenChange={setOpen} title="Navigation">
-        <Sidebar />
+        <Sidebar onSearch={() => { setOpen(false); palette.setOpen(true); }} />
       </Sheet>
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-border bg-bg px-4 lg:hidden">
-          <Button variant="ghost" size="icon" onClick={() => setOpen(true)} aria-label="Open navigation">
-            <MenuIcon />
-          </Button>
-          <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
-            <Wordmark className="h-[22px]" />
-          </Link>
-        </header>
+        <TopBar onMenu={() => setOpen(true)} onSearch={() => palette.setOpen(true)} />
         <UserViewBar />
         <CreditsBar />
         <main className="min-w-0 flex-1">
           {/* Remount pages when the cloud changes, so their data reloads. */}
-          <div key={cloud} className="mx-auto flex w-full max-w-[1160px] flex-col gap-8 px-4 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-10">
+          <div key={cloud} className="mx-auto flex w-full max-w-[1320px] flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
             {children}
           </div>
         </main>
+        <AppFooter />
       </div>
     </div>
   );
 }
 
-function Sidebar() {
-  const { me } = useSession();
-  const u = me!.user;
-  const org = inOrg(u);
-  const groups: [string, Item[]][] = [
-    ["Deploy", [
-      { to: "/deploy", label: "Deployments", icon: Boxes },
-      { to: "/jobs", label: "Jobs", icon: CalendarClock },
-      { to: "/vps", label: "VPS", icon: SquareTerminal },
-    ]],
+// useNarrowSidebar: whether the sidebar is folded to icons, kept in this browser.
+function useNarrowSidebar(): [boolean, (v: boolean) => void] {
+  const [narrow, set] = useState(() => {
+    try {
+      return localStorage.getItem("navNarrow") === "1";
+    } catch {
+      return false;
+    }
+  });
+  return [
+    narrow,
+    (v: boolean) => {
+      set(v);
+      try {
+        localStorage.setItem("navNarrow", v ? "1" : "0");
+      } catch {
+        /* storage blocked: lasts this visit */
+      }
+    },
   ];
-  if (runsOrg(u))
-    groups.push([
-      "Organization",
-      [
-        { to: "/org", label: "Overview", icon: LayoutDashboard, end: true },
-        { to: "/org/servers", label: "Servers", icon: Server },
-        { to: "/org/members", label: "Members", icon: Users },
-        { to: "/org/consumers", label: "Consumers", icon: UserRound },
-        { to: "/org/deployments", label: "All deployments", icon: Layers },
-        { to: "/org/usage", label: "Usage", icon: ChartColumn },
-      ],
-    ]);
-  if (maintainsServers(u)) groups.push(["Organization", [{ to: "/servers", label: "My servers", icon: Server }]]);
-  if (!org) groups.push(["Provide", [{ to: "/provide", label: "Machines", icon: Laptop }]]);
-  if (!runsOrg(u))
-    groups.push([
-      "Account",
-      [...(!org ? [{ to: "/credits", label: "Credits", icon: Coins }] : []), { to: "/usage", label: "Usage", icon: Activity }],
-    ]);
-  if (u.is_admin)
-    groups.push([
-      "Platform",
-      [
-        { to: "/admin", label: "Overview", icon: Gauge, end: true },
-        { to: "/admin/capacity", label: "Capacity", icon: Cpu },
-        { to: "/admin/builders", label: "Builders", icon: Hammer },
-        { to: "/admin/deployments", label: "Deployments", icon: Layers },
-        { to: "/admin/leases", label: "Leases", icon: Receipt },
-        { to: "/admin/usage", label: "Usage", icon: ChartColumn },
-        { to: "/admin/failovers", label: "Failovers", icon: Repeat },
-        { to: "/admin/users", label: "People", icon: Users },
-        { to: "/admin/orgs", label: "Organizations", icon: Building2 },
-      ],
-    ]);
+}
+
+// TopBar: the breadcrumb (cloud, section, page), then "Add", credits, the
+// theme and your account. On a phone it also opens the navigation.
+function TopBar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
+  const { me } = useSession();
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 shrink-0 items-center px-4">
-        <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
-          <Wordmark className="h-[22px]" />
-        </Link>
-      </div>
-      <div className="px-3 pb-2">
-        <CloudSwitcher />
-      </div>
-      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 pb-4">
-        {groups.map(([title, items]) => (
-          <div key={title} className="pt-4">
-            <div className="px-2 pb-1.5 text-xs font-medium text-fg-3">{title}</div>
-            <ul className="flex flex-col gap-px">
-              {items.map((it) => (
-                <li key={it.to}>
-                  <NavLink
-                    to={it.to}
-                    end={it.end}
-                    className={({ isActive }) =>
-                      cn(
-                        "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium transition-colors duration-100 pointer-coarse:h-11",
-                        isActive ? "bg-accent-soft text-accent-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <it.icon className={cn("size-4 shrink-0", isActive ? "text-accent-fg" : "text-fg-3")} strokeWidth={isActive ? 2.2 : 1.8} aria-hidden />
-                        {it.label}
-                      </>
-                    )}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <div className="flex flex-col gap-2 border-t border-border p-3">
-        {!org && (
-          <Link to="/credits" className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-surface-2">
-            <span className="flex items-center gap-2 text-fg-2">
-              <Coins className="size-4 text-fg-3" aria-hidden />
-              Credits
-            </span>
-            <span className={cn("font-semibold tnum", runway(me!.credits).low ? "text-warn-fg" : "text-fg")}>{credits(me!.credits.balance)}</span>
-          </Link>
-        )}
+    <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-glass px-3 backdrop-blur-md sm:px-4 lg:px-6">
+      <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onMenu} aria-label="Open navigation">
+        <MenuIcon />
+      </Button>
+      <Link to="/" className="flex items-center rounded-md lg:hidden" aria-label="Meshly home">
+        <Logo className="size-6" />
+      </Link>
+      <Breadcrumbs />
+      <div className="ml-auto flex items-center gap-1.5">
+        <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onSearch} aria-label="Search">
+          <Search />
+        </Button>
+        <NewMenu />
+        {!inOrg(me!.user) && <CreditsPill />}
+        <ThemeToggle />
         <AccountMenu />
       </div>
+    </header>
+  );
+}
+
+// CreditsPill: the balance, always in view; amber when it runs low.
+function CreditsPill() {
+  const { me } = useSession();
+  const r = runway(me!.credits);
+  return (
+    <Tooltip content={r.spend > 0 ? (r.out ? "Your credits have run out" : `About ${r.left} left at today's spend`) : "Your credits"}>
+      <Link
+        to="/credits"
+        className={cn(
+          "press hidden h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm font-medium tnum sm:flex",
+          r.low ? "border-warn/40 bg-warn-soft text-warn-fg" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
+        )}
+      >
+        <Coins className="size-3.5" aria-hidden />
+        {credits(me!.credits.balance)}
+      </Link>
+    </Tooltip>
+  );
+}
+
+// AppFooter: the links every Cloudflare page ends with.
+function AppFooter() {
+  return (
+    <footer className="border-t border-border px-4 py-4 text-xs text-fg-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center gap-x-5 gap-y-2">
+        <Link to="/" className="hover:text-fg">Meshly</Link>
+        <Link to="/terms" className="hover:text-fg">Terms</Link>
+        <Link to="/privacy" className="hover:text-fg">Privacy</Link>
+        <Link to="/activate" className="hover:text-fg">Activate a device</Link>
+        <span className="ml-auto">© {new Date().getFullYear()} Meshly</span>
+      </div>
+    </footer>
+  );
+}
+
+// Breadcrumbs: the cloud you look at, the section you are in, and the thing
+// you have open, each a step back.
+function Breadcrumbs() {
+  const { me, cloud, orgs } = useSession();
+  const { pathname } = useLocation();
+  const u = me!.user;
+  const items = navGroups(u).flatMap(([, it]) => it);
+  // The sidebar entry this page sits under: the longest one that starts it.
+  const section = items
+    .filter((it) => (it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + "/")))
+    .sort((a, b) => b.to.length - a.to.length)[0] as NavItem | undefined;
+  const rest = section ? pathname.slice(section.to.length).replace(/^\//, "") : "";
+  const leaf = pageNames[pathname] ?? (rest ? decodeURIComponent(rest.split("/")[0]) : pageNames[pathname]);
+  const scope = u.is_admin ? cloudName(cloud, orgs) : u.org_name || "Community cloud";
+  const ScopeIcon = u.is_admin ? cloudIcon(cloud) : inOrg(u) ? Building2 : Globe;
+  const sep = <Slash className="size-3.5 shrink-0 -rotate-[20deg] text-border-strong" aria-hidden />;
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+      <span className="hidden min-w-0 items-center gap-2 text-fg-2 sm:flex">
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-gradient-to-br from-surface-3 to-surface-2 ring-1 ring-border">
+          <ScopeIcon className="size-3 text-fg-2" aria-hidden />
+        </span>
+        <span className="truncate font-medium">{scope}</span>
+      </span>
+      {section && (
+        <>
+          <span className="hidden sm:contents">{sep}</span>
+          {leaf ? (
+            <Link to={section.to} className="truncate rounded-sm text-fg-3 hover:text-fg">{section.label}</Link>
+          ) : (
+            <span className="truncate font-medium text-fg" aria-current="page">{section.label}</span>
+          )}
+        </>
+      )}
+      {leaf && (
+        <>
+          {section ? sep : <span className="hidden sm:contents">{sep}</span>}
+          <span className="truncate font-medium text-fg" aria-current="page">{leaf}</span>
+        </>
+      )}
+    </nav>
+  );
+}
+
+function ThemeToggle() {
+  const { pref, setPref } = useContext(ThemeCtx);
+  const Icon = pref === "dark" ? Moon : pref === "light" ? Sun : Monitor;
+  return (
+    <Menu>
+      <Tooltip content="Theme">
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label="Theme">
+            <Icon />
+          </Button>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent align="end" className="min-w-40">
+        <MenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>
+          <MenuRadioItem value="system"><Monitor />System</MenuRadioItem>
+          <MenuRadioItem value="light"><Sun />Light</MenuRadioItem>
+          <MenuRadioItem value="dark"><Moon />Dark</MenuRadioItem>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+// NewMenu: "Add", everything you can start, one click from any page.
+function NewMenu() {
+  const { me } = useSession();
+  const navigate = useNavigate();
+  const items = createItems(me!);
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="sm" className="gap-1.5 pl-2.5 pr-2">
+          <Plus />
+          <span className="hidden sm:inline">Add</span>
+          <ChevronDown className="!size-3.5 opacity-70" />
+        </Button>
+      </MenuTrigger>
+      <MenuContent align="end" className="min-w-56">
+        {items.map((it, i) => (
+          <div key={it.to}>
+            {i > 0 && (it.to === "/vps/keys" || it.to === "/provide/add") && <MenuSeparator />}
+            <MenuItem onSelect={() => navigate(it.to)}><it.icon />{it.label}</MenuItem>
+          </div>
+        ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+// Sidebar: the account switcher, Quick search, and the pages. Folded
+// ("narrow") it keeps only icons, each named in a tooltip.
+function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onNarrow?: (v: boolean) => void; onSearch: () => void }) {
+  const { me } = useSession();
+  const groups = navGroups(me!.user);
+  const { pathname } = useLocation();
+  const [closed, toggle] = useClosedGroups();
+  return (
+    <div className="flex h-full flex-col">
+      <div className={cn("flex h-14 shrink-0 items-center border-b border-border", narrow ? "justify-center" : "px-3")}>
+        <CloudSwitcher narrow={narrow} />
+      </div>
+      <div className={cn("pt-3", narrow ? "flex justify-center" : "px-3")}>
+        {narrow ? (
+          <Tooltip content="Quick search ⌘K" side="right">
+            <Button variant="ghost" size="icon-sm" onClick={onSearch} aria-label="Quick search">
+              <Search />
+            </Button>
+          </Tooltip>
+        ) : (
+          <button
+            onClick={onSearch}
+            className="press flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface pl-2.5 pr-1.5 text-sm text-fg-3 shadow-xs hover:border-border-strong hover:text-fg-2"
+          >
+            <Search className="size-4" aria-hidden />
+            <span className="flex-1 text-left">Quick search…</span>
+            <span className="flex gap-0.5"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
+          </button>
+        )}
+      </div>
+      <nav aria-label="Main" className={cn("flex-1 overflow-y-auto pb-4", narrow ? "px-2.5" : "px-3")}>
+        {groups.map(([title, items], gi) => {
+          // The group you are in stays open, so the page you are on is always in view.
+          const here = items.some((it) => pathname === it.to || pathname.startsWith(it.to + "/"));
+          const open = narrow || here || !closed.has(title);
+          return (
+            <div key={title + gi} className={cn(narrow ? "mt-3 border-t border-border pt-3 first:mt-0 first:border-0" : "pt-5")}>
+              {!narrow && (
+                <button
+                  type="button"
+                  onClick={() => !here && toggle(title)}
+                  aria-expanded={open}
+                  className={cn("group/h mb-1 flex h-6 w-full items-center justify-between rounded-md px-2 text-xs font-medium text-fg-3 pointer-coarse:h-11", !here && "hover:text-fg")}
+                >
+                  {title}
+                  {!here && <ChevronDown className={cn("size-3.5 opacity-0 transition-[transform,opacity] duration-150 group-hover/h:opacity-100", !open && "-rotate-90 opacity-100")} aria-hidden />}
+                </button>
+              )}
+              {open && (
+                <ul className="flex flex-col gap-0.5">
+                  {items.map((it) => (
+                    <li key={it.to}>
+                      <NavRow item={it} narrow={narrow} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      {onNarrow && (
+        <div className={cn("border-t border-border p-2.5", narrow && "flex justify-center")}>
+          <Tooltip content={narrow ? "Expand sidebar" : "Collapse sidebar"} side="right">
+            <button
+              onClick={() => onNarrow(!narrow)}
+              className={cn("press flex h-8 items-center gap-2 rounded-md text-sm text-fg-3 hover:bg-surface-3/60 hover:text-fg", narrow ? "w-8 justify-center" : "w-full px-2")}
+              aria-label={narrow ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {narrow ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
+              {!narrow && "Collapse"}
+            </button>
+          </Tooltip>
+        </div>
+      )}
     </div>
   );
+}
+
+function NavRow({ item: it, narrow }: { item: NavItem; narrow: boolean }) {
+  const link = (
+    <NavLink
+      to={it.to}
+      end={it.end}
+      aria-label={narrow ? it.label : undefined}
+      className={({ isActive }) =>
+        cn(
+          "group flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors duration-100 pointer-coarse:h-11",
+          narrow ? "w-9 justify-center" : "px-2.5",
+          isActive ? "bg-surface-3/80 font-medium text-fg" : "text-fg-2 hover:bg-surface-3/50 hover:text-fg",
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <it.icon className={cn("size-4 shrink-0", isActive ? "text-fg" : "text-fg-3 group-hover:text-fg-2")} strokeWidth={isActive ? 2.1 : 1.8} aria-hidden />
+          {!narrow && it.label}
+        </>
+      )}
+    </NavLink>
+  );
+  return narrow ? <Tooltip content={it.label} side="right">{link}</Tooltip> : link;
+}
+
+// useClosedGroups: the sidebar groups folded away, kept in this browser.
+function useClosedGroups(): [Set<string>, (g: string) => void] {
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("navClosed") ?? "[]"));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = (g: string) =>
+    setClosed((c) => {
+      const n = new Set(c);
+      if (n.has(g)) n.delete(g);
+      else n.add(g);
+      try {
+        localStorage.setItem("navClosed", JSON.stringify([...n]));
+      } catch {
+        /* storage blocked: lasts this visit */
+      }
+      return n;
+    });
+  return [closed, toggle];
 }
 
 const cloudIcon = (c: string) => (c === "all" ? Layers : c === "community" || !c ? Globe : Building2);
 
-// CloudSwitcher: the platform admin picks which cloud to look at; everyone
-// else sees the one they belong to.
-function CloudSwitcher() {
+// CloudSwitcher: the account row at the top of the sidebar. The platform
+// admin picks which cloud to look at; everyone else sees the one they
+// belong to.
+function CloudSwitcher({ narrow }: { narrow: boolean }) {
   const { me, orgs, cloud, switchCloud } = useSession();
   const u = me!.user;
-  if (!u.is_admin) {
-    const Icon = inOrg(u) ? Building2 : Globe;
+  const name = u.is_admin
+    ? cloud === "all" ? "All clouds" : cloud === "community" ? "Community cloud" : orgs.find((o) => o.id === cloud)?.name ?? "Organization"
+    : u.org_name || "Community cloud";
+  const role = u.is_admin ? "Platform admin" : inOrg(u) ? orgRoleName(u) : "Open to everyone";
+  const row = (
+    <>
+      <Logo className="size-6" />
+      {!narrow && (
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="truncate text-sm font-semibold text-fg">{name}</span>
+          <span className="truncate text-xs text-fg-3">{role}</span>
+        </span>
+      )}
+    </>
+  );
+  if (!u.is_admin)
     return (
-      <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 shadow-xs">
-        <CloudIcon icon={Icon} />
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium">{u.org_name || "Community cloud"}</span>
-          <span className="truncate text-xs text-fg-3">{inOrg(u) ? orgRoleName(u) : "Open to everyone"}</span>
-        </div>
-      </div>
+      <Link to="/" className={cn("flex min-w-0 items-center gap-2.5 rounded-md", narrow ? "p-1" : "w-full px-1.5 py-1")} aria-label="Meshly home">
+        {row}
+      </Link>
     );
-  }
-  const name = cloud === "all" ? "All clouds" : cloud === "community" ? "Community cloud" : orgs.find((o) => o.id === cloud)?.name ?? "Organization";
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button className="press flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 text-left shadow-xs hover:border-border-strong data-[state=open]:border-border-strong">
-          <CloudIcon icon={cloudIcon(cloud)} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-medium">{name}</span>
-            <span className="truncate text-xs text-fg-3">Platform admin</span>
-          </div>
-          <ChevronsUpDown className="size-4 shrink-0 text-fg-3" aria-hidden />
+        <button className={cn("press flex min-w-0 items-center gap-2.5 rounded-md text-left hover:bg-surface-3/60 data-[state=open]:bg-surface-3/60", narrow ? "p-1.5" : "w-full px-1.5 py-1")} aria-label={narrow ? `${name}: switch cloud` : undefined}>
+          {row}
+          {!narrow && <ChevronsUpDown className="size-4 shrink-0 text-fg-3" aria-hidden />}
         </button>
       </MenuTrigger>
-      <MenuContent align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
+      <MenuContent align="start" className="min-w-60">
         <MenuLabel>Look at</MenuLabel>
         <MenuRadioGroup value={cloud} onValueChange={switchCloud}>
           <MenuRadioItem value="all"><Layers />All clouds</MenuRadioItem>
@@ -243,14 +432,6 @@ function CloudSwitcher() {
         </MenuRadioGroup>
       </MenuContent>
     </Menu>
-  );
-}
-
-function CloudIcon({ icon: Icon }: { icon: LucideIcon }) {
-  return (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-2 text-fg-2">
-      <Icon className="size-4" aria-hidden />
-    </span>
   );
 }
 
@@ -326,18 +507,18 @@ function AccountMenu() {
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button className="press flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-surface-2 data-[state=open]:bg-surface-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-xs font-semibold text-fg-2" aria-hidden>
+        <button className="press flex size-8 items-center justify-center rounded-full ring-offset-2 ring-offset-bg hover:ring-2 hover:ring-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong" aria-label="Your account">
+          <span className="flex size-8 items-center justify-center rounded-full text-[11px] font-semibold text-white" style={{ background: gradientFor(u.email || u.name) }} aria-hidden>
             {initials(u.name)}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-medium">{u.name}</span>
-            <span className="truncate text-xs text-fg-3">{u.email}</span>
-          </span>
-          <ChevronsUpDown className="size-4 shrink-0 text-fg-3" aria-hidden />
         </button>
       </MenuTrigger>
-      <MenuContent side="top" align="start" className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-56">
+      <MenuContent align="end" className="w-64">
+        <div className="flex flex-col px-2 py-1.5">
+          <span className="truncate text-sm font-medium text-fg">{u.name}</span>
+          <span className="truncate text-xs text-fg-3">{u.email}</span>
+        </div>
+        <MenuSeparator />
         {inOrg(u) && <MenuLabel className="truncate font-normal">{orgRoleName(u)} in {u.org_name}</MenuLabel>}
         {u.is_admin && <MenuLabel className="truncate font-normal">Platform admin</MenuLabel>}
         <MenuItem onSelect={() => navigate("/account")}><Settings />Account</MenuItem>

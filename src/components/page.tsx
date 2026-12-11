@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
@@ -15,15 +15,18 @@ export function PageHeader({ title, description, back, actions, meta }: {
   return (
     <header className="flex flex-col gap-3">
       {back && (
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-sm text-fg-3">
-          <Link to={back.to} className="rounded-sm hover:text-fg">{back.label}</Link>
-          <ChevronRight className="size-3.5 text-fg-4" aria-hidden />
+        // The top bar carries the full breadcrumb; this is the one-click way back.
+        <nav aria-label="Back" className="flex items-center text-sm text-fg-3">
+          <Link to={back.to} className="group flex items-center gap-1 rounded-sm hover:text-fg">
+            <ArrowLeft className="size-3.5 transition-transform duration-150 group-hover:-translate-x-0.5" aria-hidden />
+            {back.label}
+          </Link>
         </nav>
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-2xl font-bold tracking-[-0.02em] text-fg">{title}</h1>
-          {description && <p className="max-w-[70ch] text-base text-fg-3">{description}</p>}
+          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[24px] font-semibold leading-8 tracking-[-0.02em] text-fg">{title}</h1>
+          {description && <p className="max-w-[80ch] text-base text-fg-3">{description}</p>}
           {meta && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-3">{meta}</div>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -35,7 +38,7 @@ export function PageHeader({ title, description, back, actions, meta }: {
 // Stats: key figures in one card, split by hairlines that survive wrapping.
 export function Stats({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("grid gap-px overflow-hidden rounded-xl border border-border bg-border shadow-xs", "grid-cols-2 max-lg:[&>*:last-child:nth-child(odd)]:col-span-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none", className)}>
+    <div className={cn("grid gap-px overflow-hidden rounded-lg border border-border bg-border", "grid-cols-2 max-lg:[&>*:last-child:nth-child(odd)]:col-span-2 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none", className)}>
       {children}
     </div>
   );
@@ -43,12 +46,12 @@ export function Stats({ children, className }: { children: ReactNode; className?
 
 export function Stat({ label, value, hint, loading, icon }: { label: ReactNode; value: ReactNode; hint?: ReactNode; loading?: boolean; icon?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 bg-surface px-5 py-4">
+    <div className="flex min-w-0 flex-col gap-1.5 bg-surface px-5 py-4">
       <div className="flex items-center gap-1.5 text-sm text-fg-3 [&_svg]:size-3.5">
         {icon}
         {label}
       </div>
-      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate font-display text-2xl font-bold tracking-[-0.02em] text-fg">{value}</div>}
+      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate font-display text-[24px] font-semibold leading-8 tracking-[-0.02em] text-fg tnum">{value}</div>}
       {/* A hint wraps rather than losing its end: "restart after 3 fails" matters. */}
       {hint && <div className="text-xs text-fg-3">{hint}</div>}
     </div>
@@ -75,7 +78,7 @@ export function Section({ title, description, actions, children, className }: { 
     <section className={cn("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h2 className="text-md font-semibold tracking-[-0.01em]">{title}</h2>
+          <h2 className="text-lg font-semibold tracking-[-0.02em]">{title}</h2>
           {description && <p className="text-sm text-fg-3">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -107,5 +110,61 @@ export function StepList({ steps }: { steps: { title: ReactNode; body?: ReactNod
         </li>
       ))}
     </ol>
+  );
+}
+
+// PageGrid: a Cloudflare overview: the page's main column, and on wide
+// screens a rail of side cards (account details, help, quick actions).
+export function PageGrid({ children, rail }: { children: ReactNode; rail: ReactNode }) {
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="flex min-w-0 flex-col gap-6">{children}</div>
+      <aside className="flex min-w-0 flex-col gap-4">{rail}</aside>
+    </div>
+  );
+}
+
+// RailCard: one card of the rail: a small title, an optional link to more,
+// and its content.
+export function RailCard({ title, more, children, className }: { title: ReactNode; more?: { to: string; label: string }; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("rounded-lg border border-border bg-surface", className)}>
+      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        {more && <Link to={more.to} className="link text-sm">{more.label}</Link>}
+      </div>
+      <div className="px-4 py-3">{children}</div>
+    </section>
+  );
+}
+
+// RailList: label/value rows inside a RailCard.
+export function RailList({ items }: { items: [ReactNode, ReactNode][] }) {
+  return (
+    <dl className="flex flex-col gap-2.5 text-sm">
+      {items.map(([k, v], i) => (
+        <div key={i} className="flex items-baseline justify-between gap-4">
+          <dt className="shrink-0 text-fg-3">{k}</dt>
+          <dd className="min-w-0 truncate text-right font-medium text-fg tnum">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// RailLinks: a list of links with icons (docs, next steps).
+export function RailLinks({ items }: { items: { to: string; label: string; icon: ReactNode; external?: boolean }[] }) {
+  return (
+    <ul className="-mx-2 flex flex-col">
+      {items.map((it) => (
+        <li key={it.to}>
+          {it.external ? (
+            <a href={it.to} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-link hover:bg-surface-2 [&_svg]:size-4 [&_svg]:text-fg-3">{it.icon}{it.label}</a>
+          ) : (
+            <Link to={it.to} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-link hover:bg-surface-2 [&_svg]:size-4 [&_svg]:text-fg-3">{it.icon}{it.label}</Link>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

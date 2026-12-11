@@ -4,7 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 
-// One primary action per view (ink), secondary on a surface, ghost for
+// One primary action per view (Meshly blue), secondary on a surface, ghost for
 // toolbars, danger only for the final step of a destructive action.
 export const buttonVariants = cva(
   "press inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -12,10 +12,10 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary: "bg-primary text-primary-fg shadow-xs hover:bg-primary-hover",
-        secondary: "border border-border-strong bg-surface text-fg shadow-xs hover:bg-surface-2",
+        secondary: "border border-border bg-surface text-fg shadow-xs hover:border-border-strong hover:bg-surface-2",
         ghost: "text-fg-2 hover:bg-surface-2 hover:text-fg",
         danger: "bg-danger text-white shadow-xs hover:bg-danger-hover",
-        "danger-outline": "border border-border-strong bg-surface text-bad-fg shadow-xs hover:border-bad/40 hover:bg-bad-soft",
+        "danger-outline": "border border-border bg-surface text-bad-fg shadow-xs hover:border-bad/40 hover:bg-bad-soft",
         link: "h-auto px-0 text-link underline-offset-4 hover:underline",
       },
       size: {

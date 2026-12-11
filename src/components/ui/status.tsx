@@ -8,7 +8,7 @@ const tones: Record<string, Tone> = {
   // capacity
   promised: "neutral", provisioned: "warn", usable: "ok", used: "info", offline: "bad",
   // deployments
-  serving: "ok", starting: "info", waiting: "warn", retrying: "warn", failed: "bad", expired: "neutral", done: "neutral",
+  serving: "ok", active: "ok", starting: "info", waiting: "warn", retrying: "warn", failed: "bad", expired: "neutral", done: "neutral",
   // builds
   building: "info", queued: "neutral",
   // job runs
@@ -31,20 +31,28 @@ const dot: Record<Tone, string> = {
   ok: "bg-ok", info: "bg-info", warn: "bg-warn", bad: "bg-bad", neutral: "bg-neutral",
 };
 
+const pill: Record<Tone, string> = {
+  ok: "border-ok/20 bg-ok-soft text-ok-fg",
+  info: "border-info/20 bg-info-soft text-info-fg",
+  warn: "border-warn/25 bg-warn-soft text-warn-fg",
+  bad: "border-bad/20 bg-bad-soft text-bad-fg",
+  neutral: "border-border bg-surface-2 text-fg-2",
+};
+
 export const toneOf = (s: string): Tone => tones[s] ?? "neutral";
 export const toneVar = (s: string) => `var(--${toneOf(s) === "neutral" ? "neutral" : toneOf(s)})`;
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 
-// StatusBadge: a dot and a word, never colour alone. Failures get a red wash
-// so they stand out in a long table; everything else stays calm.
+// StatusBadge: a dot and a word, never colour alone, on a soft wash of the
+// state's colour so a long table reads at a glance.
 export function StatusBadge({ s, label, className }: { s: string; label?: string; className?: string }) {
   const t = toneOf(s);
   return (
     <span
       className={cn(
-        "inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-xs font-medium",
-        t === "bad" ? "border-transparent bg-bad-soft text-bad-fg" : "border-border bg-surface text-fg-2",
+        "inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-xs font-medium tracking-[-0.005em]",
+        pill[t],
         className,
       )}
     >

@@ -12,7 +12,7 @@ import { CopyField, InlineCopy } from "../components/ui/copy";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag } from "../components/ui/status";
-import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { Cell2, PersonCell, Table, Td, Th, Tr } from "../components/ui/table";
 import { Tooltip } from "../components/ui/tooltip";
 import { ago, cores, day, mem } from "../format";
 import { usePoll } from "../lib/poll";
@@ -298,7 +298,7 @@ function usePeople() {
 
 // PersonName, RoleSelect and RemoveButton: one person's cells in a people table.
 function PersonName({ m, self }: { m: Member; self: boolean }) {
-  return <Cell2 top={<>{m.name}{self && <Tag className="ml-2">You</Tag>}</>} sub={m.email} />;
+  return <PersonCell name={m.name} email={m.email} extra={self && <Tag className="ml-2">You</Tag>} />;
 }
 
 function RoleSelect({ m, onChange }: { m: Member; onChange: (v: OrgRole) => void }) {

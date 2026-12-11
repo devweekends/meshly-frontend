@@ -26,7 +26,7 @@ function LegalLayout({ title, intro, children }: { title: string; intro: ReactNo
         </Link>
       </header>
       <main className="mx-auto w-full max-w-[72ch] px-4 pb-20 pt-6 sm:pt-10">
-        <h1 className="font-display text-3xl font-bold tracking-[-0.025em] sm:text-4xl">{title}</h1>
+        <h1 className="font-display text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{title}</h1>
         <p className="mt-2 text-sm text-fg-3">Last updated {updated}</p>
         <div className="mt-6 text-base leading-relaxed text-fg-2">{intro}</div>
         <div className="mt-10 flex flex-col gap-10">{children}</div>

@@ -2,7 +2,7 @@ import { forwardRef, type InputHTMLAttributes, type ReactNode, type TextareaHTML
 import { cn } from "../../lib/utils";
 
 export const controlClass =
-  "w-full min-w-0 rounded-md border border-border-strong bg-surface px-3 text-base text-fg shadow-xs placeholder:text-fg-4 transition-[border-color,box-shadow] duration-150 outline-none focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--ring)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-bad aria-[invalid=true]:focus-visible:shadow-[0_0_0_3px_color-mix(in_oklab,var(--bad)_30%,transparent)]";
+  "w-full min-w-0 rounded-md border border-border-strong bg-surface px-3 text-base text-fg shadow-xs placeholder:text-fg-4 transition-[border-color,box-shadow] duration-150 outline-none hover:border-fg-4/60 focus-visible:border-accent focus-visible:shadow-[0_0_0_3px_var(--ring)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-bad aria-[invalid=true]:focus-visible:shadow-[0_0_0_3px_color-mix(in_oklab,var(--bad)_30%,transparent)]";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...props }, ref) {
   return <input ref={ref} className={cn(controlClass, "h-9 pointer-coarse:h-11", className)} {...props} />;

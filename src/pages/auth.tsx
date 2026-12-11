@@ -15,15 +15,16 @@ import { useSession } from "../session";
 // AuthLayout: the brand in the corner, one form in the middle.
 function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   return (
-    <div className="flex min-h-full flex-col">
+    <div className="relative flex min-h-full flex-col overflow-hidden">
+      <div aria-hidden className="hero-grid absolute inset-0 -z-10" />
       <header className="flex h-16 items-center px-6">
         <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
           <Wordmark className="h-6" />
         </Link>
       </header>
       <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-[min(12vh,96px)]">
-        <div className="flex w-full max-w-[400px] flex-col gap-8">
-          {children}
+        <div className="flex w-full max-w-[420px] flex-col gap-6">
+          <div className="rise flex flex-col gap-7 rounded-2xl border border-border bg-surface p-6 shadow-lg sm:p-8">{children}</div>
           <p className="text-center text-sm text-fg-3">{footer}</p>
         </div>
       </main>
@@ -106,7 +107,7 @@ export function Login() {
   return (
     <AuthLayout footer={<>New here? <Link to="/signup" className="link font-medium">Create an account</Link></>}>
       <div className="flex flex-col gap-2">
-        <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">{pending ? `Link ${via} to your account` : "Log in"}</h1>
+        <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">{pending ? `Link ${via} to your account` : "Log in"}</h1>
         <p className="text-base text-fg-3">
           {pending
             ? `You already have a Meshly account with ${pending.email}. Enter its password once to connect ${via}. After that, ${via} signs you straight in.`
@@ -248,7 +249,7 @@ export function Signup() {
           </div>
         )}
         <div className="flex flex-col gap-2">
-          <h1 className="font-display text-3xl font-bold tracking-[-0.025em]">{heading.title}</h1>
+          <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">{heading.title}</h1>
           <p className="text-base text-fg-3">{heading.sub}</p>
         </div>
       </div>
