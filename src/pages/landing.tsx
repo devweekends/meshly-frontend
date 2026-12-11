@@ -441,7 +441,7 @@ function HowItWorks() {
   const steps: { title: string; body: string; visual: ReactNode }[] = [
     {
       title: "Share capacity",
-      body: "Open the desktop app on a Windows laptop, or run one command on a Linux server. You choose how much CPU and memory to share.",
+      body: "Open the desktop app on a Windows laptop or a Mac, or run one command on a Linux server. You choose how much CPU and memory to share.",
       visual: (
         <div className="rounded-lg border border-border bg-[#0a0a0a] px-3.5 py-3 font-mono text-[12px] leading-5 text-[#a3a3a3]">
           <span className="text-[#5c5c5c]">$ </span>
@@ -636,7 +636,7 @@ function ShareLaptop() {
         <ProductShot light={desktopLight} dark={desktopDark} alt="The Meshly desktop app: this laptop is sharing 2 cores and 4 GB, with live CPU and memory charts." className="order-2 lg:order-1" />
         <div className="order-1 flex flex-col gap-8 lg:order-2">
           <SectionHead eyebrow="For laptop owners" title="Share a laptop without noticing">
-            The Meshly desktop app sets everything up on Windows, shows what runs on your laptop, and pauses with one click. Credits come in for every minute apps run.
+            The Meshly desktop app sets everything up on Windows and on Macs with Apple chips, shows what runs on your laptop, and pauses with one click. Credits come in for every minute apps run.
           </SectionHead>
           <ul className="flex flex-col gap-5">
             {protections.map((p) => (
@@ -765,7 +765,7 @@ const faqs: [string, ReactNode][] = [
   ["Can a machine's owner see my app?", "Apps run in isolated containers, but the owner of a machine has root on it, so environment variables are visible to them. Keep secrets out of community deployments, or deploy those apps on your organization's own servers."],
   ["What happens when a machine goes offline?", "A machine counts as offline after 30 seconds without checking in. A spot app restarts on another machine, a standby app's warm copy takes over in about 17 seconds, and an active app keeps serving from its other copies."],
   ["What can I deploy?", "Any public container image that listens on a port: an API, a website, a small service. The sizes go from small (¼ core, 256 MB) to large (1 core, 1 GB), and a custom size can be anything from 0.1 core and 128 MB up to 16 cores and 64 GB."],
-  ["Which machines can share capacity?", "Windows laptops and PCs, through the Meshly desktop app (it runs the agent in WSL), and Linux servers with Podman and systemd, through the meshly command."],
+  ["Which machines can share capacity?", "Windows laptops and PCs, and Macs with Apple chips, through the Meshly desktop app (it runs the agent in WSL on Windows and in a small Linux VM on a Mac), and Linux servers with Podman and systemd, through the meshly command."],
   ["What does it cost?", "In the community cloud, an app spends 1 credit a minute for each unit it reserves, and new community accounts start with 500 credits. You earn credits by sharing a machine. Inside an organization, apps cost nothing."],
 ];
 

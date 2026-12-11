@@ -43,7 +43,7 @@ export function ProvideHome() {
         {caps.loading ? (
           <TableSkeleton rows={2} cols={6} />
         ) : !list.length ? (
-          <EmptyState icon={<Laptop />} title="Nothing shared yet" description="Share a Windows laptop with the desktop app, or a Linux server with one command." action={add} />
+          <EmptyState icon={<Laptop />} title="Nothing shared yet" description="Share a Windows laptop or a Mac with the desktop app, or a Linux server with one command." action={add} />
         ) : (
           <Table>
             <thead><tr><Th>Machine</Th><Th>Status</Th><Th>Free memory</Th><Th num>Apps</Th><Th>Last check-in</Th><Th num>Earned</Th></tr></thead>
@@ -71,11 +71,11 @@ export function ProvideHome() {
   );
 }
 
-// AddMachine: a Windows laptop joins with the desktop app; a Linux server
+// AddMachine: a Windows laptop or a Mac joins with the desktop app; a Linux server
 // promises capacity here and joins with the CLI and a one-time key.
 export function AddMachine() {
   const { me } = useSession();
-  const [kind, setKind] = useState<"laptop" | "server">("laptop");
+  const [kind, setKind] = useState<"laptop" | "mac" | "server">("laptop");
   const [name, setName] = useState("");
   const [cpu, setCpu] = useState(2);
   const [memGB, setMemGB] = useState(2);
@@ -102,8 +102,9 @@ export function AddMachine() {
     <>
       <PageHeader title="Add a machine" back={{ to: "/provide", label: "Machines" }} description="Share spare CPU and memory. You earn credits for every minute apps run on it." />
       <div className="flex max-w-3xl flex-col gap-6">
-        <ChoiceCards value={kind} onChange={setKind} label="Kind of machine">
+        <ChoiceCards value={kind} onChange={setKind} label="Kind of machine" className="lg:grid-cols-3">
           <ChoiceCard value="laptop" icon={<Laptop />} title="A Windows laptop or PC" description="The desktop app sets everything up and shows live graphs." />
+          <ChoiceCard value="mac" icon={<Laptop />} title="A Mac with an Apple chip" description="One command installs the desktop app; it runs the agent in a small Linux VM." />
           <ChoiceCard value="server" icon={<Server />} title="A Linux computer or server" description="One command; you allow it in the browser. Runs as a system service." />
         </ChoiceCards>
         {kind === "laptop" && (
@@ -124,6 +125,28 @@ export function AddMachine() {
                   },
                   { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
                   { title: <>Press <b className="font-semibold">Share this laptop</b></>, body: <p>It promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p> },
+                ]}
+              />
+            </CardBody>
+          </Card>
+        )}
+        {kind === "mac" && (
+          <Card>
+            <CardBody className="p-6">
+              <StepList
+                steps={[
+                  {
+                    title: "Install the desktop app",
+                    body: (
+                      <>
+                        <p>In Terminal, run this (without sudo). It installs Lima with Homebrew if needed, puts Meshly in your Applications folder and opens it in your browser.</p>
+                        <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sh`} label="Copy install command" />
+                        <p className="text-sm text-fg-3">M1 or later, macOS 13 or later. Read it first if you like: <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.</p>
+                      </>
+                    ),
+                  },
+                  { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the Mac's credits come to you.</p> },
+                  { title: <>Press <b className="font-semibold">Share this laptop</b></>, body: <p>It makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p> },
                 ]}
               />
             </CardBody>
