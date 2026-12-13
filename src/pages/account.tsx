@@ -1,16 +1,16 @@
 import { KeyRound } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Provider, SigninMethods } from "../api";
 import { Details, PageHeader } from "../components/page";
-import { ProviderLogo, providerName, signinNotes, startURL } from "../components/signin";
+import { ProviderLogo, providerName, signinNotes, startURL, useProviders } from "../components/signin";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
 import { Dialog } from "../components/ui/dialog";
 import { Notice, Skeleton } from "../components/ui/feedback";
-import { Field, Input } from "../components/ui/input";
+import { Field, Input, PasswordInput } from "../components/ui/input";
 import { inOrg, orgRoleName, useSession } from "../session";
 
 // Account: who you are, and the ways you sign in: a password, Google, GitHub.
@@ -165,6 +165,8 @@ function PasswordDialog({ open, onOpenChange, hasPassword, onSaved }: {
   hasPassword: boolean;
   onSaved: (m: SigninMethods) => void;
 }) {
+  const { me } = useSession();
+  const providers = useProviders(); // reset: this server can email a password reset
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
@@ -206,12 +208,13 @@ function PasswordDialog({ open, onOpenChange, hasPassword, onSaved }: {
     >
       <form id="password-form" className="flex flex-col gap-4" onSubmit={save}>
         {had && (
-          <Field label="Current password" htmlFor="current">
+          <Field label="Current password" htmlFor="current"
+            hint={providers?.reset && <>Forgot it? <Link to={`/forgot?email=${encodeURIComponent(me?.user.email ?? "")}`} className="link">Reset it by email</Link></>}>
             <Input id="current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required autoFocus />
           </Field>
         )}
-        <Field label="New password" htmlFor="new-password" hint="At least 8 characters.">
-          <Input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!had} />
+        <Field label="New password" htmlFor="new-password" hint="At least 8 characters, and not one known from a data breach.">
+          <PasswordInput id="new-password" autoComplete="new-password" value={password} onChange={setPassword} autoFocus={!had} />
         </Field>
         {err && <Notice tone="bad">{err}</Notice>}
       </form>

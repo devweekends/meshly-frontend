@@ -1,14 +1,14 @@
-import { ArrowLeft, Building2, Globe, Laptop, Rocket } from "lucide-react";
+import { ArrowLeft, Building2, Check, Globe, Laptop, MailCheck, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { peekNext } from "../lib/next";
 import { api, OrgRole, PendingSignin } from "../api";
 import { Wordmark } from "../components/logo";
 import { ProviderButtons, ProviderLogo, providerName, signinNotes, useProviders } from "../components/signin";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
-import { Notice } from "../components/ui/feedback";
-import { Field, Input } from "../components/ui/input";
+import { Notice, Skeleton } from "../components/ui/feedback";
+import { Field, Input, PasswordInput } from "../components/ui/input";
 import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
@@ -58,6 +58,15 @@ function usePending(wanted: boolean) {
       .finally(() => setChecking(false));
   }, [wanted, setParams]);
   return { pending, checking, clear: () => setPending(null) };
+}
+
+// IconTile: the icon above a page's heading, as empty states show theirs.
+function IconTile({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span aria-hidden className={cn("flex size-12 items-center justify-center rounded-xl border border-border bg-surface text-fg-2 shadow-md [&_svg]:size-5", className)}>
+      {children}
+    </span>
+  );
 }
 
 function SigninNote({ note }: { note: string | null }) {
@@ -132,6 +141,11 @@ export function Login() {
         <Field label="Password" htmlFor="password">
           <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!!pending} />
         </Field>
+        {providers?.reset && (
+          <Link to={`/forgot${email ? `?email=${encodeURIComponent(email)}` : ""}`} className="link -mt-2 self-end text-sm">
+            Forgot password?
+          </Link>
+        )}
         {err && <Notice tone="bad">{err}</Notice>}
         <Button type="submit" size="lg" className="mt-2 w-full" loading={busy} disabled={checking}>
           {pending ? `Link ${via} and log in` : "Log in"}
@@ -205,7 +219,9 @@ export function Signup() {
       await refresh();
       nav(peekNext() ?? (invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy"));
     } catch (e) {
-      setErr((e as Error).message);
+      const msg = (e as Error).message;
+      setErr(msg);
+      if (/password/i.test(msg)) setStep(1); // a password the server refused: back to where it is typed
     }
     setBusy(false);
   };
@@ -283,8 +299,8 @@ export function Signup() {
             <Field label="Email" htmlFor="email">
               <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </Field>
-            <Field label="Password" htmlFor="password" hint="At least 8 characters.">
-              <Input id="password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <Field label="Password" htmlFor="password" hint="At least 8 characters, and not one known from a data breach.">
+              <PasswordInput id="password" autoComplete="new-password" value={password} onChange={setPassword} />
             </Field>
           </>
         )}
@@ -325,6 +341,176 @@ export function Signup() {
           By creating an account, you agree to the <Link to="/terms" className="link">Terms of service</Link> and the{" "}
           <Link to="/privacy" className="link">Privacy policy</Link>.
         </p>
+      )}
+    </AuthLayout>
+  );
+}
+
+// Forgot: a forgotten password (decision 0043). The server answers the same
+// whether or not the address has an account, and emails a link and a code
+// that work for 10 minutes. The code is for an email read on another device:
+// it is swapped here for the link's token, and /reset takes over.
+export function Forgot() {
+  const nav = useNavigate();
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") ?? "");
+  const [sentTo, setSentTo] = useState("");
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0); // seconds until Resend works
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState<"" | "send" | "code">("");
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+  const send = async (to: string) => {
+    setBusy("send");
+    setErr("");
+    try {
+      const r = await api<{ resend_after: number }>("/api/v1/password/forgot", { method: "POST", body: { email: to } });
+      setSentTo(to.trim());
+      setWait(r.resend_after);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy("");
+  };
+  const check = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy("code");
+    setErr("");
+    try {
+      const r = await api<{ token: string }>("/api/v1/password/code", { method: "POST", body: { email: sentTo, code } });
+      nav(`/reset#token=${r.token}`, { replace: true });
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy("");
+    }
+  };
+  if (!sentTo) {
+    return (
+      <AuthLayout footer={<>Remembered it? <Link to="/login" className="link font-medium">Log in</Link></>}>
+        <div className="flex flex-col gap-2">
+          <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">Reset your password</h1>
+          <p className="text-base text-fg-3">Enter your account's email. We'll send a link and a code that work for 10 minutes.</p>
+        </div>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); send(email); }}>
+          <Field label="Email" htmlFor="email">
+            <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+          </Field>
+          {err && <Notice tone="bad">{err}</Notice>}
+          <Button type="submit" size="lg" className="mt-2 w-full" loading={busy === "send"}>Send reset email</Button>
+        </form>
+      </AuthLayout>
+    );
+  }
+  return (
+    <AuthLayout footer={<>Remembered it? <Link to="/login" className="link font-medium">Log in</Link></>}>
+      <div className="flex flex-col gap-3">
+        <IconTile><MailCheck /></IconTile>
+        <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">Check your email</h1>
+        <p className="text-base text-fg-3">
+          If an account uses <span className="font-medium text-fg">{sentTo}</span>, we've sent it a link and a 6-digit code. It can take a minute; look in your spam folder too.
+        </p>
+      </div>
+      <form className="flex flex-col gap-4" onSubmit={check}>
+        <Field label="Code from the email" htmlFor="code" hint="Reading the email on another device? Type its code here.">
+          <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+            placeholder="123 456" spellCheck={false} className="max-w-40 font-mono text-lg tracking-[0.2em]" autoFocus />
+        </Field>
+        {err && <Notice tone="bad">{err}</Notice>}
+        <Button type="submit" size="lg" className="w-full" loading={busy === "code"} disabled={code.replace(/\D/g, "").length !== 6}>Continue</Button>
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <Button variant="ghost" size="sm" disabled={wait > 0 || !!busy} onClick={() => send(sentTo)}>
+            {wait > 0 ? `Resend in ${wait}s` : "Resend email"}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => { setSentTo(""); setCode(""); setErr(""); }}>Use a different email</Button>
+        </div>
+      </form>
+    </AuthLayout>
+  );
+}
+
+// ResetPassword: /reset#token=…, from the email's button or a code. The token
+// sits after the #, so it never reaches a server's log; the page takes it out
+// of the address bar at once, and keeps it only in memory.
+export function ResetPassword() {
+  const { refresh } = useSession();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [token] = useState(() => new URLSearchParams(loc.hash.slice(1)).get("token") ?? "");
+  const [info, setInfo] = useState<{ email: string; has_password: boolean } | null>(null);
+  const [gone, setGone] = useState<"" | "missing" | "used">("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (loc.hash) window.history.replaceState(window.history.state, "", loc.pathname);
+    if (!token) return setGone("missing");
+    api<{ email: string; has_password: boolean }>("/api/v1/password/look", { method: "POST", body: { token } })
+      .then(setInfo, () => setGone("used"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password.length < 8) return setErr("Use a password of at least 8 characters.");
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/v1/password/reset", { method: "POST", body: { token, password } });
+      setDone(true);
+      refresh();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const first = info && !info.has_password;
+  return (
+    <AuthLayout footer={done ? null : <>Remembered it? <Link to="/login" className="link font-medium">Log in</Link></>}>
+      {done ? (
+        <>
+          <div className="flex flex-col gap-3">
+            <IconTile className="text-ok-fg"><Check /></IconTile>
+            <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">{first ? "Password set" : "Password changed"}</h1>
+            <p className="text-base text-fg-3">
+              You're signed in here. Every other device was signed out: the desktop app and the CLI ask you to log in again. Your machines and apps keep running.
+            </p>
+          </div>
+          <Button size="lg" className="w-full" onClick={() => nav("/", { replace: true })}>Go to the dashboard</Button>
+        </>
+      ) : gone ? (
+        <>
+          <div className="flex flex-col gap-2">
+            <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">This link doesn't work</h1>
+            <p className="text-base text-fg-3">
+              {gone === "missing"
+                ? "Part of it is missing: open the button in the email again, or send a new email."
+                : "It has expired or was already used. A reset link works once, for 10 minutes, and only the newest one works."}
+            </p>
+          </div>
+          <Button size="lg" className="w-full" onClick={() => nav("/forgot")}>Send a new link</Button>
+        </>
+      ) : !info ? (
+        <Skeleton className="h-56 w-full rounded-xl" />
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]">{first ? "Set a password" : "Set a new password"}</h1>
+            <p className="text-base text-fg-3">For <span className="font-medium text-fg">{info.email}</span>. Saving it signs out every other device.</p>
+          </div>
+          <form className="flex flex-col gap-4" onSubmit={save}>
+            {/* The email, for password managers to file the new password under. */}
+            <input type="email" autoComplete="username" value={info.email} readOnly hidden />
+            <Field label="New password" htmlFor="new-password" hint="At least 8 characters, and not one known from a data breach.">
+              <PasswordInput id="new-password" autoComplete="new-password" value={password} onChange={setPassword} autoFocus />
+            </Field>
+            {err && <Notice tone="bad">{err}</Notice>}
+            <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>Save password</Button>
+          </form>
+        </>
       )}
     </AuthLayout>
   );

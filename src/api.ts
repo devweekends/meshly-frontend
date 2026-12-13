@@ -96,7 +96,9 @@ export interface Me {
 // Signing in with Google or GitHub (signin.go). The buttons are plain links
 // to /api/v1/auth/{provider}/start, which leave for the provider.
 export type Provider = "google" | "github";
-export type Providers = Record<Provider, boolean>; // which this server offers
+// Which sign-in buttons this server offers, and whether it can email a reset
+// for a forgotten password (decision 0043).
+export type Providers = Record<Provider, boolean> & { reset?: boolean };
 
 // PendingSignin: whom a provider vouched for, while sign-up (or the password
 // step for an account that exists) finishes. It lasts ten minutes.
