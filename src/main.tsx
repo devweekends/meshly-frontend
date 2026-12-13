@@ -21,6 +21,7 @@ import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
+import { AdminGateways } from "./pages/gateways";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 import { NotFound } from "./pages/notfound";
 import { ActivatePage } from "./pages/activate";
@@ -116,6 +117,7 @@ function App() {
       <Route path="/admin/capacity" element={<Guard admin><AdminCapacity /></Guard>} />
       <Route path="/admin/builders" element={<Guard admin><AdminBuilders /></Guard>} />
       <Route path="/admin/builders/new" element={<Guard admin><AddBuilder /></Guard>} />
+      <Route path="/admin/gateways" element={<Guard admin><AdminGateways /></Guard>} />
       <Route path="/admin/deployments" element={<Guard admin><AdminDeployments /></Guard>} />
       <Route path="/admin/leases" element={<Guard admin><AdminLeases /></Guard>} />
       <Route path="/admin/usage" element={<Guard admin><UsagePage /></Guard>} />

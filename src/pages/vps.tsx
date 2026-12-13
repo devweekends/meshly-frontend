@@ -1,5 +1,5 @@
 import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareTerminal, Trash2 } from "lucide-react";
-import { FormEvent, lazy, Suspense, useState } from "react";
+import { FormEvent, lazy, ReactNode, Suspense, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
@@ -526,7 +526,7 @@ export function VPSPage() {
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["snapshots", "Snapshots"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["network", "Network"], ["snapshots", "Snapshots"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -544,6 +544,9 @@ export function VPSPage() {
         </TabPanel>
         <TabPanel value="ports" className="flex flex-col gap-4 pt-4">
           {v && <Ports v={v} onChanged={r.reload} />}
+        </TabPanel>
+        <TabPanel value="network" className="flex flex-col gap-4 pt-4">
+          {v && <Network v={v} onChanged={r.reload} />}
         </TabPanel>
         <TabPanel value="snapshots" className="flex flex-col gap-4 pt-4">
           {v && <Snapshots v={v} onChanged={r.reload} />}
@@ -1296,6 +1299,156 @@ function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
       )}
       <DomainList calls={vpsDomainCalls(v.name, port)} what="port" title={`Your own domain for port ${port}`} />
     </div>
+  );
+}
+
+// Network: its place on Meshly's private network (decision 0043). Through a
+// tunnel to one of Meshly's gateways, its owner's other VPSs reach it at its
+// private address wherever each runs; with "all its internet", the internet
+// sees Meshly's address (or one of its own) instead of its machine's home.
+function Network({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState("");
+  const n = v.network;
+  if (!n) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
+  const gone = v.status === "deleting" || v.status === "lost";
+  const send = async (what: string, path: string, method: string, body: unknown, done: string) => {
+    setBusy(what);
+    try {
+      await api<VPS>(vpsPath(v.name, path), { method, body });
+      toast.success(done);
+      onChanged();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+  const setMode = (mode: string) => {
+    if (mode === n.mode) return;
+    send("mode", "/network", "PUT", { mode },
+      mode === "" ? "Its private network is off" : mode === "private" ? `${v.name} is on its private network` : `All of ${v.name}'s internet goes through Meshly now`);
+  };
+  const takeIP = async () => {
+    const ok = await confirm({
+      title: `Give ${v.name} a public address of its own?`,
+      description: "The internet reaches it at that address on every port, so run only what you mean to share (or turn on a firewall in it, such as ufw). Its own traffic leaves from it too. It keeps the address when it moves to another machine, until you give it back.",
+      confirmLabel: "Give it an address",
+    });
+    if (ok) send("ip", "/public-ip", "POST", undefined, `${v.name} has a public address of its own`);
+  };
+  const releaseIP = async () => {
+    const ok = await confirm({
+      title: `Give back ${n.public_ip}?`,
+      description: "It stops reaching this VPS at once, and someone else may get it later. Its traffic then leaves from Meshly's shared address.",
+      confirmLabel: "Give it back",
+      destructive: true,
+    });
+    if (ok) send("ip", "/public-ip", "DELETE", undefined, `${n.public_ip} was given back`);
+  };
+  const on = n.mode !== "";
+  const locked = n.forced || !!n.public_ip; // it can't leave "all its internet"
+  const state = !on ? null
+    : n.connected ? <StatusBadge s="online" label="Connected" />
+    : n.error ? <StatusBadge s="failed" label="Not connected" />
+    : v.status !== "running" ? <StatusBadge s="stopped" label="Connects once it runs" />
+    : <StatusBadge s="starting" label="Connecting" />;
+  const fact = (label: string, value: ReactNode) => (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-fg-3">{label}</dt>
+      <dd className="text-sm text-fg">{value}</dd>
+    </div>
+  );
+  return (
+    <>
+      {!n.available && !on && (
+        <Notice tone="info" title="Meshly's private network isn't set up yet">It needs one of Meshly's gateways, and none is running yet. Its machine's own internet works as usual.</Notice>
+      )}
+      {on && !n.machine_can && v.machine && (
+        <Notice tone="warn" title="Its machine can't make the tunnel yet">
+          {v.machine} needs Meshly's newest agent and WireGuard's tools (<code className="font-mono text-[12.5px]">apt install wireguard-tools</code>). It connects once they're there.
+        </Notice>
+      )}
+      {on && n.error && n.machine_can && <Notice tone="warn" title="Its tunnel isn't up">{n.error}</Notice>}
+      {on && n.gateway && !n.gateway_online && (
+        <Notice tone="warn" title="Its gateway is offline">
+          Its private network {n.mode === "egress" ? "and its internet come" : "comes"} back when the gateway does.
+          {n.mode === "egress" && " Meanwhile it has no internet: its traffic never falls back to its machine's home connection."}
+        </Notice>
+      )}
+      <Card className="max-w-3xl">
+        <CardHeader title="Private network"
+          description="Your VPSs talk to each other on private addresses that stay the same wherever they run. Nobody else's VPS, and nothing on the internet, can reach those addresses." />
+        <CardBody className="flex flex-col gap-4 p-5 pt-3">
+          {on && (
+            <dl className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">
+              {fact("Its private address", n.address ? <span className="font-mono">{n.address}</span> : "—")}
+              {fact("Tunnel", <span className="flex flex-col items-start gap-0.5">{state}{n.handshake ? <span className="text-xs text-fg-3">last heard {ago(n.handshake)}</span> : null}</span>)}
+              {fact("Its internet leaves from", n.mode === "egress" && n.egress_ip
+                ? <span><span className="font-mono">{n.egress_ip}</span><span className="block text-xs text-fg-3">{n.public_ip ? "its own address" : `Meshly's${n.gateway ? `, ${n.gateway}` : ""}`}</span></span>
+                : "its machine's home connection")}
+            </dl>
+          )}
+          <ChoiceCards value={n.mode} onChange={setMode} label="Its network" className="sm:grid-cols-1">
+            <ChoiceCard value="" title="Off" disabled={gone || locked || !!busy}
+              description="It uses its machine's internet only, and has no private address." />
+            <ChoiceCard value="private" title="Private network" disabled={gone || locked || !!busy || (!n.available && !on)}
+              description="Your other VPSs reach it at its private address. Its internet is still its machine's, so the address websites see changes when it moves." />
+            <ChoiceCard value="egress" title="Private network and Meshly's internet" disabled={gone || !!busy || (!n.available && !on)}
+              description="All its internet goes through Meshly too: websites see one fixed address, wherever it runs, never its machine's home. Good for allow-lists, such as a bank's or a database's." />
+          </ChoiceCards>
+          {n.forced && <p className="text-sm text-fg-3">On this platform, all of a VPS's internet goes through Meshly, so it stays on.</p>}
+          {!n.forced && n.public_ip && <p className="text-sm text-fg-3">It has its own public address, which needs its internet to go through Meshly. Give the address back to change this.</p>}
+        </CardBody>
+      </Card>
+      {on && (
+        <Card className="max-w-3xl">
+          <CardHeader title="Your other VPSs on it" description="Reach them from this one at these addresses, on any port: a database on one, say, and your website on another." />
+          <CardBody className="flex flex-col gap-3 p-5 pt-3">
+            {!(n.peers ?? []).length ? (
+              <p className="text-sm text-fg-3">None yet. Turn the private network on in your other VPSs, and they show here.</p>
+            ) : (
+              <Table>
+                <thead><tr><Th>VPS</Th><Th>Private address</Th></tr></thead>
+                <tbody>
+                  {n.peers!.map((p) => (
+                    <Tr key={p.private_ip}>
+                      <Td className="font-medium">{p.name}</Td>
+                      <Td className="font-mono text-[13px]">{p.private_ip}</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+            <p className="text-sm text-fg-3">
+              Inside it, <code className="font-mono text-[12.5px]">/run/meshly/metadata.json</code> lists them too, so a program can find them.
+            </p>
+          </CardBody>
+        </Card>
+      )}
+      <Card className="max-w-3xl">
+        <CardHeader title="Public address"
+          description="An internet address of its own, like a server in a data center has. Anyone can reach it there, and it keeps it when it moves to another machine." />
+        <CardBody className="flex flex-col gap-3 p-5 pt-3">
+          {n.public_ip ? (
+            <>
+              <CopyField text={n.public_ip} label="Copy its public address" />
+              <p className="text-sm text-fg-3">Every port is open to the internet. Its traffic leaves from this address too. Mail (port 25) can't be sent from it.</p>
+              <div><Button variant="danger-outline" disabled={gone || !!busy} onClick={releaseIP}>{busy === "ip" ? "One moment…" : "Give it back"}</Button></div>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-fg-3">
+                {!n.available ? "Meshly's private network isn't set up yet."
+                  : n.free_ips > 0 ? `Meshly has ${n.free_ips} free right now. Taking one also turns on its private network and sends its internet through Meshly.`
+                  : "Meshly has none free right now."}
+              </p>
+              <div><Button variant="secondary" disabled={gone || !!busy || !n.available || n.free_ips === 0} onClick={takeIP}>{busy === "ip" ? "One moment…" : "Give it a public address"}</Button></div>
+            </>
+          )}
+        </CardBody>
+      </Card>
+    </>
   );
 }
 

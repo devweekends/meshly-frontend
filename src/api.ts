@@ -683,8 +683,83 @@ export interface VPS {
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
   snapshots?: VPSSnapshots; // its page only (decision 0039)
+  network?: VPSNetwork; // its page only (decision 0043)
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
+}
+
+// A VPS on Meshly's private network (decision 0043): through a tunnel to one
+// of Meshly's gateways it has a private address its owner's other VPSs reach,
+// wherever each runs. With egress, all its internet traffic goes through the
+// gateway too, and leaves from the gateway's address, or from a public address
+// of its own, which also reaches it from the internet.
+export interface VPSNetwork {
+  mode: "" | "private" | "egress"; // what it has
+  chosen: string; // what its owner chose (forced egress can give more)
+  forced?: boolean; // this platform sends all VPS traffic through a gateway
+  available: boolean; // Meshly has a gateway running
+  address?: string; // its private address, kept for life
+  network?: string;
+  gateway?: string; // its gateway's name (and where it is)
+  gateway_online?: boolean;
+  egress_ip?: string; // where its internet traffic comes from (egress)
+  public_ip?: string; // its own public address
+  connected: boolean; // its gateway heard from it in the last few minutes
+  handshake?: number;
+  error?: string; // why its machine couldn't make its tunnel
+  machine_can: boolean; // its machine's agent can make its tunnel
+  free_ips: number; // public addresses it could take now
+  peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// Meshly's gateways (internal/cp/gateways.go, decision 0043), for the
+// platform admin: servers Meshly rents near its providers.
+export interface Gateway {
+  id: string;
+  name: string;
+  region?: string;
+  endpoint: string; // where VPSs' tunnels reach it, host:port
+  egress_ip?: string; // the address VPSs' internet traffic leaves from
+  public_key?: string; // set once it first checks in
+  online: boolean;
+  last_seen?: number;
+  up_to_date: boolean; // it applied what it should do now
+  error?: string;
+  addresses?: string[]; // on its internet-facing interface
+  networks: number;
+  vps: number; // VPSs it carries
+  connected: number; // of those, heard from lately
+  ips: GatewayIP[];
+  created: number;
+}
+
+export interface GatewayIP {
+  ip: string; // a public address bought for VPSs
+  local_ip?: string; // its form on the gateway, when the provider translates it (AWS)
+  vps?: string; // the VPS it is given to
+  owner?: string;
+  on_interface: boolean; // the gateway has it in place
+}
+
+export interface Gateways {
+  gateways: Gateway[];
+  egress: string; // VPS_EGRESS: optin, community or all
+}
+
+export interface GatewayToken {
+  id: string;
+  token: string;
+  install: string; // the command that installs it, with its token
+}
+
+// Who had an address, and when (an abuse report's question).
+export interface AddressRecord {
+  ip: string;
+  kind: "private" | "public";
+  vps: string;
+  owner: string;
+  start: number;
+  end?: number; // still theirs when absent
 }
 
 // A VPS's ports (decision 0036): each shared one has a link that reaches it
