@@ -1,4 +1,4 @@
-import { ArrowRight, Boxes, Folder, FolderGit2, GitBranch, Globe, Lock, Plus, RefreshCw } from "lucide-react";
+import { ArrowRight, Boxes, Check, Folder, FolderGit2, GitBranch, Globe, Lock, Plus, RefreshCw } from "lucide-react";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -347,7 +347,11 @@ const reposShown = 50;
 
 // Someone's repositories, once they have connected GitHub. Asked again when
 // they come back to this tab, since the list is changed on GitHub.
-function GitHubRepos({ onPick, picking }: { onPick: (r: GitHubRepo) => void; picking: boolean }) {
+// GitHubRepos is the person's repository list, as the first part of the one
+// card that picks a repository. Picking one only fills in the address below:
+// "Find apps" there is the one way to read a repository, with the one branch
+// field, so it works the same whether the address was picked or pasted.
+function GitHubRepos({ selected, onPick }: { selected: string; onPick: (r: GitHubRepo) => void }) {
   const confirm = useConfirm();
   const [view, setView] = useState<GitHubView | null>(null);
   const [failed, setFailed] = useState("");
@@ -389,75 +393,78 @@ function GitHubRepos({ onPick, picking }: { onPick: (r: GitHubRepo) => void; pic
   };
 
   if (!view) {
-    return (
-      <Card className="max-w-2xl">
-        <CardBody className="p-5 sm:p-6">
-          {failed ? <Notice tone="warn" onRetry={load}>{failed}</Notice> : <Skeleton className="h-16 w-full" />}
-        </CardBody>
-      </Card>
-    );
+    return failed ? <Notice tone="warn" onRetry={load}>{failed}</Notice> : <Skeleton className="h-16 w-full" />;
   }
   if (!view.connected) {
     return (
-      <Card className="max-w-2xl">
-        <CardBody className="flex flex-col items-start gap-3 p-5 sm:p-6">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-base font-semibold">Your repositories</h2>
-            <p className="text-sm text-fg-3">Connect GitHub to pick from your repositories, including private ones. You choose which ones we can read, and we can only read them.</p>
-          </div>
-          <Button asChild><a href="/api/v1/github/connect"><FolderGit2 />Connect GitHub</a></Button>
-        </CardBody>
-      </Card>
+      <div className="flex flex-col items-start gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-semibold">Your repositories</h2>
+          <p className="text-sm text-fg-3">Connect GitHub to pick from your repositories, including private ones. You choose which ones we can read, and we can only read them.</p>
+        </div>
+        <Button asChild variant="secondary"><a href="/api/v1/github/connect"><FolderGit2 />Connect GitHub</a></Button>
+      </div>
     );
   }
   const wanted = search.trim().toLowerCase();
   const matching = view.repositories.filter((r) => (account === "all" || String(r.account) === account) && r.full_name.toLowerCase().includes(wanted));
   return (
-    <Card className="max-w-2xl">
-      <CardBody className="flex flex-col gap-3 p-5 sm:p-6">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold">Your repositories</h2>
-          <p className="text-sm text-fg-3">Connected as {view.login}.</p>
-        </div>
-        {failed && <Notice tone="warn" onRetry={load}>{failed}</Notice>}
-        {view.repositories.length === 0 ? (
-          <EmptyState icon={<FolderGit2 />} title="No repositories yet" description="Choose which repositories we can read on GitHub." className="py-8"
-            action={view.install_url && <Button asChild variant="secondary"><a href={view.install_url} target="_blank" rel="noreferrer">Choose repositories</a></Button>} />
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              {view.accounts.length > 1 && (
-                <Select label="Account" value={account} onChange={setAccount} className="w-44"
-                  options={[{ value: "all", label: "All accounts" }, ...view.accounts.map((a) => ({ value: String(a.id), label: a.login }))]} />
-              )}
-              <Input aria-label="Search your repositories" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="min-w-40 flex-1" autoComplete="off" spellCheck={false} />
-            </div>
-            <ul className="flex max-h-80 flex-col divide-y divide-border overflow-auto rounded-lg border border-border">
-              {matching.slice(0, reposShown).map((r) => (
-                <li key={r.full_name} className="flex items-center justify-between gap-3 px-3 py-2">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-base font-semibold">Your repositories</h2>
+        <p className="text-sm text-fg-3">
+          Connected to GitHub as {view.login}. These are the repositories you let us read, on your account and any other you have access to.
+        </p>
+      </div>
+      {failed && <Notice tone="warn" onRetry={load}>{failed}</Notice>}
+      {view.repositories.length === 0 ? (
+        <EmptyState icon={<FolderGit2 />} title="No repositories yet" description="Choose which repositories we can read on GitHub." className="py-8"
+          action={view.install_url && <Button asChild variant="secondary"><a href={view.install_url} target="_blank" rel="noreferrer">Choose repositories</a></Button>} />
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {view.accounts.length > 1 && (
+              <Select label="Account" value={account} onChange={setAccount} className="w-44"
+                options={[{ value: "all", label: "All accounts" }, ...view.accounts.map((a) => ({ value: String(a.id), label: a.login }))]} />
+            )}
+            <Input aria-label="Search your repositories" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" className="min-w-40 flex-1" autoComplete="off" spellCheck={false} />
+          </div>
+          <ul className="flex max-h-80 flex-col divide-y divide-border overflow-auto rounded-lg border border-border">
+            {matching.slice(0, reposShown).map((r) => {
+              const picked = sameRepo(selected, r.url);
+              return (
+                <li key={r.full_name} className={`flex items-center justify-between gap-3 px-3 py-2 ${picked ? "bg-surface-2/60" : ""}`}>
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-fg">
                       <span className="truncate">{r.full_name}</span>
                       {r.private && <Tag><Lock className="mr-1 inline size-3" aria-hidden />Private</Tag>}
                     </div>
-                    <div className="text-xs text-fg-3">{r.default_branch}{r.pushed ? ` · pushed ${ago(r.pushed)}` : ""}</div>
+                    <div className="text-xs text-fg-3">Default branch {r.default_branch}{r.pushed ? ` · pushed ${ago(r.pushed)}` : ""}</div>
                   </div>
-                  <Button variant="secondary" size="sm" disabled={picking} onClick={() => onPick(r)}>Import</Button>
+                  {picked
+                    ? <span className="flex items-center gap-1 text-sm text-fg-2"><Check className="size-4" aria-hidden />Selected</span>
+                    : <Button variant="secondary" size="sm" onClick={() => onPick(r)} aria-label={`Select ${r.full_name}`}>Select</Button>}
                 </li>
-              ))}
-              {matching.length === 0 && <li className="px-3 py-6 text-center text-sm text-fg-3">No repository matches that.</li>}
-            </ul>
-            {matching.length > reposShown && <p className="text-xs text-fg-3">Showing the {reposShown} most recently pushed. Search to find the others.</p>}
-            {view.truncated && <p className="text-xs text-fg-3">You have more repositories than we can list here. Paste the address of any other below.</p>}
-          </>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          {view.install_url && <a href={view.install_url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">Change which repositories we can read</a>}
-          <Button variant="ghost" size="sm" onClick={disconnect}>Disconnect</Button>
-        </div>
-      </CardBody>
-    </Card>
+              );
+            })}
+            {matching.length === 0 && <li className="px-3 py-6 text-center text-sm text-fg-3">No repository matches that.</li>}
+          </ul>
+          {matching.length > reposShown && <p className="text-xs text-fg-3">Showing the {reposShown} most recently pushed. Search to find the others.</p>}
+          {view.truncated && <p className="text-xs text-fg-3">You have more repositories than we can list here. Paste the address of any other below.</p>}
+        </>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        {view.install_url && <a href={view.install_url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">Change which repositories we can read</a>}
+        <Button variant="ghost" size="sm" onClick={disconnect}>Disconnect</Button>
+      </div>
+    </div>
   );
+}
+
+// sameRepo says whether two addresses name one repository, as people type them.
+function sameRepo(a: string, b: string) {
+  const norm = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "");
+  return !!a.trim() && norm(a) === norm(b);
 }
 
 export function ImportRepo() {
@@ -571,8 +578,11 @@ export function ImportRepo() {
   const importOne = (a: DetectedApp) => {
     const edit = edits[a.folder];
     const b = body(a, {}); // on its own, there is no other app's address to give it
+    // The app's own name (in a project, "shop-api" rather than "shop"), and
+    // the reliability and lease picked on this page, so the deploy form
+    // starts from what was chosen here instead of its own defaults.
     const imported: Imported = {
-      name: project, repo: found!.repo, branch: branch.trim(), folder: a.folder, port: edit.port, size: edit.size,
+      name: nameOf(a), mode, replicas, lease, repo: found!.repo, branch: branch.trim(), folder: a.folder, port: edit.port, size: edit.size,
       framework: a.framework_name, build: a.build, start: a.start, buildCmd: edit.build.trim(), startCmd: edit.start.trim(),
       env: rowsOf(a, edit).filter((v) => !isSecret(v, edit)).map((v) => [v.name, b.env[v.name] ?? ""]),
       secrets: rowsOf(a, edit).filter((v) => isSecret(v, edit)).map((v) => [v.name, b.secrets.find((s) => s.name === v.name)?.value ?? ""]),
@@ -600,6 +610,19 @@ export function ImportRepo() {
     if (repo.trim()) look(repo.trim(), branch.trim());
   };
 
+  // Picking from the list fills in the address, on the default branch, and
+  // leaves reading it to "Find apps", next to which progress and errors show.
+  const pick = (r: GitHubRepo) => {
+    setRepo(r.url);
+    setBranch("");
+    setLookErr("");
+    requestAnimationFrame(() => {
+      const go = document.getElementById("find-apps");
+      go?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      go?.focus();
+    });
+  };
+
   const description = `Into ${targetName}${toOrg ? "'s servers" : ""}.`;
   const header = <PageHeader title="Import from GitHub" back={{ to: "/deploy", label: "Deployments" }} description={description} />;
 
@@ -607,12 +630,18 @@ export function ImportRepo() {
     return (
       <>
         {header}
-        {me?.github && <GitHubRepos picking={looking} onPick={(r) => { setRepo(r.url); setBranch(""); look(r.url, ""); }} />}
         <Card className="max-w-2xl">
+          {me?.github && (
+            <CardBody className="border-b border-border p-5 sm:p-6">
+              <GitHubRepos selected={repo} onPick={pick} />
+            </CardBody>
+          )}
           <form onSubmit={submit}>
             <CardBody className="flex flex-col gap-5 p-5 sm:p-6">
-              <Field label="Repository" htmlFor="repo" hint={me?.github ? "Or paste the address of any public GitHub repository. We read its files to find the apps in it; nothing is built or run yet." : "A public GitHub repository. We read its files to find the apps in it; nothing is built or run yet."}>
-                <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
+              <Field label="Repository" htmlFor="repo" hint={me?.github
+                ? "Picked from your list above, or pasted: a public GitHub repository, or a private one you let us read. We read its files to find the apps in it; nothing is built or run yet."
+                : "A public GitHub repository. We read its files to find the apps in it; nothing is built or run yet."}>
+                <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus={!me?.github} autoComplete="off" spellCheck={false} />
               </Field>
               <Field label="Branch" htmlFor="branch" optional hint="Empty: the repository's default branch.">
                 <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="max-w-60 font-mono text-[13px]" autoComplete="off" spellCheck={false} />
@@ -626,7 +655,7 @@ export function ImportRepo() {
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <Button type="submit" loading={looking} disabled={!repo.trim()}>Find apps<ArrowRight /></Button>
+                <Button id="find-apps" type="submit" loading={looking} disabled={!repo.trim()}>Find apps<ArrowRight /></Button>
                 <Link to="/deploy/new" state={{ manual: true }} className="text-sm text-link underline-offset-4 hover:underline">Enter the details by hand</Link>
               </div>
             </CardBody>
@@ -759,7 +788,7 @@ export function ImportRepo() {
                   <Plus />{included.length > 1 ? `Deploy ${included.length} apps` : "Deploy"}
                 </Button>
               ) : (
-                <Button onClick={() => importOne(apps[0])}>Continue<ArrowRight /></Button>
+                <Button onClick={() => importOne(apps[0])}>Review and deploy<ArrowRight /></Button>
               )}
               <Button variant="ghost" size="sm" onClick={() => look(found.repo, branch.trim())} loading={looking}><RefreshCw />Look again</Button>
             </CardBody>
