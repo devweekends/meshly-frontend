@@ -32,7 +32,7 @@ export function CreditsPage() {
       <Card className="grid overflow-hidden sm:grid-cols-[1.4fr_1fr_1fr]">
         <div className="flex flex-col gap-2 p-6">
           <span className="text-sm text-fg-3">Balance</span>
-          {d ? <span className={cn("font-display text-4xl font-bold tracking-[-0.03em]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</span> : <Skeleton className="h-10 w-32" />}
+          {d ? <span className={cn("font-display text-4xl font-semibold tracking-[-0.045em]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</span> : <Skeleton className="h-10 w-32" />}
           <span className="text-sm text-fg-3">
             {!d ? "credits"
               : run.out ? "credits · used up"
@@ -75,7 +75,7 @@ function Flow({ label, value, sub, icon }: { label: string; value?: number; sub?
   return (
     <div className="flex flex-col justify-end gap-2 border-t border-border p-6 sm:border-l sm:border-t-0">
       <span className="flex items-center gap-1.5 text-sm text-fg-3 [&_svg]:size-4">{icon}{label}</span>
-      {value == null ? <Skeleton className="h-7 w-20" /> : <span className="font-display text-2xl font-bold tracking-[-0.02em]">{credits(value)}</span>}
+      {value == null ? <Skeleton className="h-7 w-20" /> : <span className="font-display text-2xl font-semibold tracking-[-0.035em]">{credits(value)}</span>}
       {sub && <span className="text-sm text-fg-3">{sub}</span>}
     </div>
   );

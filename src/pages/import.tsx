@@ -735,7 +735,7 @@ export function ImportRepo() {
                   <>
                     <div className="text-sm text-fg-3">Estimated cost</div>
                     <div className="mt-1 flex items-baseline gap-1.5">
-                      <span className="font-display text-3xl font-bold tracking-[-0.02em]">{cost}</span>
+                      <span className="font-display text-3xl font-semibold tracking-[-0.04em]">{cost}</span>
                       <span className="text-sm text-fg-3">credits / hour</span>
                     </div>
                   </>

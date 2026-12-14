@@ -1302,7 +1302,7 @@ function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
   );
 }
 
-// Network: its place on Meshly's private network (decision 0043). Through a
+// Network: its place on Meshly's private network (decision 0044). Through a
 // tunnel to one of Meshly's gateways, its owner's other VPSs reach it at its
 // private address wherever each runs; with "all its internet", the internet
 // sees Meshly's address (or one of its own) instead of its machine's home.

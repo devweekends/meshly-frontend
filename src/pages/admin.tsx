@@ -1,11 +1,11 @@
-import { ArrowRight, Building2, ChevronDown, Cpu, Layers, Receipt, Search, Trash2, Users } from "lucide-react";
-import { useState } from "react";
+import { ArrowRight, ArrowUpRight, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, TrendPoint, UserRow } from "../api";
 import { CapacityMemory, MemoryBar } from "../components/capacity";
 import { LineChart, Series } from "../components/chart";
-import { PageHeader, Stat, Stats } from "../components/page";
+import { PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
@@ -15,11 +15,11 @@ import { Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
-import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { Cell2, PersonCell, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, day, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { cn } from "../lib/utils";
-import { useSession } from "../session";
+import { cn, gradientFor } from "../lib/utils";
+import { orgRoleName, useSession } from "../session";
 import { DeploymentTable, FailoverTable } from "./deploy";
 
 const statuses: CapacityStatus[] = ["promised", "provisioned", "usable", "used", "offline"];
@@ -27,17 +27,36 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Overview: each cloud's capacity through its lifecycle, what runs on it, and
 // trends over time. The platform admin sees every cloud; an organization's
-// admin sees theirs.
+// admin sees theirs. Headline figures first, each a link to its page; a cloud
+// with nothing in it yet gets the steps to get going instead of rows of zeros.
 export function AdminOverview() {
   const { me } = useSession();
   const platform = !!me?.user.is_admin;
   const ov = usePoll(() => api<{ clouds: CloudSummary[]; failovers: number }>("/api/v1/admin/overview"), 4000);
   const tr = usePoll(() => api<{ mem_mb: Record<string, TrendPoint[]>; deployments: Record<string, TrendPoint[]> }>("/api/v1/admin/trends?minutes=360"), 60000);
+  const clouds = ov.data?.clouds ?? [];
+  const sum = (f: (c: CloudSummary) => number) => clouds.reduce((a, c) => a + f(c), 0);
+  const appsBy = (st: string) => sum((c) => c.deployments[st] ?? 0);
+  const allApps = sum((c) => Object.values(c.deployments).reduce((x, n) => x + n, 0));
+  const online = sum((c) => (c.capacity.usable ?? 0) + (c.capacity.used ?? 0));
+  const shared = sum((c) => (c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0));
+  const free = sum((c) => c.mem_free_mb);
+  const failing = appsBy("failed");
+  const empty = !!ov.data && !platform && sum((c) => c.machines) === 0;
+  const links = platform
+    ? { servers: "/admin/capacity", people: "/admin/users", apps: "/admin/deployments" }
+    : { servers: "/org/servers", people: "/org/members", apps: "/org/deployments" };
   return (
     <>
       <PageHeader
         title={platform ? "Platform overview" : `${me?.user.org_name} overview`}
         description={platform ? "Capacity by status in each cloud, updated live." : "Your servers by status, their memory and your members' apps, updated live."}
+        actions={!platform && (
+          <>
+            <Button variant="secondary" asChild><Link to="/org/members"><UserPlus />Invite people</Link></Button>
+            <Button asChild><Link to="/org/servers"><Plus />Add a server</Link></Button>
+          </>
+        )}
       />
       {ov.error && <Notice tone="bad" title="Could not load the overview" onRetry={ov.reload}>{ov.error}</Notice>}
       {ov.data && ov.data.failovers > 0 && (
@@ -49,26 +68,161 @@ export function AdminOverview() {
           {ov.data.failovers === 1 ? "It" : "Each"} lost its machine, and no other machine has room for it yet. Apps that failed or were deleted since aren't counted.
         </Notice>
       )}
-      {ov.loading && <Skeleton className="h-56 w-full rounded-xl" />}
-      {ov.data && (ov.data.clouds.length > 1
-        ? <CloudsTable clouds={ov.data.clouds} />
-        : ov.data.clouds.map((c) => <CloudCard key={c.org_id || "community"} c={c} />))}
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardHeader title="Memory shared by status" description="Gigabytes, last 6 hours" />
-          <CardBody>
-            <LineChart label="Memory shared by status, in GB" unit=" GB" window={6 * 3600000} series={trend(tr.data?.mem_mb, 1 / 1024)} />
-          </CardBody>
-        </Card>
-        <Card>
-          <CardHeader title="Apps by status" description="Count, last 6 hours" />
-          <CardBody>
-            <LineChart label="Apps by status" window={6 * 3600000} format={(v) => `${Math.round(v * 10) / 10}`} series={trend(tr.data?.deployments)} />
-          </CardBody>
-        </Card>
-      </div>
+      <PageGrid rail={<OverviewRail platform={platform} clouds={clouds} failovers={ov.data?.failovers ?? 0} loading={ov.loading} />}>
+        {empty && <GettingStarted apps={allApps} members={sum((c) => c.members)} />}
+        <div className="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 2xl:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:[&>*:nth-child(n+3)]:border-t 2xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l 2xl:[&>*+*]:border-l">
+          <Kpi to={links.servers} icon={<Server />} label={platform ? "Machines online" : "Servers online"} loading={ov.loading}
+            value={online} sub={`of ${sum((c) => c.machines)} taking part`} />
+          <Kpi to={links.servers} icon={<MemoryStick />} label="Memory free" loading={ov.loading}
+            value={mem(free)} sub={<Meter value={shared ? (shared - free) / shared : 0} label={`of ${mem(shared)} shared`} />} />
+          <Kpi to={links.apps} icon={<Boxes />} label="Apps" loading={ov.loading} value={allApps}
+            sub={
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />{appsBy("active")} serving</span>
+                {failing > 0 && <span className="flex items-center gap-1.5 text-bad-fg"><span className="size-1.5 rounded-full bg-bad" aria-hidden />{failing} failed</span>}
+              </span>
+            } />
+          <Kpi to={links.people} icon={<Users />} label="People" loading={ov.loading} value={sum((c) => c.members)}
+            sub={platform ? `in ${clouds.length} ${clouds.length === 1 ? "cloud" : "clouds"}` : "members and consumers"} />
+        </div>
+        {ov.loading && <Skeleton className="h-56 w-full rounded-xl" />}
+        {ov.data && !empty && (clouds.length > 1
+          ? <CloudsTable clouds={clouds} />
+          : clouds.map((c) => <CloudCard key={c.org_id || "community"} c={c} />))}
+        {!empty && (
+          <div className="grid gap-4 2xl:grid-cols-2">
+            <Card>
+              <CardHeader title="Memory shared by status" description="Gigabytes, last 6 hours" />
+              <CardBody>
+                <LineChart label="Memory shared by status, in GB" unit=" GB" window={6 * 3600000} series={trend(tr.data?.mem_mb, 1 / 1024)} />
+              </CardBody>
+            </Card>
+            <Card>
+              <CardHeader title="Apps by status" description="Count, last 6 hours" />
+              <CardBody>
+                <LineChart label="Apps by status" window={6 * 3600000} format={(v) => `${Math.round(v * 10) / 10}`} series={trend(tr.data?.deployments)} />
+              </CardBody>
+            </Card>
+          </div>
+        )}
+      </PageGrid>
       {tr.error && <p className="text-sm text-fg-3">Trends come from VictoriaMetrics: {tr.error}</p>}
     </>
+  );
+}
+
+// Kpi: one headline figure in a card that opens its page.
+function Kpi({ to, icon, label, value, sub, loading }: { to: string; icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode; loading?: boolean }) {
+  return (
+    <Link to={to} className="group flex min-w-0 flex-col gap-2 px-5 py-4 transition-colors duration-100 hover:bg-surface-2/60">
+      <span className="flex items-center justify-between gap-2 text-sm text-fg-3">
+        <span className="flex items-center gap-2 [&_svg]:size-4">{icon}{label}</span>
+        <ArrowUpRight className="size-4 text-fg-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden />
+      </span>
+      {loading ? <Skeleton className="h-8 w-20" /> : <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-fg tnum">{value}</span>}
+      {sub && <span className="text-xs text-fg-3">{sub}</span>}
+    </Link>
+  );
+}
+
+// OverviewRail: the Cloudflare-style side column: who this is for, and the
+// next things to do.
+function OverviewRail({ platform, clouds, failovers, loading }: { platform: boolean; clouds: CloudSummary[]; failovers: number; loading: boolean }) {
+  const { me } = useSession();
+  const u = me!.user;
+  const orgs = clouds.filter((c) => c.org_id).length;
+  return (
+    <>
+      <RailCard title={platform ? "Platform" : "Organization"}>
+        {loading ? <Skeleton className="h-20 w-full" /> : (
+          <RailList items={platform ? [
+            ["Clouds", clouds.length],
+            ["Organizations", orgs],
+            ["Machines", clouds.reduce((a, c) => a + c.machines, 0)],
+            ["Waiting for room", failovers],
+          ] : [
+            ["Name", u.org_name],
+            ["Your role", orgRoleName(u)],
+            ["Servers", clouds.reduce((a, c) => a + c.machines, 0)],
+            ["People", clouds.reduce((a, c) => a + c.members, 0)],
+          ]} />
+        )}
+      </RailCard>
+      <RailCard title="Quick actions">
+        <RailLinks items={platform ? [
+          { to: "/admin/capacity", label: "See capacity by machine", icon: <Server /> },
+          { to: "/admin/builders", label: "Manage builders", icon: <Hammer /> },
+          { to: "/admin/failovers", label: "Review failovers", icon: <Repeat /> },
+          { to: "/admin/users", label: "Find a person", icon: <Users /> },
+        ] : [
+          { to: "/org/servers", label: "Add a server", icon: <Server /> },
+          { to: "/org/members", label: "Invite people", icon: <UserPlus /> },
+          { to: "/deploy/new", label: "Deploy an app", icon: <Boxes /> },
+          { to: "/org/usage", label: "See usage", icon: <ChartColumn /> },
+        ]} />
+      </RailCard>
+      <RailCard title="Good to know">
+        <p className="text-sm text-fg-2">{platform
+          ? "Each organization's servers serve only its own people; the community cloud is shared by everyone, who pay in credits."
+          : "Nobody pays inside an organization. Your servers run only your people's apps, and an app moves to another server if one goes down."}</p>
+      </RailCard>
+    </>
+  );
+}
+
+function Meter({ value, label }: { value: number; label: ReactNode }) {
+  const pct = Math.min(100, Math.max(0, value * 100));
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span>{label}</span>
+      <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
+        <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+      </span>
+    </span>
+  );
+}
+
+// GettingStarted: a new organization's three steps, ticked off as they happen.
+function GettingStarted({ apps, members }: { apps: number; members: number }) {
+  const steps = [
+    { done: false, icon: <Server />, title: "Join your first server", body: "Install the CLI on a Linux server and join it with your key. Its CPU and memory become your private cloud.", to: "/org/servers", cta: "Add a server" },
+    { done: members > 1, icon: <UserPlus />, title: "Invite your team", body: "Send members a link to bring servers of their own, and consumers a link to deploy on yours.", to: "/org/members", cta: "Invite people" },
+    { done: apps > 0, icon: <Boxes />, title: "Deploy an app", body: "Any container image or GitHub repository. It gets a public address as soon as it starts.", to: "/deploy/new", cta: "New deployment" },
+  ];
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <Card className="overflow-hidden">
+      <div className="relative flex flex-wrap items-end justify-between gap-4 border-b border-border px-6 py-5">
+        <div className="relative flex flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-[-0.02em]">Set up your cloud</h2>
+          <p className="text-sm text-fg-3">Three steps from an empty organization to your first app running on your own servers.</p>
+        </div>
+        <div className="relative flex items-center gap-3 text-sm text-fg-3">
+          <span className="tnum">{done} of {steps.length} done</span>
+          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+            <span className="block h-full rounded-full bg-ok" style={{ width: `${(done / steps.length) * 100}%` }} />
+          </span>
+        </div>
+      </div>
+      <ol className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
+        {steps.map((s, i) => (
+          <li key={s.title} className="flex flex-col gap-3 p-6">
+            <span className="flex items-center gap-3">
+              <span className={cn("flex size-8 items-center justify-center rounded-full text-xs font-semibold ring-1 [&_svg]:size-4", s.done ? "bg-ok-soft text-ok-fg ring-ok/30" : "bg-surface-2 text-fg-2 ring-border")}>
+                {s.done ? <Check /> : i + 1}
+              </span>
+              <span className={cn("font-medium", s.done && "text-fg-3 line-through decoration-fg-4")}>{s.title}</span>
+            </span>
+            <p className="flex-1 text-sm text-fg-3">{s.body}</p>
+            {!s.done && (
+              <Button variant={i === done ? "primary" : "secondary"} size="sm" className="w-fit" asChild>
+                <Link to={s.to}>{s.icon}{s.cta}</Link>
+              </Button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
 
@@ -115,7 +269,10 @@ function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
                 <Tr key={c.org_id || "community"} onClick={() => switchCloud(c.org_id || "community")}>
                   {/* The row opens with a click; the name is the button for keyboards and screen readers. */}
                   <Td className="font-medium">
-                    <button type="button" className="rounded-sm text-left hover:underline" onClick={(e) => { e.stopPropagation(); switchCloud(c.org_id || "community"); }}>
+                    <button type="button" className="flex items-center gap-2.5 rounded-sm text-left hover:underline" onClick={(e) => { e.stopPropagation(); switchCloud(c.org_id || "community"); }}>
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold uppercase text-white" style={{ background: community(c) ? "var(--brand)" : gradientFor(label(c)) }} aria-hidden>
+                        {community(c) ? <Globe className="size-3.5" /> : label(c).charAt(0)}
+                      </span>
                       {label(c)}
                     </button>
                   </Td>
@@ -152,9 +309,9 @@ function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
 }
 
 // StatusBar: a cloud's shared memory by capacity status, as one bar.
-function StatusBar({ c, total }: { c: CloudSummary; total: number }) {
+function StatusBar({ c, total, tall }: { c: CloudSummary; total: number; tall?: boolean }) {
   return (
-    <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={statuses.map((st) => `${st}: ${mem(c.mem_mb[st] ?? 0)}`).join(", ")}>
+    <div className={cn("flex gap-0.5 overflow-hidden rounded-full bg-surface-2", tall ? "h-3" : "h-2")} role="img" aria-label={statuses.map((st) => `${st}: ${mem(c.mem_mb[st] ?? 0)}`).join(", ")}>
       {total > 0 && statuses.filter((st) => (c.mem_mb[st] ?? 0) > 0).map((st) => (
         <span key={st} className="h-full first:rounded-l-full last:rounded-r-full" style={{ flexGrow: c.mem_mb[st], flexBasis: 0, background: toneVar(st), minWidth: 3 }} title={`${sentence(st)}: ${mem(c.mem_mb[st] ?? 0)}`} />
       ))}
@@ -168,32 +325,27 @@ function CloudCard({ c }: { c: CloudSummary }) {
   return (
     <Card>
       <CardHeader
-        title={c.cloud === "community" ? "Community cloud" : c.cloud}
-        description={`${c.members} ${c.members === 1 ? "person" : "people"} · ${c.machines} ${c.machines === 1 ? "machine" : "machines"} taking part`}
+        title="Capacity"
+        description={`${c.cloud === "community" ? "Community cloud" : c.cloud}: ${c.members} ${c.members === 1 ? "person" : "people"} · ${c.machines} ${c.machines === 1 ? "machine" : "machines"} taking part`}
+        actions={<span className="text-sm text-fg-3">Memory shared <span className="font-semibold text-fg tnum">{mem(total)}</span></span>}
       />
       <CardBody className="flex flex-col gap-6">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between text-sm">
-            <span className="font-medium">Memory shared, by status</span>
-            <span className="text-fg-3 tnum">{mem(total)}</span>
-          </div>
-          {/* A part-to-whole bar: segments sized by memory, 2px apart. */}
-          <StatusBar c={c} total={total} />
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
-            {statuses.map((s) => (
-              <div key={s} className="flex flex-col gap-0.5">
-                <dt className="flex items-center gap-1.5 text-xs text-fg-3">
-                  <span className="size-2 rounded-[3px]" style={{ background: toneVar(s) }} aria-hidden />
-                  {sentence(s)}
-                </dt>
-                <dd className="flex flex-col">
-                  <span className="text-xl font-semibold tracking-[-0.02em]">{c.capacity[s] ?? 0}</span>
-                  <span className="text-xs text-fg-3">{mem(c.mem_mb[s] ?? 0)}</span>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </div>
+        {/* A part-to-whole bar: segments sized by memory, 2px apart. */}
+        <StatusBar c={c} total={total} tall />
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          {statuses.map((s) => (
+            <div key={s} className="flex flex-col gap-1 rounded-lg border border-border bg-surface-2/40 px-3.5 py-3">
+              <dt className="flex items-center gap-1.5 text-xs text-fg-3">
+                <span className="size-2 rounded-[3px]" style={{ background: toneVar(s) }} aria-hidden />
+                {sentence(s)}
+              </dt>
+              <dd className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-semibold tracking-[-0.03em] tnum">{c.capacity[s] ?? 0}</span>
+                <span className="text-xs text-fg-3 tnum">{mem(c.mem_mb[s] ?? 0)}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
         <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
           <div className="flex flex-col gap-2.5">
             <span className="text-sm font-medium">Free memory</span>
@@ -388,7 +540,7 @@ export function AdminUsers() {
             <tbody>
               {(users.data ?? []).map((u) => (
                 <Tr key={u.id}>
-                  <Td><Cell2 top={u.name} sub={u.email} /></Td>
+                  <Td><PersonCell name={u.name} email={u.email} /></Td>
                   <Td className="text-fg-2">{u.org_name || "Community"}</Td>
                   <Td>
                     {u.org_id ? (

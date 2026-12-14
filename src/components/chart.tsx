@@ -166,6 +166,12 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
               <clipPath id={clip}>
                 <rect x={L} y={0} width={pw} height={T + ph + 1} />
               </clipPath>
+              {drawn.map((s, k) => (
+                <linearGradient key={s.label} id={`${clip}-g${k}`} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor={s.color} stopOpacity={s.fill ? 0.2 : 0.12} />
+                  <stop offset="100%" stopColor={s.color} stopOpacity={0} />
+                </linearGradient>
+              ))}
             </defs>
             {[0, 0.5, 1].map((f) => {
               const yy = Math.round(y(top * f)) + 0.5;
@@ -180,9 +186,10 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
             <text x={L + pw / 2} y={H - 6} textAnchor="middle" className="fill-fg-3 text-[11px]">{ago(window / 2)}</text>
             <text x={w - R} y={H - 6} textAnchor="end" className="fill-fg-3 text-[11px]">Now</text>
             <g clipPath={`url(#${clip})`}>
-              {drawn.map((s) =>
+              {/* Every solid line fades down to the axis; dashed ones (limits) stay lines. */}
+              {drawn.map((s, k) =>
                 s.segs.map((seg, i) =>
-                  s.fill && seg.length > 1 ? <path key={`${s.label}-a${i}`} d={area(seg)} fill={s.color} fillOpacity={0.1} /> : null,
+                  !s.dashed && seg.length > 1 ? <path key={`${s.label}-a${i}`} d={area(seg)} fill={`url(#${clip}-g${k})`} /> : null,
                 ),
               )}
               {drawn.map((s) =>

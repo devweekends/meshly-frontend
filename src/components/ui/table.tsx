@@ -1,19 +1,20 @@
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
-import { cn } from "../../lib/utils";
+import { cn, gradientFor } from "../../lib/utils";
 
 // Tables: hairline rows, quiet headers, numbers right-aligned in tabular figures.
-// The scroller is positioned, so screen-reader-only labels inside stay inside it
+// The scroller is a size container, so columns can drop by the table's own
+// width (beside a rail it is narrower than the window). It is positioned, so screen-reader-only labels inside stay inside it
 // instead of widening the page on a phone.
 export function Table({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <div className="relative overflow-x-auto">
+    <div className="@container relative overflow-x-auto">
       <table className={cn("w-full border-collapse text-sm", className)}>{children}</table>
     </div>
   );
 }
 
 export function Th({ className, num, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { num?: boolean }) {
-  return <th className={cn("h-9 whitespace-nowrap border-b border-border bg-surface-2/50 px-4 text-left text-xs font-medium text-fg-3 first:pl-5 last:pr-5", num && "text-right", className)} {...props} />;
+  return <th className={cn("h-10 whitespace-nowrap border-b border-border bg-surface-2/40 px-4 text-left text-xs font-medium text-fg-3 first:pl-5 last:pr-5", num && "text-right", className)} {...props} />;
 }
 
 export function Td({ className, num, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { num?: boolean }) {
@@ -21,7 +22,7 @@ export function Td({ className, num, ...props }: TdHTMLAttributes<HTMLTableCellE
 }
 
 export function Tr({ className, onClick, ...props }: HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={cn(onClick && "cursor-pointer transition-colors duration-100 hover:bg-surface-2/60", className)} onClick={onClick} {...props} />;
+  return <tr className={cn(onClick && "cursor-pointer transition-colors duration-100 hover:bg-surface-2/70", className)} onClick={onClick} {...props} />;
 }
 
 // Two lines in one cell: what it is, and a quieter detail beneath.
@@ -30,6 +31,20 @@ export function Cell2({ top, sub, mono }: { top: ReactNode; sub?: ReactNode; mon
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="truncate font-medium text-fg">{top}</span>
       {sub && <span className={cn("truncate text-xs text-fg-3", mono && "font-mono text-[11.5px]")}>{sub}</span>}
+    </div>
+  );
+}
+
+// PersonCell: a person's avatar, name and email.
+export function PersonCell({ name, email, extra }: { name: ReactNode; email: string; extra?: ReactNode }) {
+  const label = typeof name === "string" ? name : email;
+  const initials = label.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold text-white ring-1 ring-black/5" style={{ background: gradientFor(email) }} aria-hidden>
+        {initials}
+      </span>
+      <Cell2 top={<>{name}{extra}</>} sub={email} />
     </div>
   );
 }

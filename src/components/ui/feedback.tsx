@@ -30,11 +30,16 @@ export function TableSkeleton({ rows = 4, cols = 5 }: { rows?: number; cols?: nu
 // EmptyState: what is missing, why, and the one thing to do next.
 export function EmptyState({ icon, title, description, action, className }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; action?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-col items-center px-6 py-14 text-center", className)}>
-      {icon && <div className="mb-4 flex size-10 items-center justify-center rounded-lg border border-border bg-surface text-fg-2 shadow-xs [&_svg]:size-5">{icon}</div>}
-      <h3 className="text-md font-semibold text-fg">{title}</h3>
-      {description && <p className="mt-1 max-w-sm text-sm text-fg-3">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className={cn("relative flex flex-col items-center overflow-hidden px-6 py-16 text-center", className)}>
+      <div className="dots pointer-events-none absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_50%_60%_at_50%_40%,#000_20%,transparent_70%)]" aria-hidden />
+      {icon && (
+        <div className="relative mb-5 flex size-12 items-center justify-center rounded-xl border border-border bg-surface text-fg-2 shadow-md [&_svg]:size-5">
+          {icon}
+        </div>
+      )}
+      <h3 className="relative text-lg font-semibold tracking-[-0.02em] text-fg">{title}</h3>
+      {description && <p className="relative mt-1.5 max-w-sm text-sm text-fg-3">{description}</p>}
+      {action && <div className="relative mt-6">{action}</div>}
     </div>
   );
 }

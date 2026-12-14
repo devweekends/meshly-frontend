@@ -15,7 +15,7 @@ import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 
-// Gateways (decision 0043): servers Meshly rents near its providers. VPSs
+// Gateways (decision 0044): servers Meshly rents near its providers. VPSs
 // make tunnels to them for their private network, a fixed outgoing address
 // and public addresses of their own. The platform admin adds one here, runs
 // the install command on it, and adds the public addresses bought for it.

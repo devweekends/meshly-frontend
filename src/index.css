@@ -1,13 +1,11 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/manrope";
+@import "@fontsource-variable/inter";
 @import "@fontsource-variable/geist-mono";
 
 /*
- * Meshly design tokens (from the Meshly brand kit).
- *
- * Paper and slate neutrals, navy ink, and Meshly blue (#2563EB) for the main
- * action, links, focus and selection. Dark mode is navy, not black. Status
+ * Meshly design tokens, in the manner of the Cloudflare dashboard: a white
+ * canvas with a light grey sidebar, hairline-bordered white cards, Inter,
+ * and Meshly blue for primary buttons, links, focus and selection. Status
  * hues are the chart palette (validated for colour blindness in both modes),
  * so "usable" is the same green in a badge and on a chart line. The theme is
  * set on <html data-theme> before first paint (see index.html); the media
@@ -16,150 +14,159 @@
 
 :root {
   color-scheme: light;
-  --bg: #f8fafc;
+  --bg: #ffffff;
+  --sidebar: #f7f7f8;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --surface-3: #e2e8f0;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --fg: #0b1220;
-  --fg-2: #334155;
-  --fg-3: #556275;
-  --fg-4: #94a3b8;
+  --surface-2: #f5f5f6;
+  --surface-3: #ebebed;
+  --border: #e5e5e7;
+  --border-strong: #d1d1d5;
+  --fg: #16161a;
+  --fg-2: #3d3d44;
+  --fg-3: #63636b;
+  --fg-4: #9a9aa3;
   --brand: #2563eb;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --primary: #1d5fe0;
+  --primary-hover: #1a4fc0;
   --primary-fg: #ffffff;
-  --inverse: #0b1220;
+  --inverse: #16161a;
   --inverse-fg: #ffffff;
-  --accent: #2563eb;
-  --accent-fg: #1d4ed8;
-  --link: #2563eb;
-  --accent-soft: #eff6ff;
-  --sky: #dbeafe;
-  --ring: rgb(37 99 235 / 0.3);
-  --ok: #1baf7a;
+  --accent: #1d5fe0;
+  --accent-fg: #1a4fc0;
+  --link: #1d5fe0;
+  --accent-soft: #eef3fe;
+  --sky: #dbe6fd;
+  --ring: rgb(29 95 224 / 0.3);
+  --ok: #16a36d;
   --ok-fg: #0b7a4e;
-  --ok-soft: #eaf7f1;
+  --ok-soft: #e8f7f0;
   --warn: #eda100;
   --warn-fg: #8a5a00;
-  --warn-soft: #fdf6e4;
-  --bad: #e34948;
+  --warn-soft: #fdf5e2;
+  --bad: #e5484d;
   --bad-fg: #c4302f;
-  --bad-soft: #fdeeed;
-  --danger: #c4302f;
-  --danger-hover: #a92625;
-  --info: #2563eb;
-  --info-fg: #1d4ed8;
-  --info-soft: #eff6ff;
-  --neutral: #94a3b8;
-  --chart-grid: #eef2f7;
-  --chart-axis: #e2e8f0;
-  --chart-muted: #94a3b8;
-  --overlay: rgb(11 18 32 / 0.45);
-  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.05);
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 3px rgb(15 23 42 / 0.04);
-  --shadow-md: 0 4px 12px -2px rgb(15 23 42 / 0.08), 0 2px 4px -2px rgb(15 23 42 / 0.05);
-  --shadow-lg: 0 16px 40px -12px rgb(15 23 42 / 0.2), 0 4px 10px -4px rgb(15 23 42 / 0.06);
+  --bad-soft: #fdeded;
+  --danger: #d93036;
+  --danger-hover: #b8252b;
+  --info: #1d5fe0;
+  --info-fg: #1a4fc0;
+  --info-soft: #eef3fe;
+  --neutral: #9a9aa3;
+  --chart-grid: #efeff1;
+  --chart-axis: #e2e2e5;
+  --chart-muted: #9a9aa3;
+  --overlay: rgb(16 16 20 / 0.45);
+  --glass: rgb(255 255 255 / 0.85);
+  --shadow-xs: 0 1px 1px rgb(0 0 0 / 0.03);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+  --shadow-lg: 0 0 0 1px rgb(0 0 0 / 0.05), 0 16px 40px -12px rgb(0 0 0 / 0.2), 0 4px 10px -4px rgb(0 0 0 / 0.06);
+  --shadow-card-hover: 0 0 0 1px var(--border-strong), 0 4px 14px -6px rgb(0 0 0 / 0.12);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b1220;
-  --surface: #101a2c;
-  --surface-2: #162135;
-  --surface-3: #1e2b42;
-  --border: #223048;
-  --border-strong: #2f3d57;
-  --fg: #f8fafc;
-  --fg-2: #cbd5e1;
-  --fg-3: #94a3b8;
-  --fg-4: #64748b;
-  --brand: #2563eb;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --bg: #111113;
+  --sidebar: #0c0c0e;
+  --surface: #18181b;
+  --surface-2: #1f1f23;
+  --surface-3: #2a2a2f;
+  --border: #2a2a2f;
+  --border-strong: #3a3a40;
+  --fg: #ececef;
+  --fg-2: #c3c3c9;
+  --fg-3: #9b9ba4;
+  --fg-4: #6b6b74;
+  --brand: #3b82f6;
+  --primary: #2f6fea;
+  --primary-hover: #4a82f0;
   --primary-fg: #ffffff;
-  --inverse: #f8fafc;
-  --inverse-fg: #0b1220;
-  --accent: #3b82f6;
-  --accent-fg: #93c5fd;
-  --link: #60a5fa;
-  --accent-soft: #14244a;
+  --inverse: #ececef;
+  --inverse-fg: #111113;
+  --accent: #4a86f5;
+  --accent-fg: #8fb5ff;
+  --link: #74a3ff;
+  --accent-soft: #14213d;
   --sky: #1b3266;
-  --ring: rgb(59 130 246 / 0.5);
-  --ok: #199e70;
+  --ring: rgb(74 134 245 / 0.45);
+  --ok: #1fb57b;
   --ok-fg: #3cc18f;
-  --ok-soft: #0c2420;
-  --warn: #c98500;
+  --ok-soft: #0c231a;
+  --warn: #d18e00;
   --warn-fg: #e0a52b;
-  --warn-soft: #2a2010;
-  --bad: #e66767;
-  --bad-fg: #f07a79;
-  --bad-soft: #2c1520;
-  --danger: #d13f3e;
-  --danger-hover: #b8302f;
-  --info: #3b82f6;
-  --info-fg: #93c5fd;
-  --info-soft: #14244a;
-  --neutral: #64748b;
-  --chart-grid: #18233a;
-  --chart-axis: #26334a;
-  --chart-muted: #64748b;
-  --overlay: rgb(2 6 23 / 0.7);
-  --shadow-xs: 0 1px 2px rgb(2 6 23 / 0.5);
-  --shadow-sm: 0 1px 2px rgb(2 6 23 / 0.5);
-  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.6);
-  --shadow-lg: 0 18px 44px -12px rgb(2 6 23 / 0.8), 0 0 0 1px rgb(148 163 184 / 0.06);
+  --warn-soft: #271e0c;
+  --bad: #e5484d;
+  --bad-fg: #ff6b6f;
+  --bad-soft: #2c1315;
+  --danger: #d93036;
+  --danger-hover: #ea3d43;
+  --info: #4a86f5;
+  --info-fg: #8fb5ff;
+  --info-soft: #14213d;
+  --neutral: #6b6b74;
+  --chart-grid: #222227;
+  --chart-axis: #303036;
+  --chart-muted: #6b6b74;
+  --overlay: rgb(0 0 0 / 0.6);
+  --glass: rgb(17 17 19 / 0.85);
+  --shadow-xs: 0 1px 1px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.6);
+  --shadow-lg: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 44px -12px rgb(0 0 0 / 0.8);
+  --shadow-card-hover: 0 0 0 1px var(--border-strong), 0 6px 18px -8px rgb(0 0 0 / 0.7);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-  --bg: #0b1220;
-  --surface: #101a2c;
-  --surface-2: #162135;
-  --surface-3: #1e2b42;
-  --border: #223048;
-  --border-strong: #2f3d57;
-  --fg: #f8fafc;
-  --fg-2: #cbd5e1;
-  --fg-3: #94a3b8;
-  --fg-4: #64748b;
-  --brand: #2563eb;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
+  --bg: #111113;
+  --sidebar: #0c0c0e;
+  --surface: #18181b;
+  --surface-2: #1f1f23;
+  --surface-3: #2a2a2f;
+  --border: #2a2a2f;
+  --border-strong: #3a3a40;
+  --fg: #ececef;
+  --fg-2: #c3c3c9;
+  --fg-3: #9b9ba4;
+  --fg-4: #6b6b74;
+  --brand: #3b82f6;
+  --primary: #2f6fea;
+  --primary-hover: #4a82f0;
   --primary-fg: #ffffff;
-  --inverse: #f8fafc;
-  --inverse-fg: #0b1220;
-  --accent: #3b82f6;
-  --accent-fg: #93c5fd;
-  --link: #60a5fa;
-  --accent-soft: #14244a;
+  --inverse: #ececef;
+  --inverse-fg: #111113;
+  --accent: #4a86f5;
+  --accent-fg: #8fb5ff;
+  --link: #74a3ff;
+  --accent-soft: #14213d;
   --sky: #1b3266;
-  --ring: rgb(59 130 246 / 0.5);
-  --ok: #199e70;
+  --ring: rgb(74 134 245 / 0.45);
+  --ok: #1fb57b;
   --ok-fg: #3cc18f;
-  --ok-soft: #0c2420;
-  --warn: #c98500;
+  --ok-soft: #0c231a;
+  --warn: #d18e00;
   --warn-fg: #e0a52b;
-  --warn-soft: #2a2010;
-  --bad: #e66767;
-  --bad-fg: #f07a79;
-  --bad-soft: #2c1520;
-  --danger: #d13f3e;
-  --danger-hover: #b8302f;
-  --info: #3b82f6;
-  --info-fg: #93c5fd;
-  --info-soft: #14244a;
-  --neutral: #64748b;
-  --chart-grid: #18233a;
-  --chart-axis: #26334a;
-  --chart-muted: #64748b;
-  --overlay: rgb(2 6 23 / 0.7);
-  --shadow-xs: 0 1px 2px rgb(2 6 23 / 0.5);
-  --shadow-sm: 0 1px 2px rgb(2 6 23 / 0.5);
-  --shadow-md: 0 6px 16px -4px rgb(2 6 23 / 0.6);
-  --shadow-lg: 0 18px 44px -12px rgb(2 6 23 / 0.8), 0 0 0 1px rgb(148 163 184 / 0.06);
+  --warn-soft: #271e0c;
+  --bad: #e5484d;
+  --bad-fg: #ff6b6f;
+  --bad-soft: #2c1315;
+  --danger: #d93036;
+  --danger-hover: #ea3d43;
+  --info: #4a86f5;
+  --info-fg: #8fb5ff;
+  --info-soft: #14213d;
+  --neutral: #6b6b74;
+  --chart-grid: #222227;
+  --chart-axis: #303036;
+  --chart-muted: #6b6b74;
+  --overlay: rgb(0 0 0 / 0.6);
+  --glass: rgb(17 17 19 / 0.85);
+  --shadow-xs: 0 1px 1px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.6);
+  --shadow-lg: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 44px -12px rgb(0 0 0 / 0.8);
+  --shadow-card-hover: 0 0 0 1px var(--border-strong), 0 6px 18px -8px rgb(0 0 0 / 0.7);
   }
 }
 
@@ -204,12 +211,15 @@
   --shadow-sm: var(--shadow-sm);
   --shadow-md: var(--shadow-md);
   --shadow-lg: var(--shadow-lg);
+  --shadow-card-hover: var(--shadow-card-hover);
+  --color-glass: var(--glass);
+  --color-sidebar: var(--sidebar);
 }
 
 @theme {
-  /* Inter for the interface, Manrope for headlines, Geist Mono for code. */
+  /* Inter for the interface and headlines, Geist Mono for code. */
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Manrope Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
 
   /* Type scale: 14px UI text, tight headings. */
@@ -232,12 +242,13 @@
   --text-4xl: 36px;
   --text-4xl--line-height: 40px;
 
-  /* Radii: controls 8, cards 12; anything nested uses outer − padding. */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 10px;
-  --radius-xl: 12px;
+  /* Radii: controls 6, cards 8; anything nested uses outer − padding. */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 12px;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -262,6 +273,7 @@
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
+    font-feature-settings: "cv11" 1, "ss01" 1, "calt" 1;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
   }
@@ -409,10 +421,33 @@
   animation: sheet-out 180ms var(--ease-out);
 }
 
+/* The command menu opens and closes instantly: it is summoned from the
+   keyboard many times a day, and any animation would make it feel slow. */
+
+/* Skeletons breathe on opacity only (compositor, not paint). */
 .skeleton {
   background: var(--surface-2);
   border-radius: var(--radius-sm);
   animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* A card you can open gains a shadow on hover (a colour change: plain ease). */
+.card-link {
+  transition-property: box-shadow, border-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .card-link:hover {
+    box-shadow: var(--shadow-card-hover);
+    border-color: transparent;
+  }
+}
+
+/* A dotted backdrop for empty states and previews. */
+.dots {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 14px 14px;
 }
 
 /* Buttons press down a little (feedback, not decoration). */
@@ -497,4 +532,20 @@
 /* The reliability demo's copies appear in place. */
 .pop {
   animation: pop-in 200ms var(--ease-out);
+}
+
+/* The landing network's links drift slowly toward Meshly (marketing only). */
+.net-flow {
+  stroke-dashoffset: 0;
+  animation: net-flow 1.6s linear infinite;
+}
+@keyframes net-flow {
+  to {
+    stroke-dashoffset: -18;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .net-flow {
+    animation: none;
+  }
 }

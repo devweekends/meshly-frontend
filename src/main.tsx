@@ -9,7 +9,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { useTheme } from "./lib/theme";
 import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
-import { Login, Signup } from "./pages/auth";
+import { Forgot, Login, ResetPassword, Signup } from "./pages/auth";
 import { AccountPage } from "./pages/account";
 import { Landing } from "./pages/landing";
 import { PrivacyPage, TermsPage } from "./pages/legal";
@@ -84,6 +84,8 @@ function App() {
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot" element={<Forgot />} />
+      <Route path="/reset" element={<ResetPassword />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />

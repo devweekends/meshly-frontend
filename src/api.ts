@@ -96,7 +96,9 @@ export interface Me {
 // Signing in with Google or GitHub (signin.go). The buttons are plain links
 // to /api/v1/auth/{provider}/start, which leave for the provider.
 export type Provider = "google" | "github";
-export type Providers = Record<Provider, boolean>; // which this server offers
+// Which sign-in buttons this server offers, and whether it can email a reset
+// for a forgotten password (decision 0043).
+export type Providers = Record<Provider, boolean> & { reset?: boolean };
 
 // PendingSignin: whom a provider vouched for, while sign-up (or the password
 // step for an account that exists) finishes. It lasts ten minutes.
@@ -683,12 +685,12 @@ export interface VPS {
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
   snapshots?: VPSSnapshots; // its page only (decision 0039)
-  network?: VPSNetwork; // its page only (decision 0043)
+  network?: VPSNetwork; // its page only (decision 0044)
   ssh?: { command: string; config: string; known_host: string; keys: number };
   events?: { at: number; what: string }[];
 }
 
-// A VPS on Meshly's private network (decision 0043): through a tunnel to one
+// A VPS on Meshly's private network (decision 0044): through a tunnel to one
 // of Meshly's gateways it has a private address its owner's other VPSs reach,
 // wherever each runs. With egress, all its internet traffic goes through the
 // gateway too, and leaves from the gateway's address, or from a public address
@@ -712,7 +714,7 @@ export interface VPSNetwork {
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
 }
 
-// Meshly's gateways (internal/cp/gateways.go, decision 0043), for the
+// Meshly's gateways (internal/cp/gateways.go, decision 0044), for the
 // platform admin: servers Meshly rents near its providers.
 export interface Gateway {
   id: string;

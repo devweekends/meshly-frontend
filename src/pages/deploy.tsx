@@ -1,10 +1,10 @@
-import { ArrowRight, Boxes, Check, ChevronDown, Download, ExternalLink, Eye, EyeOff, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
+import { ArrowRight, Boxes, Check, ChevronDown, Clock, Container, Download, ExternalLink, Eye, EyeOff, GitCommitHorizontal, LayoutGrid, List, Plus, RefreshCw, Repeat, Search, ShieldCheck, Trash2, X, Zap } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Build, Deployment, Failover, HealthCheck, ImageInspect, Point, Pool, RedeployResult, SecretInfo, TrafficPoint } from "../api";
 import { LineChart } from "../components/chart";
-import { Details, PageHeader, Stat, Stats } from "../components/page";
+import { Details, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
@@ -21,7 +21,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { runway } from "../lib/credits";
-import { cn, parseEnv, publicName } from "../lib/utils";
+import { cn, gradientFor, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 import { Domains } from "./domains";
 
@@ -67,9 +67,18 @@ export function DeployHome() {
   const { me } = useSession();
   const pool = usePoll(() => api<Pool>("/api/v1/pool"), 5000);
   const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments"), 4000);
+  const [view, setView] = useStoredView();
+  const [q, setQ] = useState("");
   const p = pool.data;
   const fits = p ? Object.entries(p.fits).filter(([, n]) => n > 0).sort((a, b) => (p.sizes[a[0]]?.cpu_milli ?? 0) - (p.sizes[b[0]]?.cpu_milli ?? 0)) : [];
   const where = cloud === "all" ? "every cloud has" : cloud === "community" ? "the community cloud has" : `${name}'s servers have`;
+  const all = deps.data ?? [];
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? all.filter((d) => `${d.name} ${d.image} ${d.source?.repo ?? ""} ${d.project ?? ""} ${d.status} ${d.url ?? ""}`.toLowerCase().includes(needle))
+    : all;
+  const serving = all.filter((d) => d.status === "serving").length;
+  const failing = all.filter((d) => toneOf(d.status) === "bad").length;
   return (
     <>
       <PageHeader
@@ -79,39 +88,259 @@ export function DeployHome() {
           // With no apps yet, the empty state carries the one main action. A
           // GitHub repository starts from New deployment too (decision 0030).
           deps.data?.length === 0 ? undefined : (
-            <Button asChild>
-              <Link to="/deploy/new"><Plus />New deployment</Link>
-            </Button>
+            <>
+              {me?.builds && (
+                <Button variant="secondary" asChild>
+                  <Link to="/deploy/import"><GitHubMark className="size-4" />Import repository</Link>
+                </Button>
+              )}
+              <Button asChild>
+                <Link to="/deploy/new"><Plus />New deployment</Link>
+              </Button>
+            </>
           )
         }
       />
-      <Stats>
-        <Stat label="Machines taking work" value={p?.machines ?? "—"} loading={pool.loading} />
-        <Stat label="Memory free" value={p ? mem(p.mem_free_mb) : "—"} hint={p ? `of ${mem(p.mem_total_mb)} shared` : undefined} loading={pool.loading} />
-        <Stat
-          label="Room for now"
-          loading={pool.loading}
-          value={fits.length ? `${fits[0][1]} ${fits[0][0]}` : p ? "None" : "—"}
-          hint={fits.length > 1 ? fits.slice(1).map(([s, n]) => `${n} ${s}`).join(" · ") : fits.length ? "apps of this size"
-            : p ? (p.machines ? "Every machine is full right now" : "No machine is sharing right now") : undefined}
-        />
-      </Stats>
-      {deps.error && <Notice tone="bad" title="Could not load your deployments" onRetry={deps.reload}>{deps.error}</Notice>}
-      <Card>
+      <PageGrid
+        rail={
+          <>
+            <RailCard title="Your apps">
+              {deps.loading ? <Skeleton className="h-16 w-full" /> : (
+                <RailList items={[
+                  ["Apps", all.length],
+                  ["Serving", <span key="s" className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />{serving}</span>],
+                  ["Failing", <span key="f" className={cn("inline-flex items-center gap-1.5", failing > 0 && "text-bad-fg")}><span className={cn("size-1.5 rounded-full", failing > 0 ? "bg-bad" : "bg-neutral")} aria-hidden />{failing}</span>],
+                ]} />
+              )}
+            </RailCard>
+            <RailCard title="Free capacity">
+              {pool.loading ? <Skeleton className="h-20 w-full" /> : p ? (
+                <div className="flex flex-col gap-3">
+                  <RailList items={[
+                    ["Machines taking work", p.machines],
+                    ["Memory free", mem(p.mem_free_mb)],
+                    ["Room for now", fits.length ? `${fits[0][1]} ${fits[0][0]}` : "None"],
+                  ]} />
+                  <MemBar free={p.mem_free_mb} total={p.mem_total_mb} />
+                  <p className="text-xs text-fg-3">{p.machines ? (fits.length > 1 ? `Also ${fits.slice(1).map(([s, n]) => `${n} ${s}`).join(", ")}.` : fits.length ? "The most apps of the smallest size that fit now." : "Every machine is full right now.") : "No machine is sharing right now."}</p>
+                </div>
+              ) : <p className="text-sm text-fg-3">Not available.</p>}
+            </RailCard>
+            {me && !inOrg(me.user) && (
+              <RailCard title="Credits" more={{ to: "/credits", label: "View" }}>
+                <RailList items={[["Balance", credits(me.credits.balance)], ...(runway(me.credits).spend > 0 ? [["Lasts", runway(me.credits).out ? "Run out" : `~${runway(me.credits).left}`] as [string, string]] : [])]} />
+              </RailCard>
+            )}
+            <RailCard title="Get started">
+              <RailLinks items={[
+                { to: "/deploy/new", label: "Deploy a container image", icon: <Container /> },
+                ...(me?.builds ? [{ to: "/deploy/import", label: "Import a GitHub repository", icon: <GitHubMark className="size-4" /> }] : []),
+                { to: "/jobs/new", label: "Run a job on a schedule", icon: <Clock /> },
+                ...(me && !inOrg(me.user) ? [{ to: "/provide/add", label: "Share a machine, earn credits", icon: <Plus /> }] : []),
+              ]} />
+            </RailCard>
+          </>
+        }
+      >
+        {deps.error && <Notice tone="bad" title="Could not load your deployments" onRetry={deps.reload}>{deps.error}</Notice>}
         {deps.loading ? (
-          <TableSkeleton rows={3} cols={5} />
+          <CardGridSkeleton list={view === "list"} />
         ) : deps.data && deps.data.length === 0 ? (
-          <EmptyState
-            icon={<Boxes />}
-            title="No deployments yet"
-            description={me?.builds ? "Deploy a container image or a GitHub repository. It gets a public address as soon as it starts." : "Deploy any container image. It gets a public address as soon as it starts."}
-            action={<Button asChild><Link to="/deploy/new"><Plus />New deployment</Link></Button>}
-          />
+          <Card>
+            <EmptyState
+              icon={<Boxes />}
+              title="Deploy your first app"
+              description={me?.builds ? "Deploy a container image or a GitHub repository. It gets a public address as soon as it starts." : "Deploy any container image. It gets a public address as soon as it starts."}
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  {me?.builds && <Button variant="secondary" asChild><Link to="/deploy/import"><GitHubMark className="size-4" />Import repository</Link></Button>}
+                  <Button asChild><Link to="/deploy/new"><Plus />New deployment</Link></Button>
+                </div>
+              }
+            />
+          </Card>
         ) : (
-          <DeploymentTable deps={deps.data ?? []} />
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-0 flex-1 basis-60">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-4" aria-hidden />
+                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search apps, images and repositories…" className="pl-9" aria-label="Search deployments" />
+              </div>
+              <Segmented
+                label="View"
+                value={view}
+                onChange={setView}
+                options={[
+                  ["grid", <span className="flex items-center gap-1.5" key="g"><LayoutGrid className="size-4" aria-hidden /><span className="sr-only sm:not-sr-only">Grid</span></span>],
+                  ["list", <span className="flex items-center gap-1.5" key="l"><List className="size-4" aria-hidden /><span className="sr-only sm:not-sr-only">List</span></span>],
+                ]}
+              />
+            </div>
+            {shown.length === 0 ? (
+              <Card><EmptyState icon={<Search />} title="No apps match" description={`Nothing has “${q.trim()}” in its name, image or repository.`} action={<Button variant="secondary" onClick={() => setQ("")}>Clear search</Button>} /></Card>
+            ) : view === "grid" ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {shown.map((d) => <AppCard key={d.name} d={d} />)}
+              </div>
+            ) : (
+              <Card><DeploymentTable deps={shown} /></Card>
+            )}
+          </div>
         )}
-      </Card>
+      </PageGrid>
     </>
+  );
+}
+
+// The grid or the list, as this browser last chose.
+function useStoredView(): ["grid" | "list", (v: "grid" | "list") => void] {
+  const [v, setV] = useState<"grid" | "list">(() => {
+    try {
+      return localStorage.getItem("deployView") === "grid" ? "grid" : "list";
+    } catch {
+      return "list";
+    }
+  });
+  return [v, (next) => {
+    setV(next);
+    try {
+      localStorage.setItem("deployView", next);
+    } catch {
+      /* storage blocked: the choice lasts this visit */
+    }
+  }];
+}
+
+function MemBar({ free, total }: { free: number; total: number }) {
+  const used = total ? Math.min(100, Math.max(0, ((total - free) / total) * 100)) : 0;
+  return (
+    <span className="flex flex-col gap-1.5 text-xs text-fg-3">
+      <span>{Math.round(used)}% of {mem(total)} in use</span>
+      <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
+        <span className="block h-full rounded-full bg-primary" style={{ width: `${used}%` }} />
+      </span>
+    </span>
+  );
+}
+
+function CardGridSkeleton({ list }: { list?: boolean }) {
+  if (list) return <Card><TableSkeleton /></Card>;
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5 shadow-xs">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-9 rounded-lg" />
+            <div className="flex flex-1 flex-col gap-1.5"><Skeleton className="h-3.5 w-28" /><Skeleton className="h-3 w-40" /></div>
+          </div>
+          <Skeleton className="h-3 w-48" />
+          <Skeleton className="h-3 w-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// AppAvatar: an app's first letter on its own gradient.
+export function AppAvatar({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold uppercase text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15),0_1px_2px_rgb(0_0_0/0.15)]", className)}
+      style={{ background: gradientFor(name) }}
+      aria-hidden
+    >
+      {name.replace(/[^a-z0-9]/gi, "").charAt(0) || "?"}
+    </span>
+  );
+}
+
+export function GitHubMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="currentColor" aria-hidden>
+      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+    </svg>
+  );
+}
+
+// AppCard: one app at a glance, as a card: what it is, where it answers,
+// where it comes from, and how it runs. The whole card opens it.
+function AppCard({ d }: { d: Deployment }) {
+  const { me } = useSession();
+  const paid = !inOrg(me?.user);
+  const copies = d.copies.filter(liveCopy);
+  const host = d.url?.replace(/^https?:\/\//, "");
+  const repo = d.source?.repo.replace("https://github.com/", "");
+  const bad = toneOf(d.status) === "bad";
+  return (
+    <div className={cn("card-link group relative flex min-w-0 flex-col rounded-xl border border-border bg-surface shadow-xs", bad && "border-bad/30")}>
+      <div className="flex flex-col gap-4 p-5">
+        <div className="flex items-start gap-3">
+          <AppAvatar name={d.name} />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Link to={`/deploy/${d.name}`} className="truncate font-semibold tracking-[-0.01em] text-fg outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:shadow-[0_0_0_2px_var(--ring)]">
+              {d.name}
+            </Link>
+            {host ? (
+              <a href={d.url} target="_blank" rel="noreferrer" className="relative z-10 flex w-fit max-w-full items-center gap-1 truncate text-sm text-fg-3 hover:text-fg hover:underline underline-offset-2">
+                <span className="truncate">{host}</span>
+              </a>
+            ) : (
+              <span className="truncate text-sm text-fg-4">No public address</span>
+            )}
+          </div>
+          <StatusBadge s={d.status} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 text-sm">
+          {d.source ? (
+            <span className="flex min-w-0 items-center gap-2 text-fg-2">
+              <GitHubMark className="size-3.5 shrink-0 text-fg" />
+              <span className="truncate font-medium">{repo}</span>
+            </span>
+          ) : (
+            <span className="flex min-w-0 items-center gap-2 text-fg-2">
+              <Container className="size-3.5 shrink-0 text-fg-3" aria-hidden />
+              <span className="truncate font-mono text-[12.5px]">{d.image}</span>
+            </span>
+          )}
+          {d.build ? (
+            <span className="flex min-w-0 items-center gap-2 text-fg-3">
+              <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">
+                <span className="font-mono text-[12px] text-fg-2">{d.build.commit.slice(0, 7)}</span>
+                {d.source?.branch && <> on <span className="text-fg-2">{d.source.branch}</span></>}
+                {" · "}{d.build.status === "building" ? "building now" : d.build.status === "queued" ? "queued" : ago(d.build.finished ?? d.build.created)}
+              </span>
+            </span>
+          ) : (
+            <span className="flex min-w-0 items-center gap-2 text-fg-3">
+              <Clock className="size-3.5 shrink-0" aria-hidden />
+              <span className="truncate">Created {ago(d.created)}</span>
+            </span>
+          )}
+          {d.detail && <span className={cn("truncate text-xs", bad ? "text-bad-fg" : "text-fg-3")} title={d.detail}>{d.detail}</span>}
+        </div>
+      </div>
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border px-5 py-3 text-xs text-fg-3">
+        <span className="flex items-center gap-1.5 [&_svg]:size-3.5">{modeIcon[d.mode]}{modeLabel(d)}</span>
+        <span className="text-border-strong" aria-hidden>·</span>
+        <span className="capitalize">{d.size || "custom"}</span>
+        <span className="ml-auto flex items-center gap-2">
+          {copies.length > 0 && (
+            <Tooltip content={copies.map((c) => `${c.machine} (${c.role})`).join(", ")}>
+              <span tabIndex={0} className="relative z-10 flex items-center gap-1.5 tnum">
+                <span className="flex -space-x-1">
+                  {copies.slice(0, 3).map((c) => (
+                    <span key={c.id} className={cn("size-2 rounded-full ring-2 ring-surface", c.role === "primary" ? "bg-ok" : "bg-info")} />
+                  ))}
+                </span>
+                {copies.length} {copies.length === 1 ? "copy" : "copies"}
+              </span>
+            </Tooltip>
+          )}
+          {paid && <span className="tnum text-fg-2">{credits(d.credits)} cr</span>}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -126,11 +355,11 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
         <tr>
           <Th>App</Th>
           <Th>Status</Th>
-          <Th className="hidden min-[1400px]:table-cell">Reliability</Th>
+          <Th className="hidden @[920px]:table-cell">Reliability</Th>
           <Th>Size</Th>
-          <Th>Running on</Th>
-          {owner && <Th>Owner</Th>}
-          {showCloud && <Th>Cloud</Th>}
+          <Th className="hidden @[560px]:table-cell">Running on</Th>
+          {owner && <Th className="hidden @[700px]:table-cell">Owner</Th>}
+          {showCloud && <Th className="hidden @[820px]:table-cell">Cloud</Th>}
           {paid && <Th num>Credits</Th>}
         </tr>
       </thead>
@@ -148,11 +377,11 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
                   {d.detail && <span className="max-w-48 truncate text-xs text-fg-3" title={d.detail}>{d.detail}</span>}
                 </div>
               </Td>
-              <Td className="hidden whitespace-nowrap text-fg-2 min-[1400px]:table-cell">{modeLabel(d)}</Td>
+              <Td className="hidden whitespace-nowrap text-fg-2 @[920px]:table-cell">{modeLabel(d)}</Td>
               <Td><Cell2 top={<span className="capitalize">{d.size || "custom"}</span>} sub={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} /></Td>
-              <Td><RunningOn copies={copies} /></Td>
-              {owner && <Td className="text-fg-2">{d.owner}</Td>}
-              {showCloud && <Td className="text-fg-2">{d.org_name || "Community"}</Td>}
+              <Td className="hidden @[560px]:table-cell"><RunningOn copies={copies} /></Td>
+              {owner && <Td className="hidden text-fg-2 @[700px]:table-cell">{d.owner}</Td>}
+              {showCloud && <Td className="hidden text-fg-2 @[820px]:table-cell">{d.org_name || "Community"}</Td>}
               {paid && <Td num>{credits(d.credits)}</Td>}
             </Tr>
           );
@@ -795,7 +1024,7 @@ export function DeployNew() {
                 <>
                   <div className="text-sm text-fg-3">Estimated cost</div>
                   <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="font-display text-3xl font-bold tracking-[-0.02em]">{cost}</span>
+                    <span className="font-display text-3xl font-semibold tracking-[-0.04em]">{cost}</span>
                     <span className="text-sm text-fg-3">credits / hour</span>
                   </div>
                   <p className="mt-2 text-xs text-fg-3">
@@ -916,7 +1145,7 @@ export function DeploymentPage() {
     <>
       <PageHeader
         back={{ to: "/deploy", label: "Deployments" }}
-        title={<>{d.name}<StatusBadge s={d.status} /></>}
+        title={<><AppAvatar name={d.name} className="size-9 rounded-[10px]" />{d.name}<StatusBadge s={d.status} /></>}
         meta={
           <>
             {d.url && (
@@ -938,7 +1167,7 @@ export function DeploymentPage() {
           <>
             {canRedeploy && <RedeployButton d={d} />}
             {d.url && (
-              <Button variant="secondary" asChild>
+              <Button asChild>
                 <a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a>
               </Button>
             )}
@@ -1056,11 +1285,9 @@ function Overview({ d }: { d: Deployment }) {
   const [showEarlier, setShowEarlier] = useState(false);
   const rows = showEarlier || !current.length ? [...current, ...earlier] : current;
   return (
-    <>
+    <PageGrid rail={<DeploymentRail d={d} />}>
       {building && <BuildLog name={d.name} id={d.build!.id} />}
       <Stats>
-        <Stat label="Reliability" value={modeLabel(d)} />
-        <Stat label="Size a copy" value={<span className="capitalize">{d.size || "custom"}</span>} hint={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} />
         <Stat label="Serving visitors" value={`${serving} of ${servers}`}
           hint={d.mode === "standby" ? (standbyReady ? "and a warm standby, ready" : "its warm standby isn't running yet") : "copies serving now"} />
         {d.health && <Stat label="Health check" value={d.health.type === "http" ? `GET ${d.health.path}` : "TCP"} hint={`every ${d.health.interval_s} s, restart after ${d.health.failures} fails`} />}
@@ -1115,6 +1342,78 @@ function Overview({ d }: { d: Deployment }) {
           )}
         </div>
       </Card>
+    </PageGrid>
+  );
+}
+
+// DeploymentRail: the Cloudflare-style side column of an app: where visitors
+// reach it, where its code comes from and where it runs, and its settings.
+function DeploymentRail({ d }: { d: Deployment }) {
+  const host = d.url?.replace(/^https?:\/\//, "");
+  const repo = d.source?.repo.replace("https://github.com/", "");
+  const live = d.copies.filter(liveCopy);
+  return (
+    <>
+      <RailCard title="Domain">
+        {d.url ? (
+          <span className="flex min-w-0 items-center gap-1 text-sm">
+            <a href={d.url} target="_blank" rel="noreferrer" className="link flex min-w-0 items-center gap-1 font-medium">
+              <span className="truncate">{host}</span>
+              <ExternalLink className="size-3.5 shrink-0" aria-hidden />
+            </a>
+            <InlineCopy text={d.url} label="Copy address" />
+          </span>
+        ) : <p className="text-sm text-fg-3">None: only services get an address.</p>}
+      </RailCard>
+      <RailCard title="Source">
+        <div className="flex flex-col gap-2 text-sm">
+          {d.source ? (
+            <>
+              <a href={d.source.repo} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 font-medium text-fg hover:underline underline-offset-2">
+                <GitHubMark className="size-4 shrink-0" />
+                <span className="truncate">{repo}{d.source.folder && ` / ${d.source.folder}`}</span>
+              </a>
+              {d.build && (
+                <span className="flex min-w-0 items-center gap-2 text-fg-3">
+                  <GitCommitHorizontal className="size-4 shrink-0" aria-hidden />
+                  <span className="truncate"><span className="font-mono text-[12px] text-fg-2">{d.build.commit.slice(0, 7)}</span>{d.source.branch && ` on ${d.source.branch}`}</span>
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="flex min-w-0 items-center gap-2">
+              <Container className="size-4 shrink-0 text-fg-3" aria-hidden />
+              <span className="truncate font-mono text-[12.5px] text-fg">{d.image}</span>
+            </span>
+          )}
+          <span className="flex items-center gap-2 text-fg-3">
+            <span className="text-xs">Build</span>
+            {d.digest ? <span className="font-mono text-[12px] text-fg-2" title={d.digest}>{build(d.digest)}</span> : d.build ? <StatusBadge s={d.build.status} /> : <span className="text-xs">image as pulled</span>}
+          </span>
+        </div>
+      </RailCard>
+      <RailCard title="Details">
+        <RailList items={[
+          ["Status", <StatusBadge key="s" s={d.status} />],
+          ["Reliability", modeLabel(d)],
+          ["Size", <span key="z"><span className="capitalize">{d.size || "custom"}</span><span className="font-normal text-fg-3"> · {cores(d.cpu_milli)} core · {mem(d.mem_mb)}</span></span>],
+          ["Created", ago(d.created)],
+          ...(d.owner ? [["Owner", d.owner] as [string, string]] : []),
+        ]} />
+      </RailCard>
+      <RailCard title="Running on">
+        {live.length ? (
+          <span className="flex flex-wrap gap-1">
+            {live.map((c) => (
+              <Tag key={c.id} className="gap-1.5">
+                <span className={cn("size-1.5 rounded-full", c.role === "primary" ? "bg-ok" : "bg-info")} aria-hidden />
+                {c.machine}
+                <span className="text-fg-3">{c.role}</span>
+              </Tag>
+            ))}
+          </span>
+        ) : <p className="text-sm text-fg-3">No machine yet.</p>}
+      </RailCard>
     </>
   );
 }
