@@ -7,5 +7,6 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: { outDir: "../internal/cp/ui", emptyOutDir: true },
-  server: { proxy: { "/api": "http://127.0.0.1:9080", "/download": "http://127.0.0.1:9080" } },
+  // "/download/" with its slash: /download itself is the download page.
+  server: { proxy: { "/api": "http://127.0.0.1:9080", "/download/": "http://127.0.0.1:9080", "/install.sh": "http://127.0.0.1:9080" } },
 });

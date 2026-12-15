@@ -139,7 +139,7 @@ export function AddMachine() {
                     title: "Install the desktop app",
                     body: (
                       <>
-                        <p>In Terminal, run this (without sudo). It installs Lima with Homebrew if needed, puts Meshly in your Applications folder and opens it in your browser.</p>
+                        <p>In Terminal, run this (without sudo). It puts Meshly in your Applications folder and opens it in your browser. Meshly gets Lima, which runs its Linux VM, by itself: no Homebrew needed.</p>
                         <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sh`} label="Copy install command" />
                         <p className="text-sm text-fg-3">M1 or later, macOS 13 or later. Read it first if you like: <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.</p>
                       </>
