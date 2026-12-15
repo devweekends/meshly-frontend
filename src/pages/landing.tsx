@@ -10,6 +10,7 @@ import {
   SquareTerminal,
   ChevronDown,
   Cpu,
+  Download,
   Gauge,
   Globe,
   KeyRound,
@@ -26,7 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import desktopDark from "../assets/landing/desktop-dark.webp";
 import desktopLight from "../assets/landing/desktop-light.webp";
 import { Dither } from "../components/dither";
@@ -42,11 +43,11 @@ import { ThemeCtx } from "../shell";
 // platform itself (the billing rates, the welcome credits, the measured
 // failover), never from marketing.
 
-function Container({ className, children, style }: { className?: string; children: ReactNode; style?: CSSProperties }) {
+export function Container({ className, children, style }: { className?: string; children: ReactNode; style?: CSSProperties }) {
   return <div className={cn("mx-auto w-full max-w-[1200px] px-5 sm:px-8", className)} style={style}>{children}</div>;
 }
 
-function Eyebrow({ children }: { children: ReactNode }) {
+export function Eyebrow({ children }: { children: ReactNode }) {
   return <p className="text-sm font-semibold text-primary">{children}</p>;
 }
 
@@ -70,12 +71,15 @@ function ProductShot({ light, dark, alt, className, fade, eager }: { light: stri
   );
 }
 
+// Sections of the landing page, linked as /#id so the header works on the
+// download page too; and the download page itself.
 const nav: [string, string][] = [
-  ["How it works", "#how"],
-  ["Reliability", "#reliability"],
-  ["Organizations", "#organizations"],
-  ["Pricing", "#pricing"],
-  ["FAQ", "#faq"],
+  ["How it works", "/#how"],
+  ["Reliability", "/#reliability"],
+  ["Organizations", "/#organizations"],
+  ["Pricing", "/#pricing"],
+  ["FAQ", "/#faq"],
+  ["Download", "/download"],
 ];
 
 function ThemeButton() {
@@ -93,7 +97,7 @@ function ThemeButton() {
   );
 }
 
-function Nav() {
+export function Nav() {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 8);
@@ -113,11 +117,12 @@ function Nav() {
           <Wordmark className="h-[26px]" />
         </Link>
         <nav aria-label="Sections" className="hidden items-center gap-1 md:flex">
-          {nav.map(([label, href]) => (
-            <a key={href} href={href} className="rounded-md px-2.5 py-1.5 text-sm text-fg-2 transition-colors duration-100 hover:bg-surface-2 hover:text-fg">
-              {label}
-            </a>
-          ))}
+          {nav.map(([label, href]) => {
+            const cls = "rounded-md px-2.5 py-1.5 text-sm text-fg-2 transition-colors duration-100 hover:bg-surface-2 hover:text-fg";
+            return href.includes("#")
+              ? <a key={href} href={href} className={cls}>{label}</a>
+              : <NavLink key={href} to={href} className={({ isActive }) => cn(cls, isActive && "bg-surface-2 text-fg")}>{label}</NavLink>;
+          })}
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <ThemeButton />
@@ -638,6 +643,11 @@ function ShareLaptop() {
           <SectionHead eyebrow="For laptop owners" title="Share a laptop without noticing">
             The Meshly desktop app sets everything up on Windows and on Macs with Apple chips, shows what runs on your laptop, and pauses with one click. Credits come in for every minute apps run.
           </SectionHead>
+          <div>
+            <Button size="lg" variant="secondary" className="px-4" asChild>
+              <Link to="/download"><Download />Download Meshly</Link>
+            </Button>
+          </div>
           <ul className="flex flex-col gap-5">
             {protections.map((p) => (
               <li key={p.title} className="flex gap-3.5">
@@ -812,10 +822,10 @@ function FinalCta() {
   );
 }
 
-function Footer() {
+export function Footer() {
   const cols: [string, [string, string, boolean?][]][] = [
-    ["Product", [["How it works", "#how"], ["Reliability", "#reliability"], ["Share a laptop", "#share"], ["Organizations", "#organizations"], ["Pricing", "#pricing"]]],
-    ["Account", [["Log in", "/login", true], ["Sign up", "/signup", true], ["FAQ", "#faq"]]],
+    ["Product", [["How it works", "/#how"], ["Reliability", "/#reliability"], ["Share a laptop", "/#share"], ["Download", "/download", true], ["Organizations", "/#organizations"], ["Pricing", "/#pricing"]]],
+    ["Account", [["Log in", "/login", true], ["Sign up", "/signup", true], ["FAQ", "/#faq"]]],
     ["Legal", [["Privacy", "/privacy", true], ["Terms", "/terms", true]]],
   ];
   return (
