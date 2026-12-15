@@ -12,6 +12,7 @@ import { Shell, ThemeCtx } from "./shell";
 import { Forgot, Login, ResetPassword, Signup } from "./pages/auth";
 import { AccountPage } from "./pages/account";
 import { Landing } from "./pages/landing";
+import { DownloadPage } from "./pages/download";
 import { PrivacyPage, TermsPage } from "./pages/legal";
 import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { ImportRepo } from "./pages/import";
@@ -21,6 +22,7 @@ import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
+import { AdminGateways } from "./pages/gateways";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 import { NotFound } from "./pages/notfound";
 import { ActivatePage } from "./pages/activate";
@@ -87,6 +89,7 @@ function App() {
       <Route path="/reset" element={<ResetPassword />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      <Route path="/download" element={<DownloadPage />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
       <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />
       <Route path="/deploy/import" element={<Guard><ImportRepo /></Guard>} />
@@ -118,6 +121,7 @@ function App() {
       <Route path="/admin/capacity" element={<Guard admin><AdminCapacity /></Guard>} />
       <Route path="/admin/builders" element={<Guard admin><AdminBuilders /></Guard>} />
       <Route path="/admin/builders/new" element={<Guard admin><AddBuilder /></Guard>} />
+      <Route path="/admin/gateways" element={<Guard admin><AdminGateways /></Guard>} />
       <Route path="/admin/deployments" element={<Guard admin><AdminDeployments /></Guard>} />
       <Route path="/admin/leases" element={<Guard admin><AdminLeases /></Guard>} />
       <Route path="/admin/usage" element={<Guard admin><UsagePage /></Guard>} />
