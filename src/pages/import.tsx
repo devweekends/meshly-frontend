@@ -351,7 +351,11 @@ const reposShown = 50;
 // card that picks a repository. Picking one only fills in the address below:
 // "Find apps" there is the one way to read a repository, with the one branch
 // field, so it works the same whether the address was picked or pasted.
-function GitHubRepos({ selected, onPick }: { selected: string; onPick: (r: GitHubRepo) => void }) {
+// It tells the page whether this person has connected GitHub (onConnected),
+// which the server's "github" flag doesn't: that only says the App is set up.
+function GitHubRepos({ selected, onPick, busy, onConnected }: {
+  selected: string; onPick: (r: GitHubRepo) => void; busy: boolean; onConnected: (connected: boolean) => void;
+}) {
   const confirm = useConfirm();
   const [view, setView] = useState<GitHubView | null>(null);
   const [failed, setFailed] = useState("");
@@ -359,12 +363,14 @@ function GitHubRepos({ selected, onPick }: { selected: string; onPick: (r: GitHu
   const [account, setAccount] = useState("all");
   const load = useCallback(async () => {
     try {
-      setView(await api<GitHubView>("/api/v1/github/repositories"));
+      const v = await api<GitHubView>("/api/v1/github/repositories");
+      setView(v);
+      onConnected(v.connected);
       setFailed("");
     } catch (e) {
       setFailed((e as Error).message);
     }
-  }, []);
+  }, [onConnected]);
   useEffect(() => {
     load();
     let last = Date.now();
@@ -443,7 +449,7 @@ function GitHubRepos({ selected, onPick }: { selected: string; onPick: (r: GitHu
                   </div>
                   {picked
                     ? <span className="flex items-center gap-1 text-sm text-fg-2"><Check className="size-4" aria-hidden />Selected</span>
-                    : <Button variant="secondary" size="sm" onClick={() => onPick(r)} aria-label={`Select ${r.full_name}`}>Select</Button>}
+                    : <Button variant="secondary" size="sm" disabled={busy} onClick={() => onPick(r)} aria-label={`Select ${r.full_name}`}>Select</Button>}
                 </li>
               );
             })}
@@ -477,6 +483,8 @@ export function ImportRepo() {
   const [found, setFound] = useState<Inspected | null>(null);
   const [looking, setLooking] = useState(false);
   const [lookErr, setLookErr] = useState("");
+  // Whether this person has connected GitHub: null until their list answers.
+  const [connected, setConnected] = useState<boolean | null>(null);
   const [project, setProject] = useState("");
   const [edits, setEdits] = useState<Record<string, AppEdit>>({});
   const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
@@ -623,6 +631,11 @@ export function ImportRepo() {
     });
   };
 
+  // Without a list to pick from, the address field is where to start.
+  useEffect(() => {
+    if (connected === false && document.activeElement === document.body) document.getElementById("repo")?.focus();
+  }, [connected]);
+
   const description = `Into ${targetName}${toOrg ? "'s servers" : ""}.`;
   const header = <PageHeader title="Import from GitHub" back={{ to: "/deploy", label: "Deployments" }} description={description} />;
 
@@ -633,14 +646,18 @@ export function ImportRepo() {
         <Card className="max-w-2xl">
           {me?.github && (
             <CardBody className="border-b border-border p-5 sm:p-6">
-              <GitHubRepos selected={repo} onPick={pick} />
+              <GitHubRepos selected={repo} onPick={pick} busy={looking} onConnected={setConnected} />
             </CardBody>
           )}
           <form onSubmit={submit}>
             <CardBody className="flex flex-col gap-5 p-5 sm:p-6">
-              <Field label="Repository" htmlFor="repo" hint={me?.github
-                ? "Picked from your list above, or pasted: a public GitHub repository, or a private one you let us read. We read its files to find the apps in it; nothing is built or run yet."
-                : "A public GitHub repository. We read its files to find the apps in it; nothing is built or run yet."}>
+              <Field label="Repository" htmlFor="repo" hint={`${!me?.github
+                ? "A public GitHub repository."
+                : connected === true
+                  ? "Picked from your list above, or pasted: a public GitHub repository, or a private one you let us read."
+                  : connected === false
+                    ? "A public GitHub repository, or a private one once you connect GitHub above."
+                    : "A public GitHub repository, or a private one you let us read."} We read its files to find the apps in it; nothing is built or run yet.`}>
                 <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus={!me?.github} autoComplete="off" spellCheck={false} />
               </Field>
               <Field label="Branch" htmlFor="branch" optional hint="Empty: the repository's default branch.">
