@@ -138,7 +138,8 @@ export interface Capacity {
   created: number;
   machine_id?: string;
   machine_name?: string;
-  role?: "builder"; // builds apps' images, runs no apps
+  role?: "builder" | "labs"; // builder: builds apps' images, runs no apps; labs: its owner shares it with Edorax's labs, and it runs no apps
+  labs?: number; // lab sessions running here now (role labs)
   os?: string;
   offer_cpu_milli: number;
   offer_mem_mb: number;

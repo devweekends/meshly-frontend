@@ -1,4 +1,4 @@
-import { ArrowRight, Download, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
+import { ArrowRight, Download, FlaskConical, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -124,7 +124,7 @@ export function AddMachine() {
                     ),
                   },
                   { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
-                  { title: <>Press <b className="font-semibold">Share this laptop</b></>, body: <p>It promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p> },
+                  { title: "It starts sharing", body: <p>Meshly promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p> },
                 ]}
               />
             </CardBody>
@@ -146,7 +146,7 @@ export function AddMachine() {
                     ),
                   },
                   { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the Mac's credits come to you.</p> },
-                  { title: <>Press <b className="font-semibold">Share this laptop</b></>, body: <p>It makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p> },
+                  { title: "It starts sharing", body: <p>Meshly makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p> },
                 ]}
               />
             </CardBody>
@@ -284,6 +284,37 @@ function MoveVPSAway({ machineId, label }: { machineId: string; label: string })
   );
 }
 
+// EdoraxCard: whether this machine runs Edorax learners' labs, and how to
+// change that. It is changed on the machine itself, as its owner's choice: in
+// the Meshly app on a Mac or Windows laptop, with the meshly command on Linux.
+function EdoraxCard({ c }: { c: Capacity }) {
+  const on = c.role === "labs";
+  const linux = c.os === "linux";
+  return (
+    <Card>
+      <CardHeader
+        title={<span className="flex items-center gap-2"><FlaskConical className="size-4 text-fg-3" aria-hidden />{on ? "Sharing with Edorax" : "Edorax labs"}</span>}
+        description={on
+          ? `This machine runs hands-on labs for learners on Edorax, DevWeekends' learning platform, instead of apps.${c.labs ? ` ${c.labs === 1 ? "1 lab is" : `${c.labs} labs are`} running now.` : ""}`
+          : "Let learners on Edorax, DevWeekends' learning platform, use this machine for their hands-on labs. It then runs labs instead of apps, and earns credits while they run."}
+      />
+      <CardBody>
+        {linux ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm text-fg-2">{on ? "To stop, run this on the machine:" : "To start, run this on the machine:"}</p>
+            <CopyField prompt text={on ? "sudo meshly labs off" : "sudo meshly labs on"} label={on ? "Copy the command that stops labs" : "Copy the command that starts labs"} />
+          </div>
+        ) : (
+          <p className="text-sm text-fg-2">
+            {on ? <>To stop, open Meshly on this computer and press <b className="font-medium text-fg">Stop sharing with Edorax</b>.</>
+              : <>Open Meshly on this computer and press <b className="font-medium text-fg">Share with Edorax</b>.</>}
+          </p>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
   const { me } = useSession();
@@ -291,7 +322,8 @@ export function MachinePage({ server }: { server?: boolean }) {
   const nav = useNavigate();
   const confirm = useConfirm();
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000, [id]);
-  const c = caps.data?.find((x) => x.id === id);
+  // By its promise's id, or by its machine id: meshly join opens /provide/m-… once the machine joins.
+  const c = caps.data?.find((x) => x.id === id || x.machine_id === id);
   const [minutes, setMinutes] = useState("60");
   const m = usePoll(
     () => (c?.machine_id ? api<{ device: Point[]; apps: Point[] }>(`/api/v1/machines/${c.machine_id}/metrics?minutes=${minutes}`) : Promise.resolve(null)),
@@ -400,6 +432,7 @@ export function MachinePage({ server }: { server?: boolean }) {
         </section>
       )}
       {c.machine_id && <MoveVPSAway machineId={c.machine_id} label={label} />}
+      {!server && c.machine_id && c.role !== "builder" && <EdoraxCard c={c} />}
       {!server && (
         <Card>
           <CardHeader title="Join again" description="A fresh one-time key, for a machine that was reinstalled or removed. The old machine leaves when the new one joins." />

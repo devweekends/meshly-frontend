@@ -93,10 +93,13 @@ function MacSteps({ origin }: { origin: string }) {
               </>
             ),
           },
-          { title: "Log in or create an account", body: <p>Use the account the Mac's credits should go to.</p> },
           {
-            title: <>Press <b className="font-semibold">Share this laptop</b></>,
-            body: <p>The first time, Meshly downloads Lima (50 MB) and sets up a small Linux VM. That takes a few minutes. The VM can't see your files.</p>,
+            title: "Create your account",
+            body: <p>Meshly opens in your browser. While you sign up, it downloads Lima and a small Linux VM, about 1 GB, once. The VM can't see your files.</p>,
+          },
+          {
+            title: "It starts sharing",
+            body: <p>Meshly sets the VM up and starts sharing, a few minutes the first time. Its window shows what your Mac shares and earns, and lets you share it with Edorax's labs too.</p>,
           },
         ]}
       />
@@ -133,8 +136,8 @@ function WindowsSteps() {
           ),
         },
         {
-          title: <>Log in and press <b className="font-semibold">Share this laptop</b></>,
-          body: <p>Meshly installs its agent in WSL, Windows' own Linux. If WSL is missing, Meshly shows the one command that adds it.</p>,
+          title: "Create your account",
+          body: <p>Meshly then installs its agent in WSL, Windows' own Linux, and starts sharing. Its window shows what your laptop shares and earns, and lets you share it with Edorax's labs too. If WSL is missing, Meshly shows the one command that adds it.</p>,
         },
       ]}
     />
@@ -150,12 +153,12 @@ function LinuxSteps({ origin }: { origin: string }) {
           body: (
             <>
               <CopyField prompt text={`curl -fsSL ${origin}/install.sh | sudo sh`} label="Copy install command" />
-              <p className="text-fg-3">It installs Podman if it's missing, and the meshly command. Read it first if you like: <ScriptLink />.</p>
+              <p className="text-fg-3">It asks how much to share, then installs Podman if it's missing, the meshly command and the agent. Read it first if you like: <ScriptLink />.</p>
             </>
           ),
         },
-        { title: "Allow it in your browser", body: <p>It opens your browser, or prints an address and a code on a computer without a screen. Log in and allow the computer.</p> },
-        { title: "It starts sharing", body: <p>The agent runs as a system service and keeps sharing after a restart.</p> },
+        { title: "Create your account and allow it", body: <p>It opens your browser, or prints an address and a code on a computer without a screen. Sign up or log in, then allow the computer.</p> },
+        { title: "It starts sharing", body: <p>The agent runs as a system service and keeps sharing after a restart. The terminal asks whether to share with Edorax's labs too, and your browser opens the computer's page with what it shares and earns.</p> },
       ]}
     />
   );
