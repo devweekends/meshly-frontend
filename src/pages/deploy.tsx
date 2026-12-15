@@ -572,6 +572,9 @@ const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
 // What the import page hands over when one app is imported on its own.
 export interface Imported {
   name: string;
+  mode?: "spot" | "standby" | "active"; // what was picked on the import page
+  replicas?: number;
+  lease?: number;
   repo: string;
   branch: string;
   folder: string;
@@ -655,11 +658,11 @@ export function DeployNew() {
   const [size, setSize] = useState(imported?.size ?? "small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
-  const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
-  const [replicas, setReplicas] = useState(2);
+  const [mode, setMode] = useState<"spot" | "standby" | "active">(imported?.mode ?? "standby");
+  const [replicas, setReplicas] = useState(imported?.replicas ?? 2);
   const [env, setEnv] = useState<[string, string][]>(imported?.env.length ? imported.env : [["", ""]]);
   const [secrets, setSecrets] = useState<SecretRow[]>(imported?.secrets.map(([n, value]) => ({ ...blankSecret(false), name: n, value, suggested: true })) ?? []);
-  const [lease, setLease] = useState(0);
+  const [lease, setLease] = useState(imported?.lease ?? 0);
   const [health, setHealth] = useState<HealthCheck>(defaultHealth);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
