@@ -39,4 +39,19 @@ The dev server proxies `/api`, `/download/` and `/install.sh` to a control plane
 npm run build
 ```
 
-The build lands in `dist/`. For now the control plane serves the dashboard itself: it embeds a copy of this build in its `internal/cp/ui`, so `go build` there needs no Node. After a change here, build, copy `dist/` over meshly-control-plane's `internal/cp/ui`, and commit it there too. Serving the frontend on its own (on Vercel) comes later.
+The build lands in `dist/`. The control plane also serves the dashboard itself: it embeds a copy of this build in its `internal/cp/ui`, so `go build` there needs no Node. After a change here, build, copy `dist/` over meshly-control-plane's `internal/cp/ui`, and commit it there too.
+
+## Vercel
+
+The dashboard is moving to Vercel. `vercel.json` says how it is built and served:
+
+- **Build:** the worm guard, then `npm ci --ignore-scripts`, then `npm run build` into `dist/`.
+- **`/api/`** passes on to the control plane at `https://meshlycloud.com`, so the session cookie lives on the dashboard's own host and no CORS is needed.
+- **Downloads and install scripts** (`/download/...`, `/install.sh`, `/install-gateway.sh`) redirect to the control plane, which serves them.
+- **Every other path** serves `index.html` (the app's own routes).
+
+WebSockets can't go through Vercel, so the VPS terminal asks the API for a single-use pass and connects to the control plane's address it comes with. The download page takes the control plane's address from `/api/v1/downloads`.
+
+Machines, the CLI, the desktop app and Edorax's labs talk to the control plane's own address (WebSockets again), so that address stays on the server. If the control plane moves to another address, change it in `vercel.json`.
+
+On the control plane, set `DASHBOARD_URL` to the dashboard's address on Vercel, and update the Google and GitHub sign-in callbacks (see meshly-control-plane's `docs/operations.md`, "A dashboard served from Vercel"). Preview deployments work with email and password; Google and GitHub sign-in come back to `DASHBOARD_URL` only.

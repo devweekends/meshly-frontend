@@ -868,9 +868,12 @@ export interface SSHKey {
 
 export const vpsPath = (name: string, rest = "") => `/api/v1/vps/${encodeURIComponent(name)}${rest}`;
 
-// vpsSocket is the address of one of a VPS's WebSockets (its terminal). The
-// browser sends the session cookie with it.
-export function vpsSocket(name: string, rest: string) {
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${location.host}${vpsPath(name, rest)}`;
+// vpsTerminalURL asks for a single-use pass to a VPS's terminal and gives the
+// WebSocket address to open with it. The address is the control plane's own
+// host, which may not be this page's: on Vercel the dashboard's API calls pass
+// through to the control plane, but WebSockets can't, and the session cookie
+// stays on this page's host.
+export async function vpsTerminalURL(name: string, cols: number, rows: number): Promise<string> {
+  const { url } = await api<{ url: string }>(vpsPath(name, "/terminal/ticket"), { method: "POST" });
+  return `${url}&cols=${cols}&rows=${rows}`;
 }

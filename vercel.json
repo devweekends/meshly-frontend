@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "bash scripts/ci-guard.sh && npm ci --ignore-scripts",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/download/:file", "destination": "https://meshlycloud.com/download/:file", "permanent": false },
+    { "source": "/install.sh", "destination": "https://meshlycloud.com/install.sh", "permanent": false },
+    { "source": "/install-gateway.sh", "destination": "https://meshlycloud.com/install-gateway.sh", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://meshlycloud.com/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+  ]
+}
