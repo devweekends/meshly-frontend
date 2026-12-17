@@ -1,6 +1,6 @@
-import { HardDrive, KeyRound, Play, Plus, Power, RotateCcw, ShieldAlert, SquareTerminal, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Camera, ChevronDown, Gauge, Globe, HardDrive, History, KeyRound, LifeBuoy, Lock, Network as NetworkIcon, Play, Plus, RotateCcw, Search, Shield, ShieldAlert, SquareTerminal, Trash2 } from "lucide-react";
 import { FormEvent, lazy, ReactNode, Suspense, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
 import { LineChart } from "../components/chart";
@@ -12,14 +12,17 @@ import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
 import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, Textarea } from "../components/ui/input";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../components/ui/menu";
 import { StatusBadge, Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
-import { ago, cores, credits, mem, stamp, when } from "../format";
+import { Tooltip } from "../components/ui/tooltip";
+import { ago, cores, credits, day, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, useCloud, useSession } from "../session";
 import { DomainList } from "./domains";
+import { Addr, ChecksBadge, checksOf, ConnectDialog, DetailsPanel, FirewallCard, MoveAddress, ProtectionCard, sizeText, StateMenu, statusLabel, usePower } from "./vps-console";
 
 // VPSs (internal/cp/vps.go, decisions 0020 to 0023): a Linux box with root.
 // It runs on one machine, whose disk holds its files. When the platform keeps
@@ -32,12 +35,6 @@ import { DomainList } from "./domains";
 
 const VPSTerminal = lazy(() => import("../components/terminal"));
 
-const statusLabel: Record<string, string> = {
-  waiting: "Waiting for a machine", creating: "Creating", running: "Running", stopped: "Stopped", failed: "Failed",
-  deleting: "Deleting", lost: "Lost", host_offline: "Machine offline",
-};
-
-const sizeText = (v: Pick<VPS, "cpu_milli" | "mem_mb">) => `${cores(v.cpu_milli)} vCPU · ${mem(v.mem_mb)}`;
 const bytes = (b: number) => (b >= 1 << 30 ? `${+(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${+(b / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 const everyText = (s?: number) => (!s || s <= 60 ? "every minute" : `every ${Math.round(s / 60)} minutes`);
 // savedAt is when the platform last had everything it saved: a copy or a batch.
@@ -80,56 +77,95 @@ export function VPSHome() {
   const list = usePoll(() => api<VPS[]>("/api/v1/vps"), 5000);
   const nav = useNavigate();
   const paid = !inOrg(me?.user);
+  const { busy, power } = usePower(list.reload);
+  const [q, setQ] = useState("");
+  const [show, setShow] = useState<"all" | "running" | "stopped" | "attention">("all");
+  const all = list.data ?? [];
+  const needs = (v: VPS) => ["failed", "host_offline", "lost", "waiting"].includes(v.status) || (checksOf(v)?.ok ?? 2) < 2;
+  const term = q.trim().toLowerCase();
+  const rows = all.filter((v) =>
+    (show === "all" || (show === "running" && v.status === "running") || (show === "stopped" && v.status === "stopped") || (show === "attention" && needs(v))) &&
+    (!term || [v.name, v.id, v.private_ip, v.public_ip, v.machine, v.image_label, v.owner].some((x) => x?.toLowerCase().includes(term))));
+  const count = (f: (v: VPS) => boolean) => all.filter(f).length;
   return (
     <>
       <PageHeader
         title="VPS"
-        description="Linux machines with root access. Each one keeps its files through reboots, and opens in a terminal here or with meshly ssh."
+        description="Linux servers with root access. Each keeps its files through reboots and moves, and can have private and public addresses of its own."
         actions={
           <>
             <Button variant="secondary" asChild><Link to="/vps/keys"><KeyRound />SSH keys</Link></Button>
-            {list.data?.length ? <Button asChild><Link to="/vps/new"><Plus />New VPS</Link></Button> : null}
+            {all.length ? <Button asChild><Link to="/vps/new"><Plus />New VPS</Link></Button> : null}
           </>
         }
       />
       {list.error && <Notice tone="bad" title="Could not load your VPSs" onRetry={list.reload}>{list.error}</Notice>}
       <Card>
         {list.loading ? (
-          <TableSkeleton rows={3} cols={5} />
-        ) : list.data && list.data.length === 0 ? (
+          <TableSkeleton rows={3} cols={7} />
+        ) : all.length === 0 ? (
           <EmptyState
             icon={<SquareTerminal />}
             title="No VPS yet"
-            description="A VPS is a Linux machine of your own, with root: install anything, run anything that keeps running, and keep your files."
+            description="A VPS is a Linux server of your own, with root: install anything, run anything that keeps running, and keep your files."
             action={<Button asChild><Link to="/vps/new"><Plus />New VPS</Link></Button>}
           />
         ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>VPS</Th>
-                <Th>Status</Th>
-                <Th>Size</Th>
-                <Th>Machine</Th>
-                <Th>Created</Th>
-                {paid && <Th num>Credits</Th>}
-              </tr>
-            </thead>
-            <tbody>
-              {(list.data ?? []).map((v) => (
-                <Tr key={v.name} onClick={() => nav(`/vps/${v.name}`)}>
-                  <Td className="max-w-56">
-                    <Cell2 top={<Link to={`/vps/${v.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{v.name}</Link>} sub={v.image_label} />
-                  </Td>
-                  <Td><StatusBadge s={v.status} label={statusLabel[v.status]} /></Td>
-                  <Td className="whitespace-nowrap text-fg-2 tnum">{sizeText(v)}</Td>
-                  <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
-                  <Td className="whitespace-nowrap text-fg-2" title={when(v.created)}>{stamp(v.created)}</Td>
-                  {paid && <Td num>{credits(v.credits)}</Td>}
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
+          <>
+            <div className="flex flex-col gap-3 border-b border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative w-full sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-4" aria-hidden />
+                <Input className="h-8 pl-8" aria-label="Find a VPS" placeholder="Find by name, ID, address or machine" value={q} onChange={(e) => setQ(e.target.value)} />
+              </div>
+              <Segmented label="Show" value={show} onChange={setShow} className="flex-wrap"
+                options={[["all", `All ${all.length}`], ["running", `Running ${count((v) => v.status === "running")}`],
+                  ["stopped", `Stopped ${count((v) => v.status === "stopped")}`], ["attention", `Needs a look ${count(needs)}`]]} />
+            </div>
+            {rows.length === 0 ? (
+              <p className="p-6 text-center text-sm text-fg-3">No VPS matches.</p>
+            ) : (
+              <Table>
+                <thead>
+                  <tr>
+                    <Th>Name</Th>
+                    <Th>State</Th>
+                    <Th>Status checks</Th>
+                    <Th>Private address</Th>
+                    <Th>Public address</Th>
+                    <Th>Machine</Th>
+                    {paid && <Th num>Credits</Th>}
+                    <Th><span className="sr-only">Actions</span></Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((v) => (
+                    <Tr key={v.name} onClick={() => nav(`/vps/${v.name}`)}>
+                      <Td>
+                        <Cell2 top={<Link to={`/vps/${v.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{v.name}</Link>}
+                          sub={<span className="flex items-center gap-1.5 whitespace-nowrap" title={`${v.image_label}, created ${when(v.created)}`}>
+                            {sizeText(v)} · {day(v.created)}{v.delete_protection && <Lock className="size-3" aria-label="Delete protection on" />}
+                          </span>} />
+                      </Td>
+                      <Td><StatusBadge s={v.status} label={statusLabel[v.status]} /></Td>
+                      <Td><ChecksBadge v={v} short /></Td>
+                      <Td><Addr ip={v.private_ip} /></Td>
+                      <Td>
+                        <span className="flex items-center gap-1">
+                          <Addr ip={v.public_ip} />
+                          {v.public_ip && !v.firewall_on && <Tooltip content="Its firewall is off: every port is open"><ShieldAlert className="size-3.5 text-warn-fg" aria-label="Firewall off" /></Tooltip>}
+                        </span>
+                      </Td>
+                      <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                      {paid && <Td num>{credits(v.credits)}</Td>}
+                      <Td className="text-right">
+                        <StateMenu compact v={v} busy={busy} onPower={(a) => power(v.name, a)} onConnect={() => nav(`/vps/${v.name}?connect=1`)} />
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </>
         )}
       </Card>
     </>
@@ -300,7 +336,23 @@ export function VPSPage() {
   const paid = !inOrg(me?.user);
   const r = usePoll(() => api<VPS>(vpsPath(name)), 3000, [name]);
   const v = r.data;
-  const [tab, setTab] = useState("terminal");
+  const [params, setParams] = useSearchParams();
+  const tab = tabAlias[params.get("tab") ?? ""] ?? "details";
+  const setTab = (t: string) => setParams((p) => {
+    const n = new URLSearchParams(p);
+    n.set("tab", t);
+    n.delete("connect");
+    return n;
+  }, { replace: true });
+  const [connectOpen, setConnectOpenState] = useState(() => params.get("connect") === "1");
+  const setConnectOpen = (o: boolean) => {
+    setConnectOpenState(o);
+    if (!o && params.get("connect")) setParams((p) => {
+      const n = new URLSearchParams(p);
+      n.delete("connect");
+      return n;
+    }, { replace: true });
+  };
   const [busy, setBusy] = useState("");
   const [moveTarget, setMoveTarget] = useState("");
   const [hideSuggest, setHideSuggest] = useState(() => Number(localStorage.getItem(`vps-move-hint:${name}`) ?? 0) > Date.now());
@@ -423,6 +475,11 @@ export function VPSPage() {
   };
 
   const remove = async () => {
+    if (v?.delete_protection) {
+      toast.error(`${name} has delete protection on: turn it off on its Security tab first`);
+      setTab("security");
+      return;
+    }
     const ok = await confirm({
       title: `Delete ${name}?`,
       description: v?.copies.on
@@ -453,15 +510,28 @@ export function VPSPage() {
         description={v ? `${v.image_label} · ${sizeText(v)} · ${mem(v.disk_mb)} disk` : undefined}
         actions={v && !gone && (
           <>
-            {on ? (
-              <>
-                <Button variant="secondary" onClick={() => power("reboot")} disabled={!!busy || v.status !== "running"}><RotateCcw />Reboot</Button>
-                <Button variant="secondary" onClick={() => power("stop")} disabled={!!busy}><Power />{busy === "stop" ? "Stopping…" : "Stop"}</Button>
-              </>
-            ) : (
-              <Button onClick={() => power("start")} disabled={!!busy}><Play />{busy === "start" ? "Starting…" : "Start"}</Button>
-            )}
+            {!on && <Button onClick={() => power("start")} disabled={!!busy}><Play />{busy === "start" ? "Starting…" : "Start"}</Button>}
             {on && v.status === "failed" && <Button onClick={() => power("start")} disabled={!!busy}><RotateCcw />Try again</Button>}
+            <Button variant={on && v.status !== "failed" ? "primary" : "secondary"} onClick={() => setConnectOpen(true)}><SquareTerminal />Connect</Button>
+            <StateMenu v={v} busy={["start", "stop", "reboot"].includes(busy) ? busy : ""} onPower={power} onDelete={remove} />
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="secondary">Actions<ChevronDown className="!size-3.5 opacity-70" /></Button>
+              </MenuTrigger>
+              <MenuContent align="end" className="min-w-56">
+                <MenuItem onSelect={() => setTab("storage")}><Camera />Take a snapshot</MenuItem>
+                <MenuItem onSelect={() => setTab("settings")}><Gauge />Change its size or disk</MenuItem>
+                <MenuItem onSelect={() => setTab("settings")}><ArrowRightLeft />Move to another machine</MenuItem>
+                <MenuSeparator />
+                <MenuItem onSelect={() => setTab("networking")}><Globe />{v.public_ip ? "Its public address" : "Get a public address"}</MenuItem>
+                <MenuItem onSelect={() => setTab("networking")}><NetworkIcon />Private network</MenuItem>
+                <MenuItem onSelect={() => setTab("security")}><Shield />Firewall</MenuItem>
+                <MenuItem onSelect={() => setTab("security")}><Lock />Delete protection</MenuItem>
+                <MenuSeparator />
+                <MenuItem onSelect={() => setTab("settings")}><LifeBuoy />Rescue mode</MenuItem>
+                <MenuItem onSelect={() => setTab("activity")}><History />Activity</MenuItem>
+              </MenuContent>
+            </Menu>
           </>
         )}
       />
@@ -520,13 +590,17 @@ export function VPSPage() {
       )}
       <Stats>
         <Stat label="Status" loading={!v} value={v ? statusLabel[v.status] : "—"} hint={v?.status === "running" && v.started ? `since ${stamp(v.started)}` : v && !on ? "switched off" : undefined} />
-        <Stat label="Size" loading={!v} value={v ? sizeText(v) : "—"} hint={v ? `${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
+        <Stat label="Size" loading={!v} value={v ? `${cores(v.cpu_milli)} vCPU` : "—"} hint={v ? `${mem(v.mem_mb)} memory · ${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
         <Stat label="Machine" loading={!v} value={v?.machine ?? "—"} hint={v?.machine ? (v.machine_status === "online" ? "online" : `${v.machine_status || "unknown"} · last heard ${ago(v.seen)}`) : "not placed yet"} />
         {v?.copies.on && <SavedStat v={v} on={on} />}
         {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabList tabs={[["terminal", "Terminal"], ["ports", "Ports"], ["network", "Network"], ["snapshots", "Snapshots"], ["usage", "Usage"], ["connect", "Connect"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabList tabs={[["details", "Details"], ["terminal", "Terminal"], ["monitoring", "Monitoring"], ["networking", "Networking"], ["security", "Security"],
+          ["storage", "Storage"], ["activity", "Activity"], ["settings", "Settings"]]} />
+        <TabPanel value="details" className="flex flex-col gap-4 pt-4">
+          {v ? <DetailsPanel v={v} go={setTab} /> : <Card><CardBody className="p-6"><Spinner /></CardBody></Card>}
+        </TabPanel>
         <TabPanel value="terminal" className="pt-4">
           {!v ? (
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
@@ -542,20 +616,21 @@ export function VPSPage() {
             </Card>
           )}
         </TabPanel>
-        <TabPanel value="ports" className="flex flex-col gap-4 pt-4">
+        <TabPanel value="monitoring" className="flex flex-col gap-4 pt-4">
+          {v && tab === "monitoring" && <Usage v={v} />}
+        </TabPanel>
+        <TabPanel value="networking" className="flex flex-col gap-4 pt-4">
+          {v && <Network v={v} onChanged={r.reload} go={setTab} />}
           {v && <Ports v={v} onChanged={r.reload} />}
         </TabPanel>
-        <TabPanel value="network" className="flex flex-col gap-4 pt-4">
-          {v && <Network v={v} onChanged={r.reload} />}
+        <TabPanel value="security" className="flex max-w-4xl flex-col gap-4 pt-4">
+          {v && <FirewallCard v={v} onChanged={r.reload} />}
+          {v && <AccessCard v={v} onConnect={() => setConnectOpen(true)} />}
+          {v && <ProtectionCard v={v} onChanged={r.reload} />}
         </TabPanel>
-        <TabPanel value="snapshots" className="flex flex-col gap-4 pt-4">
+        <TabPanel value="storage" className="flex flex-col gap-4 pt-4">
+          {v && <DiskCard v={v} go={setTab} />}
           {v && <Snapshots v={v} onChanged={r.reload} />}
-        </TabPanel>
-        <TabPanel value="usage" className="flex flex-col gap-4 pt-4">
-          {v && tab === "usage" && <Usage v={v} />}
-        </TabPanel>
-        <TabPanel value="connect" className="pt-4">
-          {v && <Connect v={v} />}
         </TabPanel>
         <TabPanel value="activity" className="pt-4">
           <Card>
@@ -652,13 +727,70 @@ export function VPSPage() {
           )}
           <Card className="max-w-3xl border-bad/30">
             <CardHeader title="Delete this VPS" description={v?.copies.on ? "Erases its disk on its machine and its saved copies. Every file in it is gone for good." : "Erases its disk on its machine. Every file in it is gone for good."} />
-            <CardBody className="flex justify-end p-5 pt-3">
-              <Button variant="danger-outline" onClick={remove} disabled={v?.status === "deleting"}><Trash2 />Delete VPS</Button>
+            <CardBody className="flex flex-wrap items-center justify-end gap-3 p-5 pt-3">
+              {v?.delete_protection && <span className="text-sm text-fg-3">Delete protection is on. <button type="button" className="text-link hover:underline" onClick={() => setTab("security")}>Turn it off</button> to delete it.</span>}
+              <Button variant="danger-outline" onClick={remove} disabled={v?.status === "deleting" || v?.delete_protection}><Trash2 />Delete VPS</Button>
             </CardBody>
           </Card>
         </TabPanel>
       </Tabs>
+      {v && <ConnectDialog v={v} open={connectOpen} onOpenChange={setConnectOpen} onTerminal={() => setTab("terminal")} go={setTab} />}
     </>
+  );
+}
+
+// tabAlias: each tab's name in a link, older names included.
+const tabAlias: Record<string, string> = {
+  details: "details", terminal: "terminal", monitoring: "monitoring", networking: "networking", security: "security", storage: "storage",
+  activity: "activity", settings: "settings", usage: "monitoring", network: "networking", ports: "networking", snapshots: "storage", connect: "details",
+};
+
+// AccessCard: who can log in, and how it knows them.
+function AccessCard({ v, onConnect }: { v: VPS; onConnect: () => void }) {
+  const keys = v.ssh?.keys ?? 0;
+  return (
+    <Card>
+      <CardHeader title="Who can log in"
+        description="Root, with any SSH key on your account. The terminal, meshly ssh and your SSH client all check those keys; its firewall never shuts them out, since they come through Meshly." />
+      <CardBody className="flex flex-col gap-3 p-5 pt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">{keys === 0 ? "Your account has no SSH keys yet." : `${keys} key${keys === 1 ? "" : "s"} on your account.`}</span>
+          <Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Manage SSH keys</Link></Button>
+          <Button size="sm" variant="ghost" onClick={onConnect}><SquareTerminal />Ways to connect</Button>
+        </div>
+        {v.ssh?.known_host && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm text-fg-3">Its host key, which proves it is this VPS when you connect:</span>
+            <CopyField text={v.ssh.known_host} label="Copy the known_hosts line" />
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+// DiskCard: its disk, where it lives, and what keeps it safe.
+function DiskCard({ v, go }: { v: VPS; go: (tab: string) => void }) {
+  const snaps = v.snapshots?.list.length ?? 0;
+  const fact = (label: string, value: ReactNode) => (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-fg-3">{label}</dt>
+      <dd className="text-sm text-fg">{value}</dd>
+    </div>
+  );
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Disk" description="One disk, its root filesystem. It keeps its files through reboots, stops and moves."
+        actions={<Button size="sm" variant="secondary" onClick={() => go("settings")}><Gauge />Make it bigger</Button>} />
+      <CardBody className="p-5 pt-3">
+        <dl className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-2 lg:grid-cols-4">
+          {fact("Size", mem(v.disk_mb))}
+          {fact("Where it lives", v.machine ? `on ${v.machine}` : "no machine yet")}
+          {fact("Copy kept by Meshly", !v.copies.on ? "none on this platform" : v.copies.mode === "log" ? "every write, within seconds" : everyText(v.copies.every_s))}
+          {fact("Snapshots", v.snapshots?.on ? `${snaps}${v.snapshots.daily ? ", plus one a day" : ""}` : "not on this platform")}
+        </dl>
+      </CardBody>
+    </Card>
   );
 }
 
@@ -1306,7 +1438,7 @@ function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
 // tunnel to one of Meshly's gateways, its owner's other VPSs reach it at its
 // private address wherever each runs; with "all its internet", the internet
 // sees Meshly's address (or one of its own) instead of its machine's home.
-function Network({ v, onChanged }: { v: VPS; onChanged: () => void }) {
+function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab: string) => void }) {
   const confirm = useConfirm();
   const [busy, setBusy] = useState("");
   const n = v.network;
@@ -1332,7 +1464,9 @@ function Network({ v, onChanged }: { v: VPS; onChanged: () => void }) {
   const takeIP = async () => {
     const ok = await confirm({
       title: `Give ${v.name} a public address of its own?`,
-      description: "The internet reaches it at that address on every port, so run only what you mean to share (or turn on a firewall in it, such as ufw). Its own traffic leaves from it too. It keeps the address when it moves to another machine, until you give it back.",
+      description: v.firewall_on
+        ? "The internet reaches it at that address, through its firewall: only what its rules allow gets in. Its own traffic leaves from it too. It keeps the address when it moves to another machine, until you give it back."
+        : "The internet reaches it at that address on every port, until you turn on its firewall (Security tab). Its own traffic leaves from it too. It keeps the address when it moves to another machine, until you give it back.",
       confirmLabel: "Give it an address",
     });
     if (ok) send("ip", "/public-ip", "POST", undefined, `${v.name} has a public address of its own`);
@@ -1433,7 +1567,18 @@ function Network({ v, onChanged }: { v: VPS; onChanged: () => void }) {
           {n.public_ip ? (
             <>
               <CopyField text={n.public_ip} label="Copy its public address" />
-              <p className="text-sm text-fg-3">Every port is open to the internet. Its traffic leaves from this address too. Mail (port 25) can't be sent from it.</p>
+              {v.firewall_on ? (
+                <p className="text-sm text-fg-3">
+                  Its firewall is on: only what its rules allow gets in. <button type="button" className="text-link hover:underline" onClick={() => go("security")}>See its rules</button>.
+                  Its traffic leaves from this address too. Mail (port 25) can't be sent from it.
+                </p>
+              ) : (
+                <Notice tone="warn" title="Every port is open to the internet"
+                  action={<Button size="sm" variant="secondary" onClick={() => go("security")}><Shield />Turn on its firewall</Button>}>
+                  Anything listening in it can be reached by anyone. Its firewall lets in only what you choose, such as SSH or HTTPS.
+                </Notice>
+              )}
+              <MoveAddress v={v} onChanged={onChanged} />
               <div><Button variant="danger-outline" disabled={gone || !!busy} onClick={releaseIP}>{busy === "ip" ? "One moment…" : "Give it back"}</Button></div>
             </>
           ) : (
@@ -1491,79 +1636,6 @@ function Usage({ v }: { v: VPS }) {
         </Card>
       </div>
     </>
-  );
-}
-
-// cliDownloads are the meshly builds a control plane may hand out, for
-// people's own computers (scripts/package-provider.sh).
-const cliDownloads: [string, string][] = [
-  ["meshly-linux-amd64", "Linux"],
-  ["meshly-macos-arm64", "Mac (Apple chip)"],
-  ["meshly-macos-amd64", "Mac (Intel)"],
-  ["meshly-windows-amd64.exe", "Windows"],
-];
-
-// Connect: how to log in from your own computer.
-function Connect({ v }: { v: VPS }) {
-  const { me } = useSession();
-  const server = me?.public_url || location.origin;
-  const keys = v.ssh?.keys ?? 0;
-  const clis = cliDownloads.filter(([file]) => me?.downloads?.[file]);
-  return (
-    <div className="flex max-w-3xl flex-col gap-4">
-      <Card>
-        <CardHeader title="With meshly" description="It has no address of its own (it runs behind its machine's router), so ssh reaches it through the platform, over HTTPS." />
-        <CardBody className="flex flex-col gap-4 p-5 pt-4">
-          {keys === 0 && (
-            <Notice tone="warn" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
-              Your account has no SSH keys yet: add your public key first.
-            </Notice>
-          )}
-          {clis.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <span className="text-sm text-fg-2">
-                1. Get meshly for your computer:{" "}
-                {clis.map(([file, label], i) => (
-                  <span key={file}>{i > 0 && " · "}<a className="text-link hover:underline" href={`/download/${file}`}>{label}</a></span>
-                ))}
-              </span>
-              <span className="text-sm text-fg-3">
-                Save it as meshly (meshly.exe on Windows) in a folder on your PATH. On Linux and macOS, <code className="font-mono text-[12.5px]">chmod +x meshly</code>; on a Mac, if it won't open, <code className="font-mono text-[12.5px]">xattr -d com.apple.quarantine meshly</code>. ssh comes with all three.
-              </span>
-            </div>
-          )}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-fg-2">{clis.length > 0 ? "2" : "1"}. Log in once (no sudo: it is your own login):</span>
-            <CopyField prompt text={`meshly login --server ${server} --email ${me?.user.email ?? "you@example.com"}`} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm text-fg-2">{clis.length > 0 ? "3" : "2"}. Then, whenever you like:</span>
-            <CopyField prompt text={v.ssh?.command ?? `meshly ssh ${v.name}`} />
-          </div>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="With plain ssh, scp and editors" description="Print a block for ~/.ssh/config with meshly ssh config, or copy this one. VS Code's Remote-SSH works with it too." />
-        <CardBody className="flex flex-col gap-3 p-5 pt-4">
-          <CopyField prompt text={`meshly ssh config ${v.name} >> ~/.ssh/config`} />
-          <CopyField text={v.ssh?.config ?? ""} label="Copy the config block" />
-          <p className="text-sm text-fg-3">Then <code className="font-mono text-[12.5px]">ssh {v.name}.meshly</code>. Modern scp and sftp need sftp-server inside the VPS: <code className="font-mono text-[12.5px]">apt install openssh-sftp-server</code>.</p>
-          <p className="text-sm text-fg-3">To reach a port inside it from your computer, such as a database: <code className="font-mono text-[12.5px]">ssh -L 5432:localhost:5432 {v.name}.meshly</code>, then connect to localhost:5432. Only ports on the VPS's own localhost can be forwarded.</p>
-        </CardBody>
-      </Card>
-      {v.ssh?.known_host && (
-        <Card>
-          <CardHeader title="Its host key" description="meshly checks it for you. To check it yourself, compare it with the key ssh shows the first time." />
-          <CardBody className="p-5 pt-4"><CopyField text={v.ssh.known_host} label="Copy the known_hosts line" /></CardBody>
-        </Card>
-      )}
-      <p className="flex items-center gap-2 text-sm text-fg-3">
-        <HardDrive className="size-4" />
-        {v.copies.on
-          ? <>Its files live on {v.machine || "its machine"}, with a sealed copy kept by the platform{v.copies.mode === "log" ? ", every write within seconds" : ` ${everyText(v.copies.every_s)}`}. Keep your own backups of anything you can't lose.</>
-          : <>Its files live on {v.machine || "its machine"}: they survive reboots and stops, not that machine leaving the platform.</>}
-      </p>
-    </div>
   );
 }
 
