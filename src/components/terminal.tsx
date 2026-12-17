@@ -3,7 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { Maximize2, Minimize2, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { vpsSocket } from "../api";
+import { vpsTerminalURL } from "../api";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
@@ -59,41 +59,55 @@ export default function VPSTerminal({ name, className }: { name: string; classNa
     }
     setPhase("connecting");
     setWhy("");
-    const ws = new WebSocket(vpsSocket(name, `/terminal?cols=${term.cols}&rows=${term.rows}`));
-    ws.binaryType = "arraybuffer";
+    let ws: WebSocket | null = null;
+    let gone = false; // the component closed the terminal
     const enc = new TextEncoder();
     const dec = new TextDecoder();
     let opened = false;
     let ended = "";
     const send = (type: number, payload: Uint8Array) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const b = new Uint8Array(payload.length + 1);
       b[0] = type;
       b.set(payload, 1);
       ws.send(b);
     };
-    ws.onopen = () => {
-      opened = true;
-      setPhase("open");
-      term.focus();
-    };
-    ws.onmessage = (e) => {
-      const b = new Uint8Array(e.data as ArrayBuffer);
-      if (b[0] === DATA) term.write(b.subarray(1));
-      else if (b[0] === EXIT) {
-        try {
-          const x = JSON.parse(dec.decode(b.subarray(1))) as { code: number; reason?: string };
-          ended = x.reason || (x.code === 0 ? "The shell ended." : `The shell ended with exit code ${x.code}.`);
-        } catch {
-          ended = "The shell ended.";
-        }
-      }
-    };
-    ws.onclose = () => {
+    const end = (why: string) => {
       setPhase("ended");
-      setWhy(ended || (opened ? "The connection closed: its machine may have gone offline, or the platform restarted." : "Could not connect. It may not be running, or its machine may be offline."));
+      setWhy(why);
       term.options.cursorBlink = false;
     };
+    // A single-use pass first, then the WebSocket at the address it comes with.
+    vpsTerminalURL(name, term.cols, term.rows).then(
+      (url) => {
+        if (gone) return;
+        const sock = new WebSocket(url);
+        ws = sock;
+        sock.binaryType = "arraybuffer";
+        sock.onopen = () => {
+          opened = true;
+          setPhase("open");
+          term.focus();
+        };
+        sock.onmessage = (e) => {
+          const b = new Uint8Array(e.data as ArrayBuffer);
+          if (b[0] === DATA) term.write(b.subarray(1));
+          else if (b[0] === EXIT) {
+            try {
+              const x = JSON.parse(dec.decode(b.subarray(1))) as { code: number; reason?: string };
+              ended = x.reason || (x.code === 0 ? "The shell ended." : `The shell ended with exit code ${x.code}.`);
+            } catch {
+              ended = "The shell ended.";
+            }
+          }
+        };
+        sock.onclose = () =>
+          end(ended || (opened ? "The connection closed: its machine may have gone offline, or the platform restarted." : "Could not connect. It may not be running, or its machine may be offline."));
+      },
+      (e: unknown) => {
+        if (!gone) end(e instanceof Error && e.message ? `Could not connect: ${e.message}.` : "Could not connect. It may not be running, or its machine may be offline.");
+      },
+    );
     const typed = term.onData((s) => send(DATA, enc.encode(s)));
     const binary = term.onBinary((s) => send(DATA, Uint8Array.from(s, (c) => c.charCodeAt(0))));
     const resized = term.onResize(({ cols, rows }) => send(RESIZE, enc.encode(JSON.stringify({ cols, rows }))));
@@ -110,8 +124,11 @@ export default function VPSTerminal({ name, className }: { name: string; classNa
       typed.dispose();
       binary.dispose();
       resized.dispose();
-      ws.onclose = null;
-      ws.close();
+      gone = true;
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
+      }
       term.dispose();
     };
   }, [name, round]);

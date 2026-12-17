@@ -41,17 +41,22 @@ function useIntelMac(os: OS): boolean {
   return intel;
 }
 
-// useZip is the Windows app's size in MB, or null when this server doesn't
-// offer it (a server set up without the desktop app).
-function useZip(): { mb: number | null; known: boolean } {
-  const [state, setState] = useState<{ mb: number | null; known: boolean }>({ mb: null, known: false });
+type Downloads = { server: string; mb: number | null; known: boolean };
+
+// useDownloads is where this server's files are and what it offers: the
+// control plane's own address (this page may be served from another host,
+// such as Vercel) and the Windows app's size in MB, or null when the server
+// doesn't offer it (a server set up without the desktop app).
+function useDownloads(): Downloads {
+  const [state, setState] = useState<Downloads>({ server: window.location.origin, mb: null, known: false });
   useEffect(() => {
-    fetch("/download/Meshly.zip", { method: "HEAD" })
-      .then((r) => {
-        const n = Number(r.headers.get("content-length"));
-        setState({ mb: r.ok ? (n > 0 ? Math.round(n / 1048576) : 0) : null, known: true });
+    fetch("/api/v1/downloads")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
+      .then((d: { server?: string; files?: Record<string, number> }) => {
+        const n = d.files?.["Meshly.zip"];
+        setState({ server: d.server || window.location.origin, mb: n === undefined ? null : Math.round(n / 1048576), known: true });
       })
-      .catch(() => setState({ mb: 0, known: true }));
+      .catch(() => setState((s) => ({ ...s, mb: 0, known: true })));
   }, []);
   return state;
 }
@@ -66,9 +71,9 @@ function Note({ children, icon = Info }: { children: ReactNode; icon?: typeof In
   );
 }
 
-function ScriptLink() {
+function ScriptLink({ origin }: { origin: string }) {
   return (
-    <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
+    <a href={`${origin}/install.sh`} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
       install.sh
     </a>
   );
@@ -88,7 +93,7 @@ function MacSteps({ origin }: { origin: string }) {
                 <p>Press ⌘ Space, type Terminal and press Return. Paste the command and press Return.</p>
                 <CopyField prompt text={`curl -fsSL ${origin}/install.sh | sh`} label="Copy install command" />
                 <p className="text-fg-3">
-                  It puts Meshly in your Applications folder and opens it in your browser. No Homebrew and no admin password. Read it first if you like: <ScriptLink />.
+                  It puts Meshly in your Applications folder and opens it in your browser. No Homebrew and no admin password. Read it first if you like: <ScriptLink origin={origin} />.
                 </p>
               </>
             ),
@@ -107,8 +112,7 @@ function MacSteps({ origin }: { origin: string }) {
   );
 }
 
-function WindowsSteps() {
-  const zip = useZip();
+function WindowsSteps({ origin, zip }: { origin: string; zip: Downloads }) {
   const missing = zip.known && zip.mb === null;
   return (
     <StepList
@@ -120,7 +124,7 @@ function WindowsSteps() {
           ) : (
             <div className="flex flex-wrap items-center gap-3">
               <Button asChild>
-                <a href="/download/Meshly.zip" download><Download />Download for Windows</a>
+                <a href={`${origin}/download/Meshly.zip`} download><Download />Download for Windows</a>
               </Button>
               {zip.mb ? <span className="text-fg-3 tnum">ZIP, {zip.mb} MB</span> : null}
             </div>
@@ -153,7 +157,7 @@ function LinuxSteps({ origin }: { origin: string }) {
           body: (
             <>
               <CopyField prompt text={`curl -fsSL ${origin}/install.sh | sudo sh`} label="Copy install command" />
-              <p className="text-fg-3">It asks how much to share, then installs Podman if it's missing, the meshly command and the agent. Read it first if you like: <ScriptLink />.</p>
+              <p className="text-fg-3">It asks how much to share, then installs Podman if it's missing, the meshly command and the agent. Read it first if you like: <ScriptLink origin={origin} />.</p>
             </>
           ),
         },
@@ -175,7 +179,8 @@ export function DownloadPage() {
   const [{ os: detected, mobile }] = useState(detect);
   const asked = params.get("os");
   const [os, setOS] = useState<OS>(asked === "mac" || asked === "windows" || asked === "linux" ? asked : detected);
-  const origin = window.location.origin;
+  const downloads = useDownloads();
+  const origin = downloads.server;
   useEffect(() => {
     // Opened from the landing page's button, the page would keep its scroll.
     window.scrollTo(0, 0);
@@ -219,7 +224,7 @@ export function DownloadPage() {
               </div>
               <div className="flex flex-col gap-6 p-6">
                 {os === "mac" && <MacSteps origin={origin} />}
-                {os === "windows" && <WindowsSteps />}
+                {os === "windows" && <WindowsSteps origin={origin} zip={downloads} />}
                 {os === "linux" && <LinuxSteps origin={origin} />}
               </div>
             </div>
