@@ -4,10 +4,10 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { cn } from "../../lib/utils";
 
-// One primary action per view (Meshly blue), secondary on a surface, ghost for
+// One primary action per view (ink, as a pill), secondary on a surface, ghost for
 // toolbars, danger only for the final step of a destructive action.
 export const buttonVariants = cva(
-  "press inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "press inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

@@ -258,7 +258,7 @@ export function Signup() {
           <div className="flex flex-col gap-2.5" aria-label={`Step ${step} of ${steps.length}: ${steps[step - 1]}`}>
             <div className="flex gap-1.5" aria-hidden>
               {steps.map((s, i) => (
-                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-primary" : "bg-surface-3")} />
+                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-accent" : "bg-surface-3")} />
               ))}
             </div>
             <span className="text-xs text-fg-3 tnum">Step {step} of {steps.length} · {steps[step - 1]}</span>

@@ -1,11 +1,11 @@
-import { ArrowRight, Download, FlaskConical, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { ArrowRight, CheckCircle2, Download, FlaskConical, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Capacity, JoinInfo, Point } from "../api";
 import { CapacityMemory, Lifecycle, taking } from "../components/capacity";
 import { LineChart } from "../components/chart";
-import { PageHeader, Stat, Stats, StepList } from "../components/page";
+import { BrandFrame, PageGrid, PageHeader, RailCard, Stat, Stats, StepList } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
@@ -17,7 +17,66 @@ import { StatusBadge } from "../components/ui/status";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, dur, mem, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { cn } from "../lib/utils";
 import { runsOrg, useSession } from "../session";
+
+// What a machine can earn when apps fill it: apps pay 1 credit a minute for
+// every ¼ core or 256 MB they reserve, so a machine holds as many such units
+// as both its cores and its memory allow. An upper bound, said as one.
+export const unitsShared = (cores: number, memGB: number) => Math.max(0, Math.floor(Math.min(cores * 4, (memGB * 1024) / 256)));
+
+// EarnEstimate: two sliders and what they could earn an hour.
+function EarnEstimate({ compact }: { compact?: boolean }) {
+  const [c, setC] = useState(2);
+  const [m, setM] = useState(4);
+  const perHour = unitsShared(c, m) * 60;
+  const row = (label: string, value: string, input: JSX.Element) => (
+    <label className="flex flex-col gap-2 text-sm">
+      <span className="flex items-baseline justify-between"><span className="text-fg-2">{label}</span><span className="font-medium tnum">{value}</span></span>
+      {input}
+    </label>
+  );
+  return (
+    <div className={cn("flex flex-col gap-4", compact && "gap-3")}>
+      {row("CPU you share", `${c} ${c === 1 ? "core" : "cores"}`, <input type="range" min={1} max={16} step={1} value={c} onChange={(e) => setC(+e.target.value)} className="range" aria-label="Cores to share" />)}
+      {row("Memory you share", `${m} GB`, <input type="range" min={1} max={32} step={1} value={m} onChange={(e) => setM(+e.target.value)} className="range" aria-label="Memory to share, in gigabytes" />)}
+      <div className="rounded-lg bg-accent-soft px-4 py-3">
+        <div className="flex items-baseline gap-1.5"><span className="font-display text-2xl font-semibold tracking-[-0.03em] text-accent-fg tnum">up to {perHour.toLocaleString()}</span><span className="text-sm text-fg-2">credits an hour</span></div>
+        <p className="mt-1 text-xs text-fg-3">When apps fill it. They arrive as the community needs room, so most hours earn less. A warm standby earns a quarter.</p>
+      </div>
+    </div>
+  );
+}
+
+// The kind of computer this browser runs on, to start on its instructions.
+const thisComputer = (): "laptop" | "mac" | "server" => {
+  const ua = navigator.userAgent;
+  return /Mac OS X|Macintosh/.test(ua) && !/iPhone|iPad/.test(ua) ? "mac" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "server" : "laptop";
+};
+
+// WaitForJoin: after the app is installed, says when this account's new
+// machine shows up, so nobody has to go and look.
+function WaitForJoin({ what }: { what: string }) {
+  const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 4000);
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (caps.data && !seen.current) seen.current = new Set(caps.data.map((c) => c.id));
+  }, [caps.data]);
+  const fresh = seen.current ? caps.data?.find((c) => !seen.current!.has(c.id)) : undefined;
+  if (fresh)
+    return (
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-ok/25 bg-ok-soft px-4 py-3 text-sm" role="status">
+        <CheckCircle2 className="size-4 text-ok-fg" aria-hidden />
+        <span className="flex-1"><b className="font-medium">{fresh.machine_name || fresh.name}</b> joined. It starts taking apps once it's usable.</span>
+        <Button size="sm" asChild><Link to={`/provide/${fresh.id}`}>Open it<ArrowRight /></Link></Button>
+      </div>
+    );
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-2/60 px-4 py-3 text-sm text-fg-2" role="status" aria-live="polite">
+      <Spinner />Waiting for your {what} to join. This page updates by itself.
+    </div>
+  );
+}
 
 export function ProvideHome() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 4000);
@@ -32,18 +91,29 @@ export function ProvideHome() {
         description="Capacity you share. Your own programs always come first: apps run at the lowest priority and leave when you need the memory."
         actions={caps.data && !list.length ? undefined : add}
       />
-      <Stats>
+      {!(caps.data && !list.length) && <Stats>
         <Stat label="Credits earned" value={credits(sum("earned"))} loading={caps.loading} />
         <Stat label="Memory free now" value={mem(sum("free_mem_mb"))} hint={`of ${mem(sum("alloc_mem_mb", list.filter(taking)))} shared`} loading={caps.loading} />
         <Stat label="App copies running" value={sum("apps")} loading={caps.loading} />
         <Stat label="Time in the pool" value={dur(sum("pool_ms"))} loading={caps.loading} />
-      </Stats>
+      </Stats>}
       {caps.error && <Notice tone="bad" title="Could not load your machines" onRetry={caps.reload}>{caps.error}</Notice>}
+      {caps.data && !list.length ? (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <BrandFrame>
+            <Card>
+              <EmptyState icon={<Laptop />} title="Share your first machine" description="A Windows laptop or a Mac with the desktop app, or a Linux server with one command. It takes about five minutes." action={add} />
+            </Card>
+          </BrandFrame>
+          <Card>
+            <CardHeader title="What you could earn" description="Credits pay for your own apps, VPSs and jobs." />
+            <CardBody className="pt-4"><EarnEstimate compact /></CardBody>
+          </Card>
+        </div>
+      ) : (
       <Card>
         {caps.loading ? (
           <TableSkeleton rows={2} cols={6} />
-        ) : !list.length ? (
-          <EmptyState icon={<Laptop />} title="Nothing shared yet" description="Share a Windows laptop or a Mac with the desktop app, or a Linux server with one command." action={add} />
         ) : (
           <Table>
             <thead><tr><Th>Machine</Th><Th>Status</Th><Th>Free memory</Th><Th num>Apps</Th><Th>Last check-in</Th><Th num>Earned</Th></tr></thead>
@@ -67,6 +137,7 @@ export function ProvideHome() {
           </Table>
         )}
       </Card>
+      )}
     </>
   );
 }
@@ -75,7 +146,7 @@ export function ProvideHome() {
 // promises capacity here and joins with the CLI and a one-time key.
 export function AddMachine() {
   const { me } = useSession();
-  const [kind, setKind] = useState<"laptop" | "mac" | "server">("laptop");
+  const [kind, setKind] = useState<"laptop" | "mac" | "server">(thisComputer);
   const [name, setName] = useState("");
   const [cpu, setCpu] = useState(2);
   const [memGB, setMemGB] = useState(2);
@@ -101,7 +172,20 @@ export function AddMachine() {
   return (
     <>
       <PageHeader title="Add a machine" back={{ to: "/provide", label: "Machines" }} description="Share spare CPU and memory. You earn credits for every minute apps run on it." />
-      <div className="flex max-w-3xl flex-col gap-6">
+      <PageGrid rail={
+        <>
+          <RailCard title="What you could earn"><EarnEstimate compact /></RailCard>
+          <RailCard title="Your programs come first">
+            <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-fg-2">
+              <li>Apps run at the lowest CPU priority.</li>
+              <li>If you need the memory, the newest app leaves at once.</li>
+              <li>Apps run in isolated containers and can't see your files.</li>
+              <li>Pause or stop sharing at any time.</li>
+            </ul>
+          </RailCard>
+        </>
+      }>
+        {kind === thisComputer() && <p className="-mb-3 text-sm text-fg-3">We picked the kind of computer you're on. Choose another to share a different one.</p>}
         <ChoiceCards value={kind} onChange={setKind} label="Kind of machine" className="lg:grid-cols-3">
           <ChoiceCard value="laptop" icon={<Laptop />} title="A Windows laptop or PC" description="The desktop app sets everything up and shows live graphs." />
           <ChoiceCard value="mac" icon={<Laptop />} title="A Mac with an Apple chip" description="One command installs the desktop app; it runs the agent in a small Linux VM." />
@@ -124,7 +208,7 @@ export function AddMachine() {
                     ),
                   },
                   { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
-                  { title: "It starts sharing", body: <p>Meshly promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p> },
+                  { title: "It starts sharing", body: <><p>Meshly promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p><WaitForJoin what="laptop" /></> },
                 ]}
               />
             </CardBody>
@@ -146,7 +230,7 @@ export function AddMachine() {
                     ),
                   },
                   { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the Mac's credits come to you.</p> },
-                  { title: "It starts sharing", body: <p>Meshly makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p> },
+                  { title: "It starts sharing", body: <><p>Meshly makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p><WaitForJoin what="Mac" /></> },
                 ]}
               />
             </CardBody>
@@ -163,6 +247,7 @@ export function AddMachine() {
                 Linux on x86-64 with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like. Read it first if you like:{" "}
                 <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.
               </p>
+              <WaitForJoin what="computer" />
             </CardBody>
           </Card>
         )}
@@ -189,7 +274,7 @@ export function AddMachine() {
           </Card>
         )}
         {kind === "server" && join && <JoinSteps join={join} capId={capId} />}
-      </div>
+      </PageGrid>
     </>
   );
 }

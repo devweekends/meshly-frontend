@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/rethink-sans";
 @import "@fontsource-variable/geist-mono";
 
 /*
@@ -26,17 +26,17 @@
   --fg-3: #63636b;
   --fg-4: #9a9aa3;
   --brand: #2563eb;
-  --primary: #1d5fe0;
-  --primary-hover: #1a4fc0;
+  --primary: #0b0b0d;
+  --primary-hover: #2a2a2f;
   --primary-fg: #ffffff;
   --inverse: #16161a;
   --inverse-fg: #ffffff;
-  --accent: #1d5fe0;
-  --accent-fg: #1a4fc0;
-  --link: #1d5fe0;
+  --accent: #2563eb;
+  --accent-fg: #1d4fd0;
+  --link: #2563eb;
   --accent-soft: #eef3fe;
   --sky: #dbe6fd;
-  --ring: rgb(29 95 224 / 0.3);
+  --ring: rgb(37 99 235 / 0.3);
   --ok: #16a36d;
   --ok-fg: #0b7a4e;
   --ok-soft: #e8f7f0;
@@ -48,8 +48,8 @@
   --bad-soft: #fdeded;
   --danger: #d93036;
   --danger-hover: #b8252b;
-  --info: #1d5fe0;
-  --info-fg: #1a4fc0;
+  --info: #2563eb;
+  --info-fg: #1d4fd0;
   --info-soft: #eef3fe;
   --neutral: #9a9aa3;
   --chart-grid: #efeff1;
@@ -78,9 +78,9 @@
   --fg-3: #9b9ba4;
   --fg-4: #6b6b74;
   --brand: #3b82f6;
-  --primary: #2f6fea;
-  --primary-hover: #4a82f0;
-  --primary-fg: #ffffff;
+  --primary: #f4f4f5;
+  --primary-hover: #dcdce0;
+  --primary-fg: #0b0b0d;
   --inverse: #ececef;
   --inverse-fg: #111113;
   --accent: #4a86f5;
@@ -131,9 +131,9 @@
   --fg-3: #9b9ba4;
   --fg-4: #6b6b74;
   --brand: #3b82f6;
-  --primary: #2f6fea;
-  --primary-hover: #4a82f0;
-  --primary-fg: #ffffff;
+  --primary: #f4f4f5;
+  --primary-hover: #dcdce0;
+  --primary-fg: #0b0b0d;
   --inverse: #ececef;
   --inverse-fg: #111113;
   --accent: #4a86f5;
@@ -217,9 +217,9 @@
 }
 
 @theme {
-  /* Inter for the interface and headlines, Geist Mono for code. */
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Rethink Sans for the interface and headlines, Geist Mono for code. */
+  --font-sans: "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
 
   /* Type scale: 14px UI text, tight headings. */
@@ -273,7 +273,7 @@
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
-    font-feature-settings: "cv11" 1, "ss01" 1, "calt" 1;
+    font-feature-settings: "calt" 1;
     font-size: var(--text-base);
     line-height: var(--text-base--line-height);
   }
@@ -548,4 +548,28 @@
   .net-flow {
     animation: none;
   }
+}
+
+/* The brand frame: Meshly blue with a field of open dots around a white card,
+   for the one thing to do first on a page (first app, first machine, setup). */
+.brand-frame {
+  position: relative;
+  border-radius: 18px;
+  padding: 22px;
+  background-color: var(--accent);
+  background-image: radial-gradient(circle, transparent 2.6px, rgb(255 255 255 / 0.32) 3px, rgb(255 255 255 / 0.32) 4px, transparent 4.4px);
+  background-size: 18px 18px;
+  background-position: 2px 2px;
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 12%, transparent);
+}
+.brand-frame > * {
+  border-color: transparent;
+  border-radius: 10px;
+}
+
+/* Sliders: Meshly blue up to the thumb. */
+.range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
