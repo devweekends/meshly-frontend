@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Build, Deployment, Failover, HealthCheck, ImageInspect, Point, Pool, RedeployResult, SecretInfo, TrafficPoint } from "../api";
 import { LineChart } from "../components/chart";
-import { Details, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
+import { BrandFrame, Details, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
@@ -146,6 +146,8 @@ export function DeployHome() {
         {deps.loading ? (
           <CardGridSkeleton list={view === "list"} />
         ) : deps.data && deps.data.length === 0 ? (
+          <div className="flex flex-col gap-6">
+          <BrandFrame>
           <Card>
             <EmptyState
               icon={<Boxes />}
@@ -159,6 +161,9 @@ export function DeployHome() {
               }
             />
           </Card>
+          </BrandFrame>
+          <StarterCards />
+          </div>
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -217,7 +222,7 @@ function MemBar({ free, total }: { free: number; total: number }) {
     <span className="flex flex-col gap-1.5 text-xs text-fg-3">
       <span>{Math.round(used)}% of {mem(total)} in use</span>
       <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
-        <span className="block h-full rounded-full bg-primary" style={{ width: `${used}%` }} />
+        <span className="block h-full rounded-full bg-accent" style={{ width: `${used}%` }} />
       </span>
     </span>
   );
@@ -341,6 +346,95 @@ function AppCard({ d }: { d: Deployment }) {
         </span>
       </div>
     </div>
+  );
+}
+
+// StarterCards: sample apps that deploy in two clicks, for a first look.
+function StarterCards() {
+  return (
+    <section aria-labelledby="starters" className="flex flex-col gap-3">
+      <div>
+        <h2 id="starters" className="text-sm font-semibold">Or start with a sample app</h2>
+        <p className="text-sm text-fg-3">Everything is filled in: check it and press Create deployment. Delete it whenever you like.</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {starters.map((x) => (
+          <Link key={x.key} to="/deploy/new" state={{ starter: x.key }}
+            className="card-link group flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex items-center justify-between">
+              <span className="text-sm font-medium">{x.title}</span>
+              <ArrowRight className="size-4 text-fg-4 transition-colors group-hover:text-fg-2" aria-hidden />
+            </span>
+            <span className="text-sm text-fg-3">{x.description}</span>
+            <span className="mt-auto truncate font-mono text-[11.5px] text-fg-4">{x.image.replace("docker.io/", "")}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// LaunchProgress: where a new or redeployed app is on its way to serving,
+// in steps and plain words, and a short "it's live" once it gets there.
+function LaunchProgress({ d }: { d: Deployment }) {
+  const was = useRef(d.status);
+  const [justLive, setJustLive] = useState(false);
+  useEffect(() => {
+    if (was.current !== d.status && d.status === "serving" && was.current !== "serving") setJustLive(true);
+    was.current = d.status;
+  }, [d.status]);
+  const service = d.kind === "service";
+  if (justLive && d.status === "serving")
+    return (
+      <Notice tone="ok" title={service ? "Your app is live" : "It's running"} action={
+        <div className="flex items-center gap-2">
+          {d.url && <Button size="sm" asChild><a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a></Button>}
+          <Button size="sm" variant="ghost" onClick={() => setJustLive(false)}>Dismiss</Button>
+        </div>
+      }>
+        {d.url ? <>Anyone can open it at <span className="font-mono text-[12.5px]">{d.url.replace(/^https?:\/\//, "")}</span>.</> : "Its first copy started."}
+      </Notice>
+    );
+  const on = ["building", "waiting", "starting", "retrying"].includes(d.status);
+  if (!on) return null;
+  const steps: [string, string][] = [
+    ...(d.source ? [["building", "Build"] as [string, string]] : []),
+    ["waiting", "Find a machine"],
+    ["starting", "Start"],
+    ["serving", service ? "Live" : "Running"],
+  ];
+  const at = d.status === "retrying" ? "starting" : d.status;
+  const now = Math.max(0, steps.findIndex(([k]) => k === at));
+  const machine = d.copies.find((c) => c.role === "primary" && c.state !== "stopped")?.machine;
+  const words: Record<string, string> = {
+    building: "Turning your code into an image. This usually takes one to three minutes; the build log is below.",
+    waiting: "Waiting for a machine with room for this size. It starts by itself as soon as one has room.",
+    starting: `Downloading the image and starting your app${machine ? ` on ${machine}` : ""}. This takes a few seconds to a minute.`,
+    retrying: "It didn't start on the first try, so Meshly is trying again. The logs tab shows what the app printed.",
+  };
+  return (
+    <Card aria-live="polite">
+      <div className="flex flex-col gap-4 p-5">
+        <ol className="flex items-center gap-2" aria-label="Progress">
+          {steps.map(([k, label], i) => {
+            const done = i < now, current = i === now;
+            return (
+              <li key={k} className="flex min-w-0 flex-1 items-center gap-2" aria-current={current ? "step" : undefined}>
+                <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tnum",
+                  done && "border-accent bg-accent text-primary-fg",
+                  current && (d.status === "retrying" ? "border-warn text-warn-fg" : "border-accent text-accent"),
+                  !done && !current && "border-border-strong text-fg-4")}>
+                  {done ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> : current ? <span className="size-2 animate-pulse rounded-full bg-current motion-reduce:animate-none" aria-hidden /> : i + 1}
+                </span>
+                <span className={cn("truncate text-sm", current ? "font-medium text-fg" : done ? "text-fg-2" : "text-fg-3")}>{label}</span>
+                {i < steps.length - 1 && <span className={cn("h-px min-w-4 flex-1", done ? "bg-accent" : "bg-border")} aria-hidden />}
+              </li>
+            );
+          })}
+        </ol>
+        <p className="text-sm text-fg-2">{words[d.status]}</p>
+      </div>
+    </Card>
   );
 }
 
@@ -569,6 +663,26 @@ const knownPorts: Record<number, string> = {
 
 const wizardSteps = ["Basics", "Size & reliability", "Environment", "Review"];
 
+// Starter apps: public images built for x86 that serve a web page on their
+// port, so someone new can see an app go live without knowing an image name.
+export interface Starter { key: string; title: string; description: string; image: string; port: number }
+export const starters: Starter[] = [
+  { key: "hello", title: "Hello world", description: "A tiny page that echoes the request it got.", image: "docker.io/traefik/whoami:v1.10", port: 80 },
+  { key: "nginx", title: "Nginx", description: "The web server's welcome page.", image: "docker.io/library/nginx:1.27", port: 80 },
+  { key: "httpbin", title: "httpbin", description: "An HTTP request and response tester.", image: "docker.io/kennethreitz/httpbin:latest", port: 80 },
+];
+// An app's address must be unique, so a starter's name gets a short suffix.
+const suffix = () => Math.random().toString(36).slice(2, 6).replace(/^[0-9]/, "a");
+
+// nameFrom turns an image or a repository into a valid app name, so the name
+// is filled in until its owner types one: "ghcr.io/you/my_api:v2" → "my-api".
+export function nameFrom(source: string): string {
+  const last = source.trim().replace(/\.git\/?$/, "").replace(/\/+$/, "").split("/").pop() ?? "";
+  const bare = last.split("@")[0].split(":")[0].toLowerCase();
+  const clean = bare.replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").replace(/-+/g, "-").slice(0, 30).replace(/-+$/, "");
+  return clean;
+}
+
 // What the import page hands over when one app is imported on its own.
 export interface Imported {
   name: string;
@@ -593,20 +707,38 @@ export function DeployNew() {
   const { me } = useSession();
   const { target, targetName } = useCloud();
   const nav = useNavigate();
-  const arrived = useLocation().state as { imported?: Imported; manual?: boolean } | null;
+  const loc = useLocation();
+  const arrived = loc.state as { imported?: Imported; manual?: boolean; starter?: string } | null;
   const imported = arrived?.imported;
   const byHand = !!arrived?.manual;
-  const [step, setStep] = useState(1);
-  const [name, setName] = useState(imported?.name ?? "");
+  // A starter picked on the Deployments page arrives filled in, at the review.
+  // or from a link: /deploy/new?starter=hello
+  const starter = starters.find((x) => x.key === (arrived?.starter ?? new URLSearchParams(loc.search).get("starter")));
+  const [step, setStep] = useState(starter ? 4 : 1);
+  const [name, setNameRaw] = useState(imported?.name ?? (starter ? `${starter.key}-${suffix()}` : ""));
+  // The name follows the image or repository until its owner types one.
+  const nameTyped = useRef(!!imported || !!starter);
+  const setName = (v: string) => { nameTyped.current = true; setNameRaw(v); };
   const [from, setFrom] = useState<"image" | "github">(imported || byHand ? "github" : "image");
-  const [image, setImage] = useState("");
+  // An image can arrive from a link too (the landing page's box): /deploy/new?image=…
+  const [image, setImage] = useState(starter?.image ?? new URLSearchParams(loc.search).get("image") ?? "");
   const [repo, setRepo] = useState(imported?.repo ?? "");
   const [branch, setBranch] = useState(imported?.branch ?? "");
   const [folder, setFolder] = useState(imported?.folder ?? "");
   const [buildCmd, setBuildCmd] = useState(imported?.buildCmd ?? "");
   const [startCmd, setStartCmd] = useState(imported?.startCmd ?? "");
-  const [port, setPort] = useState(imported?.port ?? (byHand ? 8080 : 80));
+  const [port, setPort] = useState(imported?.port ?? starter?.port ?? (byHand ? 8080 : 80));
   const github = from === "github";
+  useEffect(() => {
+    if (nameTyped.current) return;
+    setNameRaw(nameFrom(github ? repo : image));
+  }, [github, repo, image]);
+  // Fill in a starter from the Basics step.
+  const useStarter = (x: Starter) => {
+    setImage(x.image); setPort(x.port); setFilled(x.port); portTyped.current = false;
+    if (!nameTyped.current || !name) { setNameRaw(`${x.key}-${suffix()}`); nameTyped.current = true; }
+    setErr("");
+  };
   // What the image says about itself, read from its registry as it is typed:
   // the port its app listens on (EXPOSE) and whether it runs on our machines.
   const [inspected, setInspected] = useState<ImageInspect | null>(null);
@@ -658,7 +790,7 @@ export function DeployNew() {
   const [size, setSize] = useState(imported?.size ?? "small");
   const [customCores, setCustomCores] = useState(0.5);
   const [customMem, setCustomMem] = useState(768);
-  const [mode, setMode] = useState<"spot" | "standby" | "active">(imported?.mode ?? "standby");
+  const [mode, setMode] = useState<"spot" | "standby" | "active">(imported?.mode ?? (starter ? "spot" : "standby"));
   const [replicas, setReplicas] = useState(imported?.replicas ?? 2);
   const [env, setEnv] = useState<[string, string][]>(imported?.env.length ? imported.env : [["", ""]]);
   const [secrets, setSecrets] = useState<SecretRow[]>(imported?.secrets.map(([n, value]) => ({ ...blankSecret(false), name: n, value, suggested: true })) ?? []);
@@ -701,7 +833,7 @@ export function DeployNew() {
   // An app from source listens on $PORT, so a PORT of its own is where it gets traffic.
   const appPort = github && envObj.PORT?.trim() ? envObj.PORT.trim() : port;
   // A new step moves focus to its content, so keyboard and screen reader
-  // users start at the top of it (not on first load: the name field has it).
+  // users start at the top of it (not on first load: the first field has it).
   const head = useRef<HTMLDivElement>(null);
   const shown = useRef(step);
   useEffect(() => {
@@ -733,6 +865,15 @@ export function DeployNew() {
       if (problem) return problem;
     }
     return "";
+  };
+  // Skip the remaining steps and keep their defaults: each is still checked,
+  // and the first with a problem opens instead.
+  const toReview = () => {
+    for (let s = step; s < 4; s++) {
+      const problem = validate(s);
+      if (problem) { setStep(s); setErr(problem); return; }
+    }
+    setErr(""); setStep(4);
   };
   const next = (e: FormEvent) => {
     e.preventDefault();
@@ -790,7 +931,7 @@ export function DeployNew() {
                       className={cn("flex items-center gap-2 rounded-sm text-sm", now ? "font-medium text-fg" : done ? "text-fg-2 hover:text-fg" : "text-fg-3")}
                       aria-current={now ? "step" : undefined}
                     >
-                      <span className={cn("flex size-5 items-center justify-center rounded-full border text-xs font-medium tnum", now && "border-primary bg-primary text-primary-fg", done && "border-border-strong bg-surface-2 text-fg-2", !now && !done && "border-border-strong text-fg-3")}>
+                      <span className={cn("flex size-5 items-center justify-center rounded-full border text-xs font-medium tnum", now && "border-accent bg-accent text-primary-fg", done && "border-border-strong bg-surface-2 text-fg-2", !now && !done && "border-border-strong text-fg-3")}>
                         {done ? <Check className="size-3" strokeWidth={2.5} aria-hidden /> : n}
                       </span>
                       {s}
@@ -802,9 +943,6 @@ export function DeployNew() {
             <div ref={head} tabIndex={-1} className="flex flex-col gap-6 p-5 outline-none sm:p-6">
               {step === 1 && (
                 <>
-                  <Field label="Name" htmlFor="name" hint={<>Becomes the address: <span className="font-mono text-[12.5px] text-fg-2">{url}</span></>}>
-                    <Input id="name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoFocus autoComplete="off" spellCheck={false} />
-                  </Field>
                   {me?.builds && (
                     <Field label="Deploy from">
                       <Segmented label="Deploy from" value={from} onChange={(v) => {
@@ -820,7 +958,7 @@ export function DeployNew() {
                     <>
                       {imported && <Notice>Found by reading the repository: {imported.framework}{imported.folder ? `, in ${imported.folder}/` : ""}. Change anything that looks wrong.</Notice>}
                       <Field label="Repository" htmlFor="repo" hint="A GitHub repository: public, or private once you have connected GitHub on the import page. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
-                        <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                        <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
                       </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Branch" htmlFor="branch" hint="Empty: the repository's default branch.">
@@ -846,12 +984,23 @@ export function DeployNew() {
                   ) : (
                     <>
                       <Field label="Container image" htmlFor="image" hint="Any public image built for x86 (amd64), e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
-                        <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                        <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
                       </Field>
+                      {!image.trim() && (
+                        <div className="-mt-3 flex flex-wrap items-center gap-2 text-sm text-fg-3">
+                          <span>Or try one:</span>
+                          {starters.map((x) => (
+                            <Button key={x.key} size="sm" variant="secondary" onClick={() => useStarter(x)} title={x.image}>{x.title}</Button>
+                          ))}
+                        </div>
+                      )}
                       {cantRun && <Notice tone="bad" title="This image can't run here">{cantRun}</Notice>}
                       {inspected?.image === wanted && !inspected.checked && inspected.note && <Notice>{inspected.note}</Notice>}
                     </>
                   )}
+                  <Field label="Name" htmlFor="name" hint={<>{!nameTyped.current && name ? "Filled in from the " + (github ? "repository" : "image") + ". " : ""}Becomes the address: <span className="font-mono text-[12.5px] text-fg-2">{url}</span></>}>
+                    <Input id="name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoComplete="off" spellCheck={false} />
+                  </Field>
                   <Field label="Port" htmlFor="port" hint={portHint}>
                     <Input id="port" type="number" inputMode="numeric" value={port} onChange={(e) => { portTyped.current = true; setPort(+e.target.value); }} className="max-w-36 tnum" />
                   </Field>
@@ -960,6 +1109,9 @@ export function DeployNew() {
                   </div>
                 </div>
               )}
+              {step === 4 && starter && image === starter.image && (
+                <Notice title={`${starter.title}, ready to deploy`}>{starter.description} The defaults are filled in: press Create deployment, or go back to change anything.</Notice>
+              )}
               {step === 4 && (
                 <Details
                   items={[
@@ -1002,9 +1154,12 @@ export function DeployNew() {
             </div>
             <CardFooter>
               {step > 1 ? <Button variant="secondary" onClick={() => { setErr(""); setStep(step - 1); }}>Back</Button> : <span />}
-              <Button type="submit" loading={busy}>
-                {step < 4 ? <>Continue<ArrowRight /></> : "Create deployment"}
-              </Button>
+              <div className="flex items-center gap-2">
+                {step < 4 && <Button variant="ghost" onClick={toReview} title="Keep the defaults for the remaining steps">Skip to review</Button>}
+                <Button type="submit" loading={busy}>
+                  {step < 4 ? <>Continue<ArrowRight /></> : "Create deployment"}
+                </Button>
+              </div>
             </CardFooter>
           </form>
         </Card>
@@ -1170,7 +1325,8 @@ export function DeploymentPage() {
           <>
             {canRedeploy && <RedeployButton d={d} />}
             {d.url && (
-              <Button asChild>
+              // Blue only once it serves: before that the address answers with an error.
+              <Button asChild variant={d.status === "serving" ? "primary" : "secondary"}>
                 <a href={d.url} target="_blank" rel="noreferrer">Visit<ExternalLink /></a>
               </Button>
             )}
@@ -1178,6 +1334,7 @@ export function DeploymentPage() {
         )}
       />
       {d.detail && <Notice tone={tone === "bad" ? "bad" : tone === "warn" || d.update_error ? "warn" : "info"}>{d.detail}</Notice>}
+      <LaunchProgress d={d} />
       <PortCheck d={d} onChanged={dep.reload} />
       {warnings.map((w) => (
         <Notice key={w} tone="warn" title="Check the port" action={

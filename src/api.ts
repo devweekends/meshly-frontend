@@ -657,6 +657,7 @@ export const vpsDomainCalls = (vps: string, port: number): DomainCalls => ({
 export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
 
 export interface VPS {
+  id: string;
   name: string;
   image: string;
   image_label: string;
@@ -682,12 +683,17 @@ export interface VPS {
   reachable: boolean; // a terminal or SSH session can open now
   host_key?: string;
   disk_mb: number;
+  private_ip?: string; // on its private network, while that is on (decision 0044)
+  public_ip?: string; // its own public address
+  delete_protection: boolean; // it can't be deleted until this is off
+  firewall_on: boolean; // its public address lets in only what its rules allow (decision 0045)
   copies: VPSCopies;
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
   snapshots?: VPSSnapshots; // its page only (decision 0039)
   network?: VPSNetwork; // its page only (decision 0044)
-  ssh?: { command: string; config: string; known_host: string; keys: number };
+  firewall?: VPSFirewall; // its page only (decision 0045)
+  ssh?: { command: string; config: string; known_host: string; keys: number; authorized_keys?: string };
   events?: { at: number; what: string }[];
 }
 
@@ -713,6 +719,24 @@ export interface VPSNetwork {
   machine_can: boolean; // its machine's agent can make its tunnel
   free_ips: number; // public addresses it could take now
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// A VPS's firewall (internal/cp/vpsfirewall.go, decision 0045): a cloud's
+// security group for its public address. Off, everything sent there reaches
+// it; on, only what its rules let in, checked on its gateway. Answers to its
+// own connections, and its owner's other VPSs, always get in.
+export interface FirewallRule {
+  proto: "tcp" | "udp" | "icmp"; // icmp: ping
+  ports?: string; // tcp and udp: "22" or "8000-8100"
+  from?: string; // an IPv4 address or CIDR range; empty: anywhere
+  note?: string;
+}
+
+export interface VPSFirewall {
+  on: boolean;
+  rules: FirewallRule[];
+  max: number;
+  applies: boolean; // it has a public address for the rules to guard
 }
 
 // Meshly's gateways (internal/cp/gateways.go, decision 0044), for the

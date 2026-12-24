@@ -12,6 +12,7 @@ import {
   Cpu,
   Download,
   Gauge,
+  GitBranch,
   Globe,
   KeyRound,
   Laptop,
@@ -26,8 +27,8 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { useContext, useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import desktopDark from "../assets/landing/desktop-dark.webp";
 import desktopLight from "../assets/landing/desktop-light.webp";
 import { Dither } from "../components/dither";
@@ -48,7 +49,7 @@ export function Container({ className, children, style }: { className?: string; 
 }
 
 export function Eyebrow({ children }: { children: ReactNode }) {
-  return <p className="text-sm font-semibold text-primary">{children}</p>;
+  return <p className="text-sm font-semibold text-accent">{children}</p>;
 }
 
 function SectionHead({ eyebrow, title, children, center }: { eyebrow: string; title: ReactNode; children?: ReactNode; center?: boolean }) {
@@ -140,40 +141,94 @@ export function Nav() {
 
 function Hero() {
   return (
-    <section className="relative overflow-hidden border-b border-border">
+    <section className="relative isolate overflow-hidden border-b border-border">
       <div aria-hidden className="hero-grid absolute inset-0 -z-10" />
-      <Container className="grid items-center gap-12 pb-16 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:pb-24">
-        <div className="flex flex-col items-start">
-          <a href="#organizations" className="rise group inline-flex items-center gap-2 rounded-full border border-border bg-surface py-1 pl-1 pr-3 text-xs font-medium text-fg-2 shadow-xs hover:border-border-strong" style={{ ["--d" as string]: "0ms" }}>
-            <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-fg">New</span>
-            Private clouds on your own servers
-            <ArrowRight className="size-3 text-fg-3 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
-          </a>
-          <h1 className="rise mt-6 max-w-[16ch] font-display text-[42px] font-bold leading-[1.05] tracking-[-0.035em] sm:text-[60px]" style={{ ["--d" as string]: "60ms" }}>
-            A cloud made of the computers you already have
-          </h1>
-          <p className="rise mt-6 max-w-[54ch] text-lg text-fg-2 sm:text-xl sm:leading-8" style={{ ["--d" as string]: "110ms" }}>
-            Deploy any container image and get a public URL. It runs on laptops and servers people share with the community, or on your organization's own servers.
-          </p>
-          <div className="rise mt-8 flex flex-wrap gap-2.5" style={{ ["--d" as string]: "150ms" }}>
-            <Button size="lg" className="px-4" asChild>
-              <Link to="/signup">Start deploying for free<ArrowRight /></Link>
-            </Button>
-            <Button size="lg" variant="secondary" className="px-4" asChild>
-              <a href="#share"><Laptop />Share a machine</a>
-            </Button>
-          </div>
-          <p className="rise mt-5 max-w-[56ch] text-sm text-fg-3" style={{ ["--d" as string]: "180ms" }}>
-            500 free credits for every new community account: a small app with a warm standby runs for about 6½ hours.
-          </p>
+      {/* Fields of Meshly-blue dots at the sides, as on a context map. */}
+      <Dither className="absolute -left-[12%] top-[8%] -z-10 hidden h-[80%] w-[34%] [mask-image:radial-gradient(ellipse_at_center,#000_35%,transparent_70%)] md:block" />
+      <Dither className="absolute -right-[12%] top-[8%] -z-10 hidden h-[80%] w-[34%] -scale-x-100 [mask-image:radial-gradient(ellipse_at_center,#000_35%,transparent_70%)] md:block" />
+      <Container className="flex flex-col items-center pb-16 pt-16 text-center sm:pt-24 lg:pb-24">
+        <a href="#organizations" className="rise group inline-flex items-center gap-2 rounded-full border border-border bg-surface py-1 pl-1 pr-3 text-xs font-medium text-fg-2 shadow-xs hover:border-border-strong" style={{ ["--d" as string]: "0ms" }}>
+          <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white">New</span>
+          Private clouds on your own servers
+          <ArrowRight className="size-3 text-fg-3 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+        </a>
+        <h1 className="rise mt-6 max-w-[18ch] font-display text-[42px] font-medium leading-[1.06] tracking-[-0.03em] sm:text-[64px]" style={{ ["--d" as string]: "60ms" }}>
+          A cloud made of the computers you already have
+        </h1>
+        <p className="rise mt-6 max-w-[58ch] text-lg text-fg-2 sm:text-xl sm:leading-8" style={{ ["--d" as string]: "110ms" }}>
+          Deploy any container image and get a public URL. It runs on laptops and servers people share with the community, or on your organization's own servers.
+        </p>
+        <div className="rise mt-8 flex flex-wrap justify-center gap-2.5" style={{ ["--d" as string]: "150ms" }}>
+          <Button size="lg" className="px-5" asChild>
+            <Link to="/signup">Start deploying for free</Link>
+          </Button>
+          <Button size="lg" variant="secondary" className="px-5" asChild>
+            <a href="#share"><Laptop />Share a machine</a>
+          </Button>
         </div>
-        <div className="rise relative" style={{ ["--d" as string]: "220ms" }}>
-          <Dither className="absolute -inset-x-16 -inset-y-12 -z-10 h-[calc(100%+96px)] w-[calc(100%+128px)] [mask-image:radial-gradient(ellipse_at_center,#000_35%,transparent_72%)]" />
-          <NetworkArt />
+        <div className="rise mt-12 w-full max-w-3xl text-left" style={{ ["--d" as string]: "190ms" }}>
+          <TryBox />
         </div>
+        <p className="rise mt-6 max-w-[56ch] text-sm text-fg-3" style={{ ["--d" as string]: "220ms" }}>
+          500 free credits for every new community account: a small app with a warm standby runs for about 6½ hours.
+        </p>
       </Container>
       <Facts />
     </section>
+  );
+}
+
+// TryBox: the first step, right on the landing page: paste an image or a
+// repository and go (signing up on the way), or copy the command that shares
+// a computer. In the brand frame, like the search box on context.dev.
+function TryBox() {
+  const [tab, setTab] = useState<"image" | "github" | "share">("image");
+  const [value, setValue] = useState("");
+  const nav = useNavigate();
+  const tabs: [typeof tab, string, LucideIcon][] = [["image", "Deploy an image", Boxes], ["github", "Import from GitHub", GitBranch], ["share", "Share a machine", Laptop]];
+  const share = `curl -fsSL ${location.origin}/install.sh | sh`;
+  const [copied, setCopied] = useState(false);
+  const go = (e: FormEvent) => {
+    e.preventDefault();
+    const v = value.trim();
+    if (tab === "image") nav(`/deploy/new${v ? `?image=${encodeURIComponent(v)}` : "?starter=hello"}`);
+    else if (tab === "github") nav(`/deploy/import${v ? `?repo=${encodeURIComponent(v)}` : ""}`);
+  };
+  const copy = () => { navigator.clipboard?.writeText(share).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); };
+  return (
+    <div className="brand-frame">
+      <form onSubmit={go} className="flex flex-col gap-3 bg-surface p-3 shadow-sm">
+        <div role="tablist" aria-label="What to do" className="flex w-fit flex-wrap gap-1 rounded-lg bg-surface-2 p-1">
+          {tabs.map(([k, label, Icon]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setValue(""); }}
+              className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors", tab === k ? "bg-surface font-medium text-fg shadow-xs" : "text-fg-3 hover:text-fg")}>
+              <Icon className={cn("size-4", tab === k ? "text-accent" : "")} aria-hidden />{label}
+            </button>
+          ))}
+        </div>
+        {tab === "share" ? (
+          <div className="flex items-center gap-3 px-2 py-1.5">
+            <SquareTerminal className="size-5 shrink-0 text-fg-4" aria-hidden />
+            <code className="min-w-0 flex-1 truncate font-mono text-[14px] text-fg">{share}</code>
+            <button type="button" onClick={copy} className="flex h-11 shrink-0 items-center rounded-lg bg-accent px-4 text-sm font-medium text-white hover:opacity-90">{copied ? "Copied" : "Copy"}</button>
+          </div>
+        ) : (
+          <label className="flex items-center gap-3 px-2 py-1.5">
+            <Globe className="size-5 shrink-0 text-fg-4" aria-hidden />
+            <input value={value} onChange={(e) => setValue(e.target.value)} spellCheck={false} autoComplete="off"
+              aria-label={tab === "image" ? "Container image" : "GitHub repository"}
+              placeholder={tab === "image" ? "docker.io/library/nginx:1.27" : "https://github.com/you/app"}
+              className="min-w-0 flex-1 bg-transparent font-mono text-[15px] text-fg outline-none placeholder:text-fg-4" />
+            <button type="submit" aria-label={tab === "image" ? "Deploy it" : "Import it"} className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-accent text-white hover:opacity-90">
+              <ArrowRight className="size-5" aria-hidden />
+            </button>
+          </label>
+        )}
+        <p className="px-2 pb-1 text-xs text-fg-3">
+          {tab === "image" ? "Any public image built for x86. Empty? You get a sample app." : tab === "github" ? "Public, or private once you connect GitHub. Its Dockerfile, or the framework, is worked out for you." : <>Linux with systemd. Windows and Macs use the <Link to="/download" className="link">desktop app</Link>.</>}
+        </p>
+      </form>
+    </div>
   );
 }
 
@@ -192,7 +247,7 @@ function NetworkArt() {
   return (
     <div className="relative mx-auto aspect-[530/440] w-full max-w-[560px]" role="img" aria-label="Laptops and servers join Meshly; an app runs on two of them behind its public address.">
       <svg viewBox="0 0 530 440" className="absolute inset-0 size-full" aria-hidden>
-        <path d={`M ${hub.x} ${hub.y} L ${app.x} ${app.y + 40}`} stroke="var(--primary)" strokeOpacity="0.55" strokeWidth="2" strokeDasharray="6 6" fill="none" className="net-flow" />
+        <path d={`M ${hub.x} ${hub.y} L ${app.x} ${app.y + 40}`} stroke="var(--accent)" strokeOpacity="0.55" strokeWidth="2" strokeDasharray="6 6" fill="none" className="net-flow" />
         {artMachines.map((m) => (
           <path key={m.name} d={`M ${hub.x} ${hub.y} C ${hub.x} ${(hub.y + m.y) / 2}, ${m.x} ${(hub.y + m.y) / 2 - 20}, ${m.x} ${m.y - 26}`}
             stroke="var(--fg-4)" strokeWidth="1.5" fill="none" strokeDasharray="4 5" className="net-flow" />
@@ -211,7 +266,7 @@ function NetworkArt() {
       </div>
       {/* Meshly: the network in the middle. */}
       <div className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(hub.x / 530) * 100}%`, top: `${(hub.y / 440) * 100}%` }}>
-        <div className="flex items-center gap-2.5 rounded-full border border-primary/30 bg-surface py-2 pl-2 pr-4 shadow-lg ring-4 ring-primary/10">
+        <div className="flex items-center gap-2.5 rounded-full border border-accent/30 bg-surface py-2 pl-2 pr-4 shadow-lg ring-4 ring-accent/10">
           <span className="flex size-8 items-center justify-center rounded-full bg-accent-soft"><Logo className="size-5" /></span>
           <span className="flex flex-col leading-tight">
             <span className="text-sm font-semibold">Meshly</span>
@@ -222,7 +277,7 @@ function NetworkArt() {
       {artMachines.map((m, i) => (
         <div key={m.name} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(m.x / 530) * 100}%`, top: `${(m.y / 440) * 100}%` }}>
           <div className="flex flex-col items-center gap-1.5">
-            <span className={cn("relative flex size-11 items-center justify-center rounded-lg border bg-surface shadow-sm", i === 1 || i === 2 ? "border-primary/40 text-primary" : "border-border text-fg-2")}>
+            <span className={cn("relative flex size-11 items-center justify-center rounded-lg border bg-surface shadow-sm", i === 1 || i === 2 ? "border-accent/40 text-accent" : "border-border text-fg-2")}>
               <m.icon className="size-5" aria-hidden />
               <span className={cn("absolute -right-1 -top-1 size-2.5 rounded-full ring-2 ring-bg", i === 1 ? "bg-ok" : i === 2 ? "bg-info" : "bg-neutral")} aria-hidden />
             </span>
@@ -274,7 +329,7 @@ function HeroPreview() {
           <div className="flex min-w-0 flex-1 flex-col">
             <div className="flex h-12 items-center gap-2 border-b border-border px-5 text-[12px]">
               <span className="text-fg-3">Community cloud</span><span className="text-fg-4">/</span><span className="font-medium">Deployments</span>
-              <span className="ml-auto flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-medium text-primary-fg"><Plus className="size-3" />Add</span>
+              <span className="ml-auto flex h-7 items-center gap-1 rounded-full bg-fg px-3 text-[11px] font-medium text-bg"><Plus className="size-3" />Add</span>
               <span className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-[11px] text-fg-2"><Coins className="size-3" />500</span>
             </div>
             <div className="flex gap-5 p-5">
@@ -327,7 +382,7 @@ function Facts() {
           {facts.map(([n, l], i) => (
             <div key={n} className={cn("flex flex-col gap-2 py-8 pr-6", i > 0 && "lg:border-l lg:border-border lg:pl-8", i % 2 === 1 && "max-lg:border-l max-lg:border-border max-lg:pl-6", i > 1 && "max-lg:border-t max-lg:border-border")}>
               <dt className="order-2 text-sm text-fg-3">{l}</dt>
-              <dd className="order-1 font-display text-[38px] font-bold leading-none tracking-[-0.03em] text-primary">{n}</dd>
+              <dd className="order-1 font-display text-[38px] font-bold leading-none tracking-[-0.03em] text-accent">{n}</dd>
             </div>
           ))}
         </dl>
@@ -493,11 +548,17 @@ function HowItWorks() {
     },
   ];
   return (
-    <section id="how" className="scroll-mt-20 border-y border-border bg-surface-2/60 py-24 sm:py-32">
+    <section id="how" className="relative isolate scroll-mt-20 border-y border-border bg-surface-2/60 py-24 sm:py-32">
       <Container className="flex flex-col gap-14">
-        <SectionHead eyebrow="How it works" title="From a spare machine to a live app in three steps">
-          The same platform serves both sides: people who share capacity, and people who deploy on it.
-        </SectionHead>
+        <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <SectionHead eyebrow="How it works" title="From a spare machine to a live app in three steps">
+            The same platform serves both sides: people who share capacity, and people who deploy on it.
+          </SectionHead>
+          <div className="relative">
+            <Dither className="absolute -inset-8 -z-10 h-[calc(100%+64px)] w-[calc(100%+64px)] [mask-image:radial-gradient(ellipse_at_center,#000_30%,transparent_70%)]" />
+            <NetworkArt />
+          </div>
+        </div>
         <ol className="grid gap-6 lg:grid-cols-3">
           {steps.map((s, i) => (
             <li key={s.title} className="relative flex flex-col gap-5 rounded-2xl border border-border bg-bg p-6 shadow-xs">
@@ -615,7 +676,7 @@ function Reliability() {
           <SectionHead eyebrow="Reliability" title="Pick how much downtime you can live with">
             Machines in a community cloud come and go. Every app picks a mode for that, and every failover is recorded: which machine was lost, where the app went, and how long it took to serve again.
           </SectionHead>
-          <div className="flex flex-col gap-2 border-l-2 border-primary pl-5">
+          <div className="flex flex-col gap-2 border-l-2 border-accent pl-5">
             <span className="whitespace-nowrap font-display text-5xl font-semibold tracking-[-0.05em]">~17 s</span>
             <span className="max-w-[44ch] text-sm text-fg-3">Back to serving after an abrupt machine loss, in standby mode: 15 s to be sure the machine is gone, then about 1 s. Measured, not estimated.</span>
           </div>
@@ -804,7 +865,7 @@ function FinalCta() {
   return (
     <section className="py-20 sm:py-24">
       <Container>
-        <div className="relative overflow-hidden rounded-2xl bg-primary px-6 py-14 text-primary-fg sm:px-14 sm:py-16">
+        <div className="relative overflow-hidden rounded-2xl bg-accent px-6 py-14 text-white sm:px-14 sm:py-16">
           <div aria-hidden className="absolute inset-0 opacity-[0.12] [background-image:linear-gradient(to_right,#fff_1px,transparent_1px),linear-gradient(to_bottom,#fff_1px,transparent_1px)] [background-size:48px_48px] [mask-image:linear-gradient(to_left,#000,transparent_70%)]" />
           <div className="relative flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-col gap-3">
