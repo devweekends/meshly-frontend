@@ -154,6 +154,9 @@ export interface Capacity {
   busy_pct: number;
   runtime_error?: string;
   earned: number;
+  sandboxes?: boolean; // its guest agent can run agent sandboxes
+  sandbox_trusted?: boolean; // the platform's admin trusts it with them (Sandboxes > Machines)
+  sandbox_count?: number;
 }
 
 export interface JoinInfo {
@@ -445,6 +448,70 @@ export interface Attempt {
   output?: string;
   started?: number;
   ended?: number;
+}
+
+// Agent sandboxes (internal/cp/sandboxes.go, contracts/sandbox-api.yaml):
+// throw-away microVMs people's code starts with a sandbox key.
+export interface SandboxTemplate {
+  name: string;
+  description: string;
+  image: string;
+  packages?: string[];
+}
+
+export interface SandboxInfo {
+  api_url: string;
+  templates: SandboxTemplate[];
+  memory_mb: number[];
+  cpus: number[];
+  default_timeout_seconds: number;
+  max_timeout_seconds: number;
+  max_live: number;
+  machines: number; // trusted machines that can run them now, for this person
+}
+
+export interface SandboxKey {
+  prefix: string;
+  name: string;
+  created: number;
+  last_used?: number;
+  key?: string; // only in the answer that makes it
+}
+
+export type SandboxState = "starting" | "running" | "ended" | "failed";
+
+export interface Sandbox {
+  id: string;
+  template: string;
+  image: string;
+  state: SandboxState;
+  progress?: { step: string; percent?: number; detail?: string };
+  end_reason?: "deleted" | "timeout";
+  memory_mb: number;
+  cpus: number;
+  timeout_seconds: number;
+  created_at: string;
+  expires_at?: string;
+  ended_at?: string;
+  error?: string;
+  metadata?: Record<string, string>;
+  key?: string; // the prefix of the key that made it
+  credits?: number;
+}
+
+// One lab machine on the admin's list (Sandboxes > Machines).
+export interface SandboxMachine {
+  id: string;
+  name: string;
+  status: string;
+  arch: string;
+  org_name?: string;
+  owner?: string;
+  mem_mb: number;
+  can_run: boolean; // its guest agent has the sandbox calls
+  trusted: boolean;
+  live: number;
+  labs_error?: string;
 }
 
 export interface RedeployResult {

@@ -18,6 +18,7 @@ import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { ImportRepo } from "./pages/import";
 import { JobNew, JobPage, JobsHome } from "./pages/jobs";
 import { SSHKeysPage, VPSHome, VPSNew, VPSPage } from "./pages/vps";
+import { SandboxesPage } from "./pages/sandboxes";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
@@ -101,6 +102,7 @@ function App() {
       <Route path="/vps/new" element={<Guard><VPSNew /></Guard>} />
       <Route path="/vps/keys" element={<Guard><SSHKeysPage /></Guard>} />
       <Route path="/vps/:name" element={<Guard><VPSPage /></Guard>} />
+      <Route path="/sandboxes" element={<Guard><SandboxesPage /></Guard>} />
       <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
       <Route path="/account" element={<Guard><AccountPage /></Guard>} />
       <Route path="/activate" element={<Guard><ActivatePage /></Guard>} />

@@ -1,5 +1,6 @@
 import {
   Activity,
+  Bot,
   Boxes,
   Building2,
   CalendarClock,
@@ -45,6 +46,7 @@ export function navGroups(u: Account): [string, NavItem[]][] {
       { to: "/deploy", label: "Deployments", icon: Boxes },
       { to: "/jobs", label: "Jobs", icon: CalendarClock },
       { to: "/vps", label: "VPS", icon: SquareTerminal },
+      { to: "/sandboxes", label: "Sandboxes", icon: Bot },
     ]],
   ];
   if (runsOrg(u))
