@@ -457,6 +457,9 @@ export interface SandboxTemplate {
   description: string;
   image: string;
   packages?: string[];
+  memory_mb: number; // what a sandbox of it gets unless it asks for other
+  min_memory_mb?: number;
+  cpus: number;
 }
 
 export interface SandboxInfo {
@@ -468,6 +471,8 @@ export interface SandboxInfo {
   max_timeout_seconds: number;
   max_live: number;
   machines: number; // trusted machines that can run them now, for this person
+  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0047)
+  max_internet_allow: number;
 }
 
 export interface SandboxKey {
@@ -495,8 +500,17 @@ export interface Sandbox {
   ended_at?: string;
   error?: string;
   metadata?: Record<string, string>;
+  internet?: SandboxInternet; // none: no network at all
   key?: string; // the prefix of the key that made it
   credits?: number;
+}
+
+// A sandbox's internet (decision 0047): the websites it may reach (example.com,
+// *.example.com, or * for all), and the last names its machine's filter turned
+// away, newest last.
+export interface SandboxInternet {
+  allow: string[];
+  blocked?: string[];
 }
 
 // One lab machine on the admin's list (Sandboxes > Machines).
@@ -510,6 +524,7 @@ export interface SandboxMachine {
   mem_mb: number;
   can_run: boolean; // its guest agent has the sandbox calls
   trusted: boolean;
+  internet: boolean; // its owner lets sandboxes reach the internet from it (meshly labs internet on)
   live: number;
   labs_error?: string;
 }
