@@ -465,7 +465,7 @@ export function AdminCapacity() {
             <tbody>
               {list.map((c) => (
                 <Tr key={c.id}>
-                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}{c.sandbox_trusted && <Link to="/sandboxes" className="rounded-full"><Tag>Sandboxes{c.sandbox_count ? ` · ${c.sandbox_count}` : ""}</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
                   <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
                   <Td className="text-fg-2">{c.org_name || "Community"}</Td>
                   <Td>
