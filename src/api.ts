@@ -154,6 +154,9 @@ export interface Capacity {
   busy_pct: number;
   runtime_error?: string;
   earned: number;
+  sandboxes?: boolean; // its guest agent can run agent sandboxes
+  sandbox_trusted?: boolean; // the platform's admin trusts it with them (Sandboxes > Machines)
+  sandbox_count?: number;
 }
 
 export interface JoinInfo {
@@ -447,6 +450,85 @@ export interface Attempt {
   ended?: number;
 }
 
+// Agent sandboxes (internal/cp/sandboxes.go, contracts/sandbox-api.yaml):
+// throw-away microVMs people's code starts with a sandbox key.
+export interface SandboxTemplate {
+  name: string;
+  description: string;
+  image: string;
+  packages?: string[];
+  memory_mb: number; // what a sandbox of it gets unless it asks for other
+  min_memory_mb?: number;
+  cpus: number;
+}
+
+export interface SandboxInfo {
+  api_url: string;
+  templates: SandboxTemplate[];
+  memory_mb: number[];
+  cpus: number[];
+  default_timeout_seconds: number;
+  max_timeout_seconds: number;
+  max_live: number;
+  machines: number; // trusted machines that can run them now, for this person
+  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
+  max_internet_allow: number;
+}
+
+export interface SandboxKey {
+  prefix: string;
+  name: string;
+  created: number;
+  last_used?: number;
+  key?: string; // only in the answer that makes it
+}
+
+export type SandboxState = "starting" | "running" | "ended" | "failed";
+
+export interface Sandbox {
+  id: string;
+  template: string;
+  image: string;
+  state: SandboxState;
+  progress?: { step: string; percent?: number; detail?: string };
+  end_reason?: "deleted" | "timeout";
+  memory_mb: number;
+  cpus: number;
+  timeout_seconds: number;
+  created_at: string;
+  expires_at?: string;
+  ended_at?: string;
+  error?: string;
+  metadata?: Record<string, string>;
+  internet?: SandboxInternet; // none: no network at all
+  key?: string; // the prefix of the key that made it
+  credits?: number;
+}
+
+// A sandbox's internet (decision 0049): the websites it may reach (example.com,
+// *.example.com, or * for all), and the last names its machine's filter turned
+// away, newest last.
+export interface SandboxInternet {
+  allow: string[];
+  blocked?: string[];
+}
+
+// One lab machine on the admin's list (Sandboxes > Machines).
+export interface SandboxMachine {
+  id: string;
+  name: string;
+  status: string;
+  arch: string;
+  org_name?: string;
+  owner?: string;
+  mem_mb: number;
+  can_run: boolean; // its guest agent has the sandbox calls
+  trusted: boolean;
+  internet: boolean; // its owner lets sandboxes reach the internet from it (meshly labs internet on)
+  live: number;
+  labs_error?: string;
+}
+
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;
@@ -657,6 +739,7 @@ export const vpsDomainCalls = (vps: string, port: number): DomainCalls => ({
 export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
 
 export interface VPS {
+  id: string;
   name: string;
   image: string;
   image_label: string;
@@ -682,12 +765,17 @@ export interface VPS {
   reachable: boolean; // a terminal or SSH session can open now
   host_key?: string;
   disk_mb: number;
+  private_ip?: string; // on its private network, while that is on (decision 0044)
+  public_ip?: string; // its own public address
+  delete_protection: boolean; // it can't be deleted until this is off
+  firewall_on: boolean; // its public address lets in only what its rules allow (decision 0045)
   copies: VPSCopies;
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
   snapshots?: VPSSnapshots; // its page only (decision 0039)
   network?: VPSNetwork; // its page only (decision 0044)
-  ssh?: { command: string; config: string; known_host: string; keys: number };
+  firewall?: VPSFirewall; // its page only (decision 0045)
+  ssh?: { command: string; config: string; known_host: string; keys: number; authorized_keys?: string };
   events?: { at: number; what: string }[];
 }
 
@@ -713,6 +801,24 @@ export interface VPSNetwork {
   machine_can: boolean; // its machine's agent can make its tunnel
   free_ips: number; // public addresses it could take now
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// A VPS's firewall (internal/cp/vpsfirewall.go, decision 0045): a cloud's
+// security group for its public address. Off, everything sent there reaches
+// it; on, only what its rules let in, checked on its gateway. Answers to its
+// own connections, and its owner's other VPSs, always get in.
+export interface FirewallRule {
+  proto: "tcp" | "udp" | "icmp"; // icmp: ping
+  ports?: string; // tcp and udp: "22" or "8000-8100"
+  from?: string; // an IPv4 address or CIDR range; empty: anywhere
+  note?: string;
+}
+
+export interface VPSFirewall {
+  on: boolean;
+  rules: FirewallRule[];
+  max: number;
+  applies: boolean; // it has a public address for the rules to guard
 }
 
 // Meshly's gateways (internal/cp/gateways.go, decision 0044), for the
