@@ -471,7 +471,7 @@ export interface SandboxInfo {
   max_timeout_seconds: number;
   max_live: number;
   machines: number; // trusted machines that can run them now, for this person
-  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0047)
+  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
   max_internet_allow: number;
 }
 
@@ -505,7 +505,7 @@ export interface Sandbox {
   credits?: number;
 }
 
-// A sandbox's internet (decision 0047): the websites it may reach (example.com,
+// A sandbox's internet (decision 0049): the websites it may reach (example.com,
 // *.example.com, or * for all), and the last names its machine's filter turned
 // away, newest last.
 export interface SandboxInternet {

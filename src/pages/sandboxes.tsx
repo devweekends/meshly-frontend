@@ -23,7 +23,7 @@ import { inOrg, useSession } from "../session";
 // AI agent, a notebook, a grader) starts through the sandbox API with a key
 // made here. Each is restored from its template's snapshot in about a second,
 // has no internet unless its code lists the websites it may reach (decision
-// 0047), and ends when its time is up or its code deletes it.
+// 0049), and ends when its time is up or its code deletes it.
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) : undefined);
 
