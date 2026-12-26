@@ -383,7 +383,9 @@ export function VPSPage() {
   const move = async () => {
     const ok = await confirm({
       title: `Move ${name} now?`,
-      description: `It restarts on ${v?.copies.move_to || "another machine"} from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Anything ${v?.machine || "its old machine"} saved after that and hadn't sent stays on its disk there, and is not brought over. Waiting instead loses nothing.`,
+      description: v?.status === "failed"
+        ? `It moves to another machine and starts there. If ${v.machine} saved anything of it, that is sent first: nothing is lost.`
+        : `It restarts on ${v?.copies.move_to || "another machine"} from its newest copy${savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. Anything ${v?.machine || "its old machine"} saved after that and hadn't sent stays on its disk there, and is not brought over. Waiting instead loses nothing.`,
       confirmLabel: "Move now",
     });
     if (!ok) return;
@@ -544,7 +546,14 @@ export function VPSPage() {
             </>
           }>
           Its machine, {v.machine}, is about to be switched off. Then it stops there, sends everything it has saved, and starts on {v.copies.moving_to} from that copy: nothing is lost.
-          Programs inside are told in /run/meshly/metadata.json. If you cancel, it stays on {v.machine}, and moves from its newest copy once that is off.
+          {v.copies.move_copying ? ` Meanwhile ${v.copies.moving_to} copies its disk${v.copies.move_progress ? ` (${v.copies.move_progress})` : ""}, so it is down only for what changed since.` : ""}
+          {" "}Programs inside are told in /run/meshly/metadata.json. If you cancel, it stays on {v.machine}, and moves from its newest copy once that is off.
+        </Notice>
+      ) : v?.copies.moving_to && v.copies.move_copying ? (
+        <Notice tone="info" title={`Moving to ${v.copies.moving_to}: copying its disk first`}
+          action={<Button size="sm" variant="secondary" onClick={cancelMove} disabled={busy === "move"}>Cancel move</Button>}>
+          It keeps running on {v.machine} while {v.copies.moving_to} copies its disk
+          {v.copies.move_progress ? ` (${v.copies.move_progress})` : ""}. Then it stops for a short time, sends what changed since, and starts on {v.copies.moving_to}. Nothing is lost.
         </Notice>
       ) : v?.copies.moving_to ? (
         <Notice tone="info" title={`Moving to ${v.copies.moving_to}`}
@@ -1264,7 +1273,7 @@ function StateNotice({ v, onMove, moving, onSmaller, onStop }: { v: VPS; onMove:
       if (v.copies.continues)
         return <Notice tone="info" title="Continuing from its own disk">{v.machine} keeps its newest disk, so your VPS continues there from it and loses nothing.</Notice>;
       return restoring
-        ? <Notice tone="info" title="Restoring">{v.machine} is bringing back its disk from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}. A big disk can take a few minutes.</Notice>
+        ? <Notice tone="info" title="Restoring">{v.machine} is bringing back its disk from its newest copy{savedAt(v) ? `, saved ${ago(savedAt(v))}` : ""}{v.copies.restoring ? `: ${v.copies.restoring}` : ""}. A big disk can take a while; if it stops, it goes on from where it got to.</Notice>
         : <Notice tone="info" title="Creating">Its machine ({v.machine}) is downloading {v.image_label} and making the VPS. The first time on a machine takes a minute or two.</Notice>;
     case "host_offline": {
       const c = v.copies;
@@ -1290,7 +1299,16 @@ function StateNotice({ v, onMove, moving, onSmaller, onStop }: { v: VPS; onMove:
       );
     }
     case "failed":
-      return <Notice tone="bad" title="It couldn't start">{v.error || "Its machine couldn't start it."} Its machine tries again every minute; Try again asks now.</Notice>;
+      // A failed VPS can move to another machine, losing nothing (O-5 in
+      // the VPS move test of 2026-12-25): from its copy when its machine
+      // saved nothing of it, as a planned move otherwise.
+      return (
+        <Notice tone="bad" title="It couldn't start"
+          action={restoring ? <Button size="sm" variant="secondary" onClick={onMove} disabled={moving}>{moving ? "Moving…" : "Move to another machine"}</Button> : undefined}>
+          {v.error || "Its machine couldn't start it."} Its machine tries again every minute; Try again asks now.
+          {restoring ? " If it keeps failing for 10 minutes and its machine saved nothing of it, it moves to another machine by itself." : ""}
+        </Notice>
+      );
     case "lost":
       return <Notice tone="bad" title="Its machine left the platform">{v.error || "Its disk went with it, and there was no copy to restart from."} Delete it to free its name.</Notice>;
     case "deleting":
