@@ -953,6 +953,12 @@ export interface VPSCopies {
   move_starts_at?: number; // a move that waits until then (its machine's owner is switching it off, decision 0041)
   move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
   machine_online_pct?: number; // how much of its life its machine has been online
+  // A planned move that copies first (decision 0054): its new machine fetches
+  // its disk ahead while it runs on.
+  move_copying?: boolean;
+  move_copied?: number; // the copy the new machine holds in full
+  move_progress?: string; // how far it is with the next, e.g. "420 of 940 MB (45%)"
+  restoring?: string; // while it is made: how far its machine is with restoring its copy
 }
 
 export interface VPSOptions {
