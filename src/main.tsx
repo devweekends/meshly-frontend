@@ -21,7 +21,7 @@ import { SSHKeysPage, VPSHome, VPSNew, VPSPage } from "./pages/vps";
 import { SandboxesPage } from "./pages/sandboxes";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
-import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
+import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminPayments, AdminUsers } from "./pages/admin";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
 import { AdminGateways } from "./pages/gateways";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
@@ -126,6 +126,7 @@ function App() {
       <Route path="/admin/gateways" element={<Guard admin><AdminGateways /></Guard>} />
       <Route path="/admin/deployments" element={<Guard admin><AdminDeployments /></Guard>} />
       <Route path="/admin/leases" element={<Guard admin><AdminLeases /></Guard>} />
+      <Route path="/admin/payments" element={<Guard admin><AdminPayments /></Guard>} />
       <Route path="/admin/usage" element={<Guard admin><UsagePage /></Guard>} />
       <Route path="/admin/failovers" element={<Guard admin><AdminFailovers /></Guard>} />
       <Route path="/admin/users" element={<Guard admin><AdminUsers /></Guard>} />

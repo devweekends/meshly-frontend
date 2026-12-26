@@ -1,8 +1,8 @@
-import { ArrowRight, ArrowUpRight, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Banknote, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, ServerKey, TrendPoint, UserRow } from "../api";
+import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, Payment, ServerKey, TrendPoint, UserRow } from "../api";
 import { CapacityMemory, MemoryBar } from "../components/capacity";
 import { LineChart, Series } from "../components/chart";
 import { BrandFrame, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
@@ -12,7 +12,8 @@ import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { CopyField } from "../components/ui/copy";
-import { Input } from "../components/ui/input";
+import { Dialog } from "../components/ui/dialog";
+import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
@@ -21,6 +22,7 @@ import { ago, cores, credits, day, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn, gradientFor } from "../lib/utils";
 import { orgRoleName, useSession } from "../session";
+import { methodName, paymentStateName } from "./credits";
 import { DeploymentTable, FailoverTable } from "./deploy";
 
 const statuses: CapacityStatus[] = ["promised", "provisioned", "usable", "used", "offline"];
@@ -563,6 +565,7 @@ export function AdminFailovers() {
 export function AdminUsers() {
   const users = usePoll(() => api<UserRow[]>("/api/v1/admin/users"), 15000);
   const { me } = useSession();
+  const [giving, setGiving] = useState<UserRow | null>(null);
   const set = async (u: UserRow, body: Record<string, unknown>, done: string) => {
     try {
       await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
@@ -583,7 +586,7 @@ export function AdminUsers() {
           <EmptyState icon={<Users />} title="Nobody here yet" />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {(users.data ?? []).map((u) => (
                 <Tr key={u.id}>
@@ -604,13 +607,191 @@ export function AdminUsers() {
                   </Td>
                   <Td num>{credits(u.credits.balance)}</Td>
                   <Td className="whitespace-nowrap text-fg-3">{day(u.created)}</Td>
+                  <Td className="text-right">
+                    <Button variant="secondary" size="sm" onClick={() => setGiving(u)}><Plus />Credits</Button>
+                  </Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
         )}
       </Card>
+      <GiveCredits user={giving} onClose={() => setGiving(null)} onDone={users.reload} />
     </>
+  );
+}
+
+// GiveCredits: the admin gives a person credits, or takes some back with a
+// negative amount, saying why; the person sees the reason in their history
+// (decision 0052). A payment they made is a purchase, on the Payments page.
+function GiveCredits({ user, onClose, onDone }: { user: UserRow | null; onClose: () => void; onDone: () => void }) {
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = Number(amount);
+  const close = () => { setAmount(""); setReason(""); setErr(""); onClose(); };
+  const submit = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/users/${user!.id}/credits`, { method: "POST", body: { credits: n, reason: reason.trim() } });
+      toast.success(n > 0 ? `Gave ${user!.name} ${credits(n)} credits` : `Took ${credits(-n)} credits back from ${user!.name}`);
+      onDone();
+      close();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Dialog
+      open={!!user}
+      onOpenChange={(o) => !o && close()}
+      title={`Credits for ${user?.name ?? ""}`}
+      description={`Balance now: ${credits(user?.credits.balance ?? 0)}. A negative number takes credits back.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !n || !Number.isFinite(n) || !reason.trim()}>
+            {busy && <Spinner />}{n < 0 ? "Take back" : "Give"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="Credits" htmlFor="give-amount" hint="Up to 10,000,000 at once.">
+          <Input id="give-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1000" autoFocus />
+        </Field>
+        <Field label="Why" htmlFor="give-reason" hint="They see this in their credit history." error={err}>
+          <Input id="give-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Sorry about Tuesday's outage" />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+type PayAction = "confirm" | "cancel" | "refund";
+
+// AdminPayments: credits people bought (decision 0052). A bank transfer waits
+// here until the money shows in the account: confirming adds the credits and
+// emails a receipt. Money that came after a payment expired or was cancelled
+// can still be confirmed. A refund takes the credits back; the money goes back
+// by hand, the way it came.
+export function AdminPayments() {
+  const [show, setShow] = useState<"waiting" | "all">("waiting");
+  const pays = usePoll(() => api<Payment[]>(`/api/v1/admin/payments?state=${show}`), 15000, [show]);
+  const [act, setAct] = useState<{ p: Payment; action: PayAction } | null>(null);
+  const list = pays.data ?? [];
+  return (
+    <>
+      <PageHeader title="Payments" description="Credits people bought. A bank transfer waits here until you see the money in the account with its reference; confirming adds the credits and emails a receipt." />
+      <Segmented label="Show" value={show} onChange={setShow} options={[["waiting", "Waiting"], ["all", "All"]]} />
+      {pays.error && <Notice tone="bad" title="Could not load payments" onRetry={pays.reload}>{pays.error}</Notice>}
+      <Card>
+        {pays.loading ? (
+          <TableSkeleton rows={4} cols={7} />
+        ) : !list.length ? (
+          <EmptyState icon={<Banknote />} title={show === "waiting" ? "Nothing waiting" : "No payments yet"}
+            description="A payment appears here when someone picks a pack on their Credits page. You get an email when they say they've sent the money." />
+        ) : (
+          <Table>
+            <thead><tr><Th>When</Th><Th>Who</Th><Th num>Credits</Th><Th>Amount</Th><Th>Reference</Th><Th>State</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <tbody>
+              {list.map((p) => (
+                <Tr key={p.id}>
+                  <Td className="whitespace-nowrap text-fg-3" title={when(p.created)}>{stamp(p.created)}</Td>
+                  <Td><PersonCell name={p.name || p.email || "?"} email={p.email ?? ""} /></Td>
+                  <Td num>{credits(p.credits)}</Td>
+                  <Td className="whitespace-nowrap"><Cell2 top={p.amount} sub={methodName(p.method)} /></Td>
+                  <Td><Cell2 top={<span className="font-mono text-[12px]">{p.reference}</span>} sub={p.their_ref ? `Their id: ${p.their_ref}` : undefined} /></Td>
+                  <Td>
+                    <Cell2 top={<StatusBadge s={p.state} label={paymentStateName[p.state]} />}
+                      sub={p.receipt ? `${p.receipt}${p.note ? ` · ${p.note}` : ""}` : p.state === "waiting" && p.claimed ? `Sent ${ago(p.claimed)}` : p.note || undefined} />
+                  </Td>
+                  <Td className="whitespace-nowrap text-right">
+                    {p.state === "paid" ? (
+                      <Button variant="secondary" size="sm" onClick={() => setAct({ p, action: "refund" })}>Refund</Button>
+                    ) : p.state !== "refunded" ? (
+                      <span className="inline-flex gap-2">
+                        <Button size="sm" onClick={() => setAct({ p, action: "confirm" })}><Check />Confirm</Button>
+                        {p.state === "waiting" && <Button variant="ghost" size="sm" onClick={() => setAct({ p, action: "cancel" })}>Cancel</Button>}
+                      </span>
+                    ) : null}
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+      <PaymentAction act={act} onClose={() => setAct(null)} onDone={pays.reload} />
+    </>
+  );
+}
+
+// PaymentAction: confirming, cancelling or refunding one payment, with a note
+// for the records. A refund needs one: why the money went back.
+function PaymentAction({ act, onClose, onDone }: { act: { p: Payment; action: PayAction } | null; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const p = act?.p;
+  const who = p?.name || p?.email || "them";
+  const close = () => { setNote(""); setErr(""); onClose(); };
+  const submit = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/payments/${p!.id}/${act!.action}`, { method: "POST", body: { note: note.trim() } });
+      toast.success(act!.action === "confirm" ? `${who} has ${credits(p!.credits)} more credits` : act!.action === "refund" ? `Refunded: ${credits(p!.credits)} credits taken back` : "Payment cancelled");
+      onDone();
+      close();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const say: Record<PayAction, { title: string; description: string; label: string; hint: string }> = {
+    confirm: {
+      title: `Confirm ${p?.amount ?? ""} from ${who}?`,
+      description: `Only once the money is in the account, with ${p?.reference ?? ""} on the transfer. ${who} gets ${credits(p?.credits ?? 0)} credits and an emailed receipt.`,
+      label: "Confirm payment",
+      hint: "Optional, for your records: where you saw it.",
+    },
+    cancel: {
+      title: "Cancel this payment?",
+      description: "For money that isn't coming. Nothing changes on their balance, and they can start a new one.",
+      label: "Cancel payment",
+      hint: "Optional. They don't see this.",
+    },
+    refund: {
+      title: `Refund ${p?.amount ?? ""} to ${who}?`,
+      description: `This takes the ${credits(p?.credits ?? 0)} credits back and emails ${who}. Send the money back yourself, the way it came.`,
+      label: "Refund",
+      hint: "Required: they see this in their email and their history.",
+    },
+  };
+  const s = act ? say[act.action] : say.confirm;
+  return (
+    <Dialog
+      open={!!act}
+      onOpenChange={(o) => !o && close()}
+      title={s.title}
+      description={s.description}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>Back</Button>
+          <Button variant={act?.action === "confirm" ? "primary" : "danger"} onClick={submit} disabled={busy || (act?.action === "refund" && !note.trim())}>
+            {busy && <Spinner />}{s.label}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Note" htmlFor="pay-note" hint={s.hint} error={err}>
+        <Input id="pay-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder={act?.action === "refund" ? "Bought the wrong pack" : "In Meezan on 26 Dec"} autoFocus />
+      </Field>
+    </Dialog>
   );
 }
 

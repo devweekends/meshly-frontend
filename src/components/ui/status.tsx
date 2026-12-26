@@ -22,6 +22,8 @@ const tones: Record<string, Tone> = {
   pending: "warn", verified: "ok", taken: "bad",
   // VPSs (waiting, running, stopped, failed and lost are above)
   creating: "info", deleting: "neutral", host_offline: "warn",
+  // payments (waiting, cancelled and expired are above)
+  paid: "ok", refunded: "neutral",
 };
 
 // States still on their way somewhere get a soft pulse.

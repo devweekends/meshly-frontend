@@ -71,6 +71,52 @@ export interface Credits {
   earn_per_hour?: number;
 }
 
+// Buying credits (decision 0052): packs, and how each was paid.
+export interface Pack {
+  id: string;
+  credits: number;
+  amount_minor: number;
+  currency: string;
+  label: string; // "PKR 1,000"
+}
+
+export type PaymentState = "waiting" | "paid" | "cancelled" | "expired" | "refunded";
+
+export interface Payment {
+  id: string;
+  method: string; // bank, or a provider's name
+  state: PaymentState;
+  credits: number;
+  amount: string; // "PKR 1,000"
+  amount_minor: number;
+  currency: string;
+  reference: string; // what a bank transfer says
+  their_ref?: string;
+  receipt?: string; // R-000012, once paid
+  note?: string;
+  created: number;
+  claimed?: number; // when they said they sent it
+  paid?: number;
+  ended?: number;
+  email?: string; // the admin's list
+  name?: string;
+}
+
+export interface Payments {
+  packs: Pack[];
+  methods: string[]; // bank first
+  bank: string[]; // the account to pay into, line by line
+  seller: string;
+  payments: Payment[];
+}
+
+// Billing: the stop at zero (decision 0052). Empty while the balance is above zero.
+export interface Billing {
+  out_since?: number; // when the balance reached zero
+  hold_at?: number; // when apps pause and VPSs power off, unless credits come first
+  held_at?: number; // when they did
+}
+
 export interface SizeSpec {
   units: number;
   cpu_milli: number;
@@ -80,6 +126,10 @@ export interface SizeSpec {
 export interface Me {
   user: Account;
   credits: Credits;
+  billing?: Billing; // an older server leaves it out
+  // What keeping things costs in the community cloud, credits an hour (decision 0052):
+  // a VPS disk per GB, on or off; a snapshot per GB it holds; a public address.
+  storage?: { disk_gb_hour: number; snapshot_gb_hour: number; public_ip_hour: number };
   app_url: string;
   public_url: string;
   downloads: Record<string, boolean>;
@@ -228,7 +278,7 @@ export interface Failover {
   app_state?: string; // the app now: active, building, failed, removed or expired
 }
 
-export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "paused" | "done";
 
 // Where an app built from source comes from: a public GitHub repository.
 export interface BuildSource {
@@ -609,6 +659,8 @@ export interface LedgerEntry {
   at: number;
   delta: number;
   reason: string;
+  // What moved it (decision 0052); an older server leaves it out.
+  kind?: "usage" | "earning" | "storage" | "welcome" | "purchase" | "refund" | "grant" | "other";
 }
 
 export interface CloudSummary {

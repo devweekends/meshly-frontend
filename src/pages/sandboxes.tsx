@@ -410,7 +410,7 @@ ${body}${allow.length ? `
         </Tabs>
         <p className="mt-4 text-sm text-fg-3">
           Sizes: {info.memory_mb.map(mem).join(", ")} of memory, {info.cpus.join(" or ")} CPU; each template has its own size unless you say otherwise. Each lives {info.default_timeout_seconds / 60} minutes unless you say otherwise, at most {info.max_timeout_seconds / 60}.
-          {paid && " You pay credits for each minute one runs, by its memory, as for labs; on your organization's own servers it is free."}
+          {paid && " You pay credits for each minute one runs: 1 credit a minute per 256 MB or quarter core, whichever is more. With no credits left, sandboxes end. On your organization's own servers it is free."}
         </p>
       </CardBody>
     </Card>
