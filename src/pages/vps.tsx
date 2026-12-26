@@ -1497,7 +1497,8 @@ function Usage({ v }: { v: VPS }) {
 // cliDownloads are the meshly builds a control plane may hand out, for
 // people's own computers (scripts/package-provider.sh).
 const cliDownloads: [string, string][] = [
-  ["meshly-linux-amd64", "Linux"],
+  ["meshly-linux-amd64", "Linux (x86-64)"],
+  ["meshly-linux-arm64", "Linux (ARM)"],
   ["meshly-macos-arm64", "Mac (Apple chip)"],
   ["meshly-macos-amd64", "Mac (Intel)"],
   ["meshly-windows-amd64.exe", "Windows"],

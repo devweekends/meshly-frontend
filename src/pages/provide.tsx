@@ -160,7 +160,8 @@ export function AddMachine() {
             <CardBody className="flex flex-col gap-3">
               <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sudo sh`} label="Copy install command" />
               <p className="text-sm text-fg-3">
-                Linux on x86-64 with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like. Read it first if you like:{" "}
+                Linux on {me?.downloads["meshly-linux-arm64"] ? "x86-64 or 64-bit ARM" : "x86-64"} with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like.{" "}
+                {me?.downloads["meshly-linux-arm64"] && "An ARM computer gets only apps whose image has an ARM build. "}Read it first if you like:{" "}
                 <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.
               </p>
             </CardBody>
@@ -199,6 +200,8 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 3000);
   const c = caps.data?.find((x) => x.id === capId);
   const joined = !!c && c.status !== "promised";
+  // $(uname -m) picks the server's CPU; a control plane with no ARM build may be too old to know that name.
+  const cli = me?.downloads["meshly-linux-arm64"] ? "meshly-linux-$(uname -m)" : "meshly-linux-amd64";
   return (
     <Card>
       <CardHeader title="Join the server" description="On the server (Linux with Podman), as root." />
@@ -206,7 +209,7 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
         <StepList
           steps={[
             ...(me?.downloads["meshly-linux-amd64"]
-              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/meshly-linux-amd64 -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
+              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/${cli} -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
               : []),
             {
               title: "Run the join command",
