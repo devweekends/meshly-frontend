@@ -2,7 +2,7 @@ import { ArrowRightLeft, Camera, ChevronDown, Gauge, Globe, HardDrive, History, 
 import { FormEvent, lazy, ReactNode, Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot, vpsTerminalURL } from "../api";
 import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -610,7 +610,7 @@ export function VPSPage() {
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
           ) : v.reachable ? (
             <Suspense fallback={<Card><CardBody className="flex items-center gap-2 p-6 text-sm text-fg-3"><Spinner />Loading the terminal…</CardBody></Card>}>
-              <VPSTerminal name={name} />
+              <VPSTerminal id={name} label={`root@${name}`} open={vpsTerminalURL} />
             </Suspense>
           ) : (
             <Card>

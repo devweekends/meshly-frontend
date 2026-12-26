@@ -541,7 +541,7 @@ export interface Sandbox {
   image: string;
   state: SandboxState;
   progress?: { step: string; percent?: number; detail?: string };
-  end_reason?: "deleted" | "timeout";
+  end_reason?: "deleted" | "timeout" | "no_credits";
   memory_mb: number;
   cpus: number;
   timeout_seconds: number;
@@ -553,6 +553,14 @@ export interface Sandbox {
   internet?: SandboxInternet; // none: no network at all
   key?: string; // the prefix of the key that made it
   credits?: number;
+}
+
+// sandboxTerminalURL asks for a single-use address to a root shell in one of
+// the person's running sandboxes (decision 0053). Like a VPS's terminal, it is
+// on the control plane's own host.
+export async function sandboxTerminalURL(id: string, cols: number, rows: number): Promise<string> {
+  const { url } = await api<{ url: string }>(`/api/v1/sandboxes/${encodeURIComponent(id)}/terminals`, { method: "POST", body: { cols, rows } });
+  return url;
 }
 
 // A sandbox's internet (decision 0049): the websites it may reach (example.com,

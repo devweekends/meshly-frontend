@@ -1,7 +1,7 @@
-import { Bot, KeyRound, Plus, Square, Trash2 } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { Bot, KeyRound, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine } from "../api";
+import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, sandboxTerminalURL } from "../api";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
@@ -9,7 +9,7 @@ import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
 import { Dialog } from "../components/ui/dialog";
-import { EmptyState, Notice, TableSkeleton } from "../components/ui/feedback";
+import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { StatusBadge, Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
@@ -23,7 +23,11 @@ import { inOrg, useSession } from "../session";
 // AI agent, a notebook, a grader) starts through the sandbox API with a key
 // made here. Each is restored from its template's snapshot in about a second,
 // has no internet unless its code lists the websites it may reach (decision
-// 0049), and ends when its time is up or its code deletes it.
+// 0049), and ends when its time is up or its code deletes it. Its owner can
+// open a root shell in one that runs (decision 0053).
+
+// The terminal, loaded on its own: only people who open one download xterm.js.
+const SandboxTerminal = lazy(() => import("../components/terminal"));
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) : undefined);
 
@@ -32,7 +36,7 @@ const stateLabel: Record<string, string> = { starting: "Starting", running: "Run
 // What a person sees of a sandbox's end: why, in a few words.
 function endText(s: Sandbox) {
   if (s.state === "failed") return s.error || "It did not start";
-  if (s.state === "ended") return s.end_reason === "timeout" ? "Its time was up" : "Deleted";
+  if (s.state === "ended") return s.end_reason === "timeout" ? "Its time was up" : s.end_reason === "no_credits" ? "Credits ran out" : "Deleted";
   if (s.state === "starting") return s.progress?.detail || "Starting";
   return `Ends ${stamp(ms(s.expires_at))}`;
 }
@@ -64,6 +68,11 @@ export function SandboxesPage() {
   const confirm = useConfirm();
   const paid = !inOrg(me?.user);
   const live = (boxes.data ?? []).filter((b) => b.state === "starting" || b.state === "running");
+  const [term, setTerm] = useState<string | null>(null); // the sandbox whose terminal is open
+  const termBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (term) termBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [term]);
 
   const end = async (b: Sandbox) => {
     const ok = await confirm({
@@ -123,7 +132,7 @@ export function SandboxesPage() {
                 <Th className="min-w-48">Ends</Th>
                 <Th>Key</Th>
                 {paid && <Th num>Credits</Th>}
-                <Th className="w-12"><span className="sr-only">End</span></Th>
+                <Th className="w-20"><span className="sr-only">Terminal and end</span></Th>
               </tr>
             </thead>
             <tbody>
@@ -138,9 +147,14 @@ export function SandboxesPage() {
                   <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">—</span>}</Td>
                   {paid && <Td num>{credits(b.credits ?? 0)}</Td>}
                   <Td>
-                    {(b.state === "starting" || b.state === "running") && (
-                      <Button variant="ghost" size="icon-sm" onClick={() => end(b)} aria-label={`End ${b.id}`}><Square /></Button>
-                    )}
+                    <div className="flex items-center justify-end gap-1">
+                      {b.state === "running" && (
+                        <Button variant="ghost" size="icon-sm" onClick={() => setTerm(b.id)} aria-label={`Open a terminal in ${b.id}`} title="Terminal"><SquareTerminal /></Button>
+                      )}
+                      {(b.state === "starting" || b.state === "running") && (
+                        <Button variant="ghost" size="icon-sm" onClick={() => end(b)} aria-label={`End ${b.id}`} title="End"><Square /></Button>
+                      )}
+                    </div>
                   </Td>
                 </Tr>
               ))}
@@ -148,6 +162,22 @@ export function SandboxesPage() {
           </Table>
         )}
       </Card>
+      {term && (
+        <div ref={termBox} className="scroll-mt-4">
+          <Card>
+            <CardHeader
+              title={<>Terminal of <span className="font-mono">{term}</span></>}
+              description="A root shell in the sandbox, next to what its code does. Its files are in /work. Closing this ends the shell, not the sandbox."
+              actions={<Button variant="ghost" size="sm" onClick={() => setTerm(null)}><X />Close</Button>}
+            />
+            <CardBody>
+              <Suspense fallback={<div className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Loading the terminal…</div>}>
+                <SandboxTerminal id={term} label={`root@${term}`} open={sandboxTerminalURL} hint="Select to copy · Ctrl+Shift+V to paste · it ends with the sandbox" />
+              </Suspense>
+            </CardBody>
+          </Card>
+        </div>
+      )}
       <Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} />
       {info.data && <QuickStart info={info.data} paid={paid} />}
       {me?.user.is_admin && <Machines />}
