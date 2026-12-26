@@ -1,17 +1,19 @@
-import { ArrowRight, ArrowUpRight, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Banknote, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, TrendPoint, UserRow } from "../api";
+import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, Payment, ServerKey, TrendPoint, UserRow } from "../api";
 import { CapacityMemory, MemoryBar } from "../components/capacity";
 import { LineChart, Series } from "../components/chart";
-import { PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
+import { BrandFrame, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
-import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
-import { Input } from "../components/ui/input";
+import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
+import { CopyField } from "../components/ui/copy";
+import { Dialog } from "../components/ui/dialog";
+import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
@@ -20,6 +22,7 @@ import { ago, cores, credits, day, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn, gradientFor } from "../lib/utils";
 import { orgRoleName, useSession } from "../session";
+import { methodName, paymentStateName } from "./credits";
 import { DeploymentTable, FailoverTable } from "./deploy";
 
 const statuses: CapacityStatus[] = ["promised", "provisioned", "usable", "used", "offline"];
@@ -42,7 +45,12 @@ export function AdminOverview() {
   const shared = sum((c) => (c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0));
   const free = sum((c) => c.mem_free_mb);
   const failing = appsBy("failed");
-  const empty = !!ov.data && !platform && sum((c) => c.machines) === 0;
+  const servers = sum((c) => c.machines);
+  const members = sum((c) => c.members);
+  const empty = !!ov.data && !platform && servers === 0;
+  // The setup guide stays until its three steps are done, or it is hidden.
+  const [setupHidden, setSetupHidden] = useState(() => localStorage.getItem("setupHidden") === "1");
+  const setup = !!ov.data && !platform && !setupHidden && (servers === 0 || members <= 1 || allApps === 0);
   const links = platform
     ? { servers: "/admin/capacity", people: "/admin/users", apps: "/admin/deployments" }
     : { servers: "/org/servers", people: "/org/members", apps: "/org/deployments" };
@@ -69,8 +77,8 @@ export function AdminOverview() {
         </Notice>
       )}
       <PageGrid rail={<OverviewRail platform={platform} clouds={clouds} failovers={ov.data?.failovers ?? 0} loading={ov.loading} />}>
-        {empty && <GettingStarted apps={allApps} members={sum((c) => c.members)} />}
-        <div className="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 2xl:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:[&>*:nth-child(n+3)]:border-t 2xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l 2xl:[&>*+*]:border-l">
+        {setup && <GettingStarted servers={servers} apps={allApps} members={members} onHide={() => { localStorage.setItem("setupHidden", "1"); setSetupHidden(true); }} />}
+        <div className={cn(empty && "hidden", "grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 2xl:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:[&>*:nth-child(n+3)]:border-t 2xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l 2xl:[&>*+*]:border-l")}>
           <Kpi to={links.servers} icon={<Server />} label={platform ? "Machines online" : "Servers online"} loading={ov.loading}
             value={online} sub={`of ${sum((c) => c.machines)} taking part`} />
           <Kpi to={links.servers} icon={<MemoryStick />} label="Memory free" loading={ov.loading}
@@ -176,53 +184,94 @@ function Meter({ value, label }: { value: number; label: ReactNode }) {
     <span className="flex flex-col gap-1.5">
       <span>{label}</span>
       <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
-        <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
       </span>
     </span>
   );
 }
 
-// GettingStarted: a new organization's three steps, ticked off as they happen.
-function GettingStarted({ apps, members }: { apps: number; members: number }) {
+// GettingStarted: a new organization's three steps, each done right here
+// (the commands and the invite links are on the card), ticked off as they
+// happen. It stays until all three are done, or until its admin hides it.
+function GettingStarted({ servers, apps, members, onHide }: { servers: number; apps: number; members: number; onHide: () => void }) {
+  const { me } = useSession();
+  const key = usePoll(() => api<ServerKey>("/api/v1/org/server-key"), 60000);
+  const org = usePoll(() => api<OrgDetail>("/api/v1/org"), 60000);
   const steps = [
-    { done: false, icon: <Server />, title: "Join your first server", body: "Install the CLI on a Linux server and join it with your key. Its CPU and memory become your private cloud.", to: "/org/servers", cta: "Add a server" },
-    { done: members > 1, icon: <UserPlus />, title: "Invite your team", body: "Send members a link to bring servers of their own, and consumers a link to deploy on yours.", to: "/org/members", cta: "Invite people" },
-    { done: apps > 0, icon: <Boxes />, title: "Deploy an app", body: "Any container image or GitHub repository. It gets a public address as soon as it starts.", to: "/deploy/new", cta: "New deployment" },
+    { done: servers > 0, icon: <Server />, title: "Add your first server", sub: "Its CPU and memory become your private cloud." },
+    { done: members > 1, icon: <UserPlus />, title: "Invite your team", sub: "People who bring servers, and people who only deploy." },
+    { done: apps > 0, icon: <Boxes />, title: "Deploy an app", sub: "It gets a public address as soon as it starts." },
   ];
-  const done = steps.filter((s) => s.done).length;
-  return (
-    <Card className="overflow-hidden">
-      <div className="relative flex flex-wrap items-end justify-between gap-4 border-b border-border px-6 py-5">
-        <div className="relative flex flex-col gap-1">
-          <h2 className="text-lg font-semibold tracking-[-0.02em]">Set up your cloud</h2>
-          <p className="text-sm text-fg-3">Three steps from an empty organization to your first app running on your own servers.</p>
-        </div>
-        <div className="relative flex items-center gap-3 text-sm text-fg-3">
-          <span className="tnum">{done} of {steps.length} done</span>
-          <span className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-            <span className="block h-full rounded-full bg-ok" style={{ width: `${(done / steps.length) * 100}%` }} />
-          </span>
-        </div>
+  const done = steps.filter((x) => x.done).length;
+  const first = steps.findIndex((x) => !x.done);
+  const [open, setOpen] = useState<number | null>(null);
+  const shown = open ?? (first < 0 ? 0 : first);
+  const body = [
+    key.data ? (
+      <div className="flex flex-col gap-3">
+        <p>On a Linux server with Podman and systemd, as root:</p>
+        {me?.downloads["meshly-linux-amd64"] && <CopyField prompt text={key.data.download} label="Copy install command" />}
+        <CopyField prompt text={key.data.join_command} label="Copy join command" />
+        {servers === 0 ? (
+          <span className="flex items-center gap-2 text-fg-3" role="status"><Spinner />Waiting for your first server to join. This updates by itself.</span>
+        ) : <span className="flex items-center gap-2 text-ok-fg"><Check className="size-4" />{servers === 1 ? "Your server joined." : `${servers} servers joined.`}</span>}
       </div>
-      <ol className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0">
-        {steps.map((s, i) => (
-          <li key={s.title} className="flex flex-col gap-3 p-6">
-            <span className="flex items-center gap-3">
-              <span className={cn("flex size-8 items-center justify-center rounded-full text-xs font-semibold ring-1 [&_svg]:size-4", s.done ? "bg-ok-soft text-ok-fg ring-ok/30" : "bg-surface-2 text-fg-2 ring-border")}>
-                {s.done ? <Check /> : i + 1}
-              </span>
-              <span className={cn("font-medium", s.done && "text-fg-3 line-through decoration-fg-4")}>{s.title}</span>
+    ) : key.error ? <Notice tone="bad" onRetry={key.reload}>{key.error}</Notice> : <Skeleton className="h-24 w-full" />,
+    org.data ? (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5"><span className="font-medium text-fg">Members bring servers of their own</span><CopyField text={org.data.maintainer_url} label="Copy members' invite link" /></div>
+        <div className="flex flex-col gap-1.5"><span className="font-medium text-fg">Consumers only deploy apps on your servers</span><CopyField text={org.data.invite_url} label="Copy consumers' invite link" /></div>
+        <p className="text-fg-3">Anyone who signs up through a link joins {org.data.name}. Replace a link under <Link to="/org/members" className="link">Members</Link> if it gets out.</p>
+      </div>
+    ) : org.error ? <Notice tone="bad" onRetry={org.reload}>{org.error}</Notice> : <Skeleton className="h-24 w-full" />,
+    <div className="flex flex-col gap-3">
+      <p>Any container image or GitHub repository. Not sure what to try? Deploy a sample app in two clicks.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild><Link to="/deploy/new"><Plus />New deployment</Link></Button>
+        <Button variant="secondary" asChild><Link to="/deploy/new?starter=hello">Try a sample app</Link></Button>
+      </div>
+    </div>,
+  ];
+  return (
+    <BrandFrame>
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-semibold tracking-[-0.02em]">Set up your cloud</h2>
+            <p className="text-sm text-fg-3">Three steps from an empty organization to your first app on your own servers.</p>
+          </div>
+          <div className="flex items-center gap-3 text-sm text-fg-3">
+            <span className="tnum">{done} of {steps.length} done</span>
+            <span className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-3" aria-hidden>
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${(done / steps.length) * 100}%` }} />
             </span>
-            <p className="flex-1 text-sm text-fg-3">{s.body}</p>
-            {!s.done && (
-              <Button variant={i === done ? "primary" : "secondary"} size="sm" className="w-fit" asChild>
-                <Link to={s.to}>{s.icon}{s.cta}</Link>
-              </Button>
-            )}
-          </li>
-        ))}
-      </ol>
-    </Card>
+            <Button variant="ghost" size="sm" onClick={onHide}>Hide</Button>
+          </div>
+        </div>
+        <ol className="divide-y divide-border">
+          {steps.map((x, i) => {
+            const isOpen = i === shown;
+            return (
+              <li key={x.title}>
+                <button type="button" onClick={() => setOpen(isOpen ? -1 : i)} aria-expanded={isOpen}
+                  className="flex w-full items-center gap-4 px-6 py-4 text-left hover:bg-surface-2/50">
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1 [&_svg]:size-4",
+                    x.done ? "bg-accent text-white ring-accent" : i === first ? "bg-accent-soft text-accent-fg ring-accent/40" : "bg-surface-2 text-fg-2 ring-border")}>
+                    {x.done ? <Check /> : i + 1}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn("font-medium", x.done && "text-fg-3")}>{x.title}</span>
+                    <span className="text-sm text-fg-3">{x.sub}</span>
+                  </span>
+                  <ChevronDown className={cn("size-4 text-fg-4 transition-transform", isOpen && "rotate-180")} aria-hidden />
+                </button>
+                {isOpen && <div className="px-6 pb-6 pl-[72px] text-sm text-fg-2">{body[i]}</div>}
+              </li>
+            );
+          })}
+        </ol>
+      </Card>
+    </BrandFrame>
   );
 }
 
@@ -418,7 +467,7 @@ export function AdminCapacity() {
             <tbody>
               {list.map((c) => (
                 <Tr key={c.id}>
-                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}{c.sandbox_trusted && <Link to="/sandboxes" className="rounded-full"><Tag>Sandboxes{c.sandbox_count ? ` · ${c.sandbox_count}` : ""}</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
                   <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
                   <Td className="text-fg-2">{c.org_name || "Community"}</Td>
                   <Td>
@@ -516,6 +565,7 @@ export function AdminFailovers() {
 export function AdminUsers() {
   const users = usePoll(() => api<UserRow[]>("/api/v1/admin/users"), 15000);
   const { me } = useSession();
+  const [giving, setGiving] = useState<UserRow | null>(null);
   const set = async (u: UserRow, body: Record<string, unknown>, done: string) => {
     try {
       await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
@@ -536,7 +586,7 @@ export function AdminUsers() {
           <EmptyState icon={<Users />} title="Nobody here yet" />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {(users.data ?? []).map((u) => (
                 <Tr key={u.id}>
@@ -557,13 +607,191 @@ export function AdminUsers() {
                   </Td>
                   <Td num>{credits(u.credits.balance)}</Td>
                   <Td className="whitespace-nowrap text-fg-3">{day(u.created)}</Td>
+                  <Td className="text-right">
+                    <Button variant="secondary" size="sm" onClick={() => setGiving(u)}><Plus />Credits</Button>
+                  </Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
         )}
       </Card>
+      <GiveCredits user={giving} onClose={() => setGiving(null)} onDone={users.reload} />
     </>
+  );
+}
+
+// GiveCredits: the admin gives a person credits, or takes some back with a
+// negative amount, saying why; the person sees the reason in their history
+// (decision 0052). A payment they made is a purchase, on the Payments page.
+function GiveCredits({ user, onClose, onDone }: { user: UserRow | null; onClose: () => void; onDone: () => void }) {
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const n = Number(amount);
+  const close = () => { setAmount(""); setReason(""); setErr(""); onClose(); };
+  const submit = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/users/${user!.id}/credits`, { method: "POST", body: { credits: n, reason: reason.trim() } });
+      toast.success(n > 0 ? `Gave ${user!.name} ${credits(n)} credits` : `Took ${credits(-n)} credits back from ${user!.name}`);
+      onDone();
+      close();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Dialog
+      open={!!user}
+      onOpenChange={(o) => !o && close()}
+      title={`Credits for ${user?.name ?? ""}`}
+      description={`Balance now: ${credits(user?.credits.balance ?? 0)}. A negative number takes credits back.`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>Cancel</Button>
+          <Button onClick={submit} disabled={busy || !n || !Number.isFinite(n) || !reason.trim()}>
+            {busy && <Spinner />}{n < 0 ? "Take back" : "Give"}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Field label="Credits" htmlFor="give-amount" hint="Up to 10,000,000 at once.">
+          <Input id="give-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="1000" autoFocus />
+        </Field>
+        <Field label="Why" htmlFor="give-reason" hint="They see this in their credit history." error={err}>
+          <Input id="give-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Sorry about Tuesday's outage" />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+type PayAction = "confirm" | "cancel" | "refund";
+
+// AdminPayments: credits people bought (decision 0052). A bank transfer waits
+// here until the money shows in the account: confirming adds the credits and
+// emails a receipt. Money that came after a payment expired or was cancelled
+// can still be confirmed. A refund takes the credits back; the money goes back
+// by hand, the way it came.
+export function AdminPayments() {
+  const [show, setShow] = useState<"waiting" | "all">("waiting");
+  const pays = usePoll(() => api<Payment[]>(`/api/v1/admin/payments?state=${show}`), 15000, [show]);
+  const [act, setAct] = useState<{ p: Payment; action: PayAction } | null>(null);
+  const list = pays.data ?? [];
+  return (
+    <>
+      <PageHeader title="Payments" description="Credits people bought. A bank transfer waits here until you see the money in the account with its reference; confirming adds the credits and emails a receipt." />
+      <Segmented label="Show" value={show} onChange={setShow} options={[["waiting", "Waiting"], ["all", "All"]]} />
+      {pays.error && <Notice tone="bad" title="Could not load payments" onRetry={pays.reload}>{pays.error}</Notice>}
+      <Card>
+        {pays.loading ? (
+          <TableSkeleton rows={4} cols={7} />
+        ) : !list.length ? (
+          <EmptyState icon={<Banknote />} title={show === "waiting" ? "Nothing waiting" : "No payments yet"}
+            description="A payment appears here when someone picks a pack on their Credits page. You get an email when they say they've sent the money." />
+        ) : (
+          <Table>
+            <thead><tr><Th>When</Th><Th>Who</Th><Th num>Credits</Th><Th>Amount</Th><Th>Reference</Th><Th>State</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <tbody>
+              {list.map((p) => (
+                <Tr key={p.id}>
+                  <Td className="whitespace-nowrap text-fg-3" title={when(p.created)}>{stamp(p.created)}</Td>
+                  <Td><PersonCell name={p.name || p.email || "?"} email={p.email ?? ""} /></Td>
+                  <Td num>{credits(p.credits)}</Td>
+                  <Td className="whitespace-nowrap"><Cell2 top={p.amount} sub={methodName(p.method)} /></Td>
+                  <Td><Cell2 top={<span className="font-mono text-[12px]">{p.reference}</span>} sub={p.their_ref ? `Their id: ${p.their_ref}` : undefined} /></Td>
+                  <Td>
+                    <Cell2 top={<StatusBadge s={p.state} label={paymentStateName[p.state]} />}
+                      sub={p.receipt ? `${p.receipt}${p.note ? ` · ${p.note}` : ""}` : p.state === "waiting" && p.claimed ? `Sent ${ago(p.claimed)}` : p.note || undefined} />
+                  </Td>
+                  <Td className="whitespace-nowrap text-right">
+                    {p.state === "paid" ? (
+                      <Button variant="secondary" size="sm" onClick={() => setAct({ p, action: "refund" })}>Refund</Button>
+                    ) : p.state !== "refunded" ? (
+                      <span className="inline-flex gap-2">
+                        <Button size="sm" onClick={() => setAct({ p, action: "confirm" })}><Check />Confirm</Button>
+                        {p.state === "waiting" && <Button variant="ghost" size="sm" onClick={() => setAct({ p, action: "cancel" })}>Cancel</Button>}
+                      </span>
+                    ) : null}
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+      <PaymentAction act={act} onClose={() => setAct(null)} onDone={pays.reload} />
+    </>
+  );
+}
+
+// PaymentAction: confirming, cancelling or refunding one payment, with a note
+// for the records. A refund needs one: why the money went back.
+function PaymentAction({ act, onClose, onDone }: { act: { p: Payment; action: PayAction } | null; onClose: () => void; onDone: () => void }) {
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const p = act?.p;
+  const who = p?.name || p?.email || "them";
+  const close = () => { setNote(""); setErr(""); onClose(); };
+  const submit = async () => {
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/payments/${p!.id}/${act!.action}`, { method: "POST", body: { note: note.trim() } });
+      toast.success(act!.action === "confirm" ? `${who} has ${credits(p!.credits)} more credits` : act!.action === "refund" ? `Refunded: ${credits(p!.credits)} credits taken back` : "Payment cancelled");
+      onDone();
+      close();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const say: Record<PayAction, { title: string; description: string; label: string; hint: string }> = {
+    confirm: {
+      title: `Confirm ${p?.amount ?? ""} from ${who}?`,
+      description: `Only once the money is in the account, with ${p?.reference ?? ""} on the transfer. ${who} gets ${credits(p?.credits ?? 0)} credits and an emailed receipt.`,
+      label: "Confirm payment",
+      hint: "Optional, for your records: where you saw it.",
+    },
+    cancel: {
+      title: "Cancel this payment?",
+      description: "For money that isn't coming. Nothing changes on their balance, and they can start a new one.",
+      label: "Cancel payment",
+      hint: "Optional. They don't see this.",
+    },
+    refund: {
+      title: `Refund ${p?.amount ?? ""} to ${who}?`,
+      description: `This takes the ${credits(p?.credits ?? 0)} credits back and emails ${who}. Send the money back yourself, the way it came.`,
+      label: "Refund",
+      hint: "Required: they see this in their email and their history.",
+    },
+  };
+  const s = act ? say[act.action] : say.confirm;
+  return (
+    <Dialog
+      open={!!act}
+      onOpenChange={(o) => !o && close()}
+      title={s.title}
+      description={s.description}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>Back</Button>
+          <Button variant={act?.action === "confirm" ? "primary" : "danger"} onClick={submit} disabled={busy || (act?.action === "refund" && !note.trim())}>
+            {busy && <Spinner />}{s.label}
+          </Button>
+        </>
+      }
+    >
+      <Field label="Note" htmlFor="pay-note" hint={s.hint} error={err}>
+        <Input id="pay-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder={act?.action === "refund" ? "Bought the wrong pack" : "In Meezan on 26 Dec"} autoFocus />
+      </Field>
+    </Dialog>
   );
 }
 

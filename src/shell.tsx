@@ -475,22 +475,32 @@ function UserViewBar() {
 }
 
 // CreditsBar: on every page while a community balance runs low (decision 0030),
-// so it never runs out unnoticed.
+// so it never runs out unnoticed, and once it has, what stops and when
+// (the stop at zero, decision 0052).
 function CreditsBar() {
   const { me } = useSession();
   if (!me || inOrg(me.user)) return null;
   const r = runway(me.credits);
-  if (!r.low) return null;
+  const b = me.billing ?? {};
+  if (!r.low && !b.held_at && !b.out_since) return null;
+  const at = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const [head, body] = b.held_at
+    ? ["Your credits have run out, so your apps are paused and your VPSs are off.",
+      "Nothing was deleted. Add credits and they start again by themselves within a minute."]
+    : r.out || b.out_since
+      ? ["Your credits have run out.",
+        `Sandboxes have ended and nothing new can start.${b.hold_at && b.hold_at > Date.now() ? ` Apps pause and VPSs power off at ${at(b.hold_at)} unless you add credits.` : ""}`]
+      : [`Your credits run out in about ${r.left}.`,
+        `${r.spend > 0 ? `What you run spends ${credits(r.spend)} an hour${r.earn > 0 ? ` and your machines earn ${credits(r.earn)}` : ""}. ` : ""}At zero, sandboxes end and an hour later apps pause.`];
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn/30 bg-warn-soft px-4 py-2 text-sm sm:px-8 lg:px-10">
       <AlertTriangle className="size-4 shrink-0 text-warn-fg" aria-hidden />
       <span className="min-w-0 flex-1 basis-56 text-fg">
-        <span className="font-medium">{r.out ? "Your credits have run out." : `Your credits run out in about ${r.left}.`}</span>{" "}
-        <span className="text-fg-2">
-          {r.spend > 0 ? `Your apps spend ${credits(r.spend)} an hour${r.earn > 0 ? ` and your machines earn ${credits(r.earn)}` : ""}. ` : ""}
-          Share a machine to earn more{r.spend > 0 ? ", or stop apps you don't need" : ""}.
-        </span>
+        <span className="font-medium">{head}</span> <span className="text-fg-2">{body}</span>
       </span>
+      <Button size="sm" asChild>
+        <Link to="/credits"><Coins />Add credits</Link>
+      </Button>
       <Button size="sm" variant="secondary" asChild>
         <Link to="/provide/add"><Laptop />Share a machine</Link>
       </Button>
