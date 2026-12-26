@@ -71,6 +71,52 @@ export interface Credits {
   earn_per_hour?: number;
 }
 
+// Buying credits (decision 0052): packs, and how each was paid.
+export interface Pack {
+  id: string;
+  credits: number;
+  amount_minor: number;
+  currency: string;
+  label: string; // "PKR 1,000"
+}
+
+export type PaymentState = "waiting" | "paid" | "cancelled" | "expired" | "refunded";
+
+export interface Payment {
+  id: string;
+  method: string; // bank, or a provider's name
+  state: PaymentState;
+  credits: number;
+  amount: string; // "PKR 1,000"
+  amount_minor: number;
+  currency: string;
+  reference: string; // what a bank transfer says
+  their_ref?: string;
+  receipt?: string; // R-000012, once paid
+  note?: string;
+  created: number;
+  claimed?: number; // when they said they sent it
+  paid?: number;
+  ended?: number;
+  email?: string; // the admin's list
+  name?: string;
+}
+
+export interface Payments {
+  packs: Pack[];
+  methods: string[]; // bank first
+  bank: string[]; // the account to pay into, line by line
+  seller: string;
+  payments: Payment[];
+}
+
+// Billing: the stop at zero (decision 0052). Empty while the balance is above zero.
+export interface Billing {
+  out_since?: number; // when the balance reached zero
+  hold_at?: number; // when apps pause and VPSs power off, unless credits come first
+  held_at?: number; // when they did
+}
+
 export interface SizeSpec {
   units: number;
   cpu_milli: number;
@@ -80,6 +126,10 @@ export interface SizeSpec {
 export interface Me {
   user: Account;
   credits: Credits;
+  billing?: Billing; // an older server leaves it out
+  // What keeping things costs in the community cloud, credits an hour (decision 0052):
+  // a VPS disk per GB, on or off; a snapshot per GB it holds; a public address.
+  storage?: { disk_gb_hour: number; snapshot_gb_hour: number; public_ip_hour: number };
   app_url: string;
   public_url: string;
   downloads: Record<string, boolean>;
@@ -154,6 +204,9 @@ export interface Capacity {
   busy_pct: number;
   runtime_error?: string;
   earned: number;
+  sandboxes?: boolean; // its guest agent can run agent sandboxes
+  sandbox_trusted?: boolean; // the platform's admin trusts it with them (Sandboxes > Machines)
+  sandbox_count?: number;
 }
 
 export interface JoinInfo {
@@ -225,7 +278,7 @@ export interface Failover {
   app_state?: string; // the app now: active, building, failed, removed or expired
 }
 
-export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "paused" | "done";
 
 // Where an app built from source comes from: a public GitHub repository.
 export interface BuildSource {
@@ -447,6 +500,93 @@ export interface Attempt {
   ended?: number;
 }
 
+// Agent sandboxes (internal/cp/sandboxes.go, contracts/sandbox-api.yaml):
+// throw-away microVMs people's code starts with a sandbox key.
+export interface SandboxTemplate {
+  name: string;
+  description: string;
+  image: string;
+  packages?: string[];
+  memory_mb: number; // what a sandbox of it gets unless it asks for other
+  min_memory_mb?: number;
+  cpus: number;
+}
+
+export interface SandboxInfo {
+  api_url: string;
+  templates: SandboxTemplate[];
+  memory_mb: number[];
+  cpus: number[];
+  default_timeout_seconds: number;
+  max_timeout_seconds: number;
+  max_live: number;
+  machines: number; // trusted machines that can run them now, for this person
+  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
+  max_internet_allow: number;
+}
+
+export interface SandboxKey {
+  prefix: string;
+  name: string;
+  created: number;
+  last_used?: number;
+  key?: string; // only in the answer that makes it
+}
+
+export type SandboxState = "starting" | "running" | "ended" | "failed";
+
+export interface Sandbox {
+  id: string;
+  template: string;
+  image: string;
+  state: SandboxState;
+  progress?: { step: string; percent?: number; detail?: string };
+  end_reason?: "deleted" | "timeout" | "no_credits";
+  memory_mb: number;
+  cpus: number;
+  timeout_seconds: number;
+  created_at: string;
+  expires_at?: string;
+  ended_at?: string;
+  error?: string;
+  metadata?: Record<string, string>;
+  internet?: SandboxInternet; // none: no network at all
+  key?: string; // the prefix of the key that made it
+  credits?: number;
+}
+
+// sandboxTerminalURL asks for a single-use address to a root shell in one of
+// the person's running sandboxes (decision 0053). Like a VPS's terminal, it is
+// on the control plane's own host.
+export async function sandboxTerminalURL(id: string, cols: number, rows: number): Promise<string> {
+  const { url } = await api<{ url: string }>(`/api/v1/sandboxes/${encodeURIComponent(id)}/terminals`, { method: "POST", body: { cols, rows } });
+  return url;
+}
+
+// A sandbox's internet (decision 0049): the websites it may reach (example.com,
+// *.example.com, or * for all), and the last names its machine's filter turned
+// away, newest last.
+export interface SandboxInternet {
+  allow: string[];
+  blocked?: string[];
+}
+
+// One lab machine on the admin's list (Sandboxes > Machines).
+export interface SandboxMachine {
+  id: string;
+  name: string;
+  status: string;
+  arch: string;
+  org_name?: string;
+  owner?: string;
+  mem_mb: number;
+  can_run: boolean; // its guest agent has the sandbox calls
+  trusted: boolean;
+  internet: boolean; // its owner lets sandboxes reach the internet from it (meshly labs internet on)
+  live: number;
+  labs_error?: string;
+}
+
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;
@@ -527,6 +667,8 @@ export interface LedgerEntry {
   at: number;
   delta: number;
   reason: string;
+  // What moved it (decision 0052); an older server leaves it out.
+  kind?: "usage" | "earning" | "storage" | "welcome" | "purchase" | "refund" | "grant" | "other";
 }
 
 export interface CloudSummary {
@@ -657,6 +799,7 @@ export const vpsDomainCalls = (vps: string, port: number): DomainCalls => ({
 export type VPSStatus = "waiting" | "creating" | "running" | "stopped" | "failed" | "deleting" | "lost" | "host_offline";
 
 export interface VPS {
+  id: string;
   name: string;
   image: string;
   image_label: string;
@@ -682,12 +825,17 @@ export interface VPS {
   reachable: boolean; // a terminal or SSH session can open now
   host_key?: string;
   disk_mb: number;
+  private_ip?: string; // on its private network, while that is on (decision 0044)
+  public_ip?: string; // its own public address
+  delete_protection: boolean; // it can't be deleted until this is off
+  firewall_on: boolean; // its public address lets in only what its rules allow (decision 0045)
   copies: VPSCopies;
   boot: VPSBoot;
   ports?: VPSPorts; // its page only
   snapshots?: VPSSnapshots; // its page only (decision 0039)
   network?: VPSNetwork; // its page only (decision 0044)
-  ssh?: { command: string; config: string; known_host: string; keys: number };
+  firewall?: VPSFirewall; // its page only (decision 0045)
+  ssh?: { command: string; config: string; known_host: string; keys: number; authorized_keys?: string };
   events?: { at: number; what: string }[];
 }
 
@@ -713,6 +861,24 @@ export interface VPSNetwork {
   machine_can: boolean; // its machine's agent can make its tunnel
   free_ips: number; // public addresses it could take now
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// A VPS's firewall (internal/cp/vpsfirewall.go, decision 0045): a cloud's
+// security group for its public address. Off, everything sent there reaches
+// it; on, only what its rules let in, checked on its gateway. Answers to its
+// own connections, and its owner's other VPSs, always get in.
+export interface FirewallRule {
+  proto: "tcp" | "udp" | "icmp"; // icmp: ping
+  ports?: string; // tcp and udp: "22" or "8000-8100"
+  from?: string; // an IPv4 address or CIDR range; empty: anywhere
+  note?: string;
+}
+
+export interface VPSFirewall {
+  on: boolean;
+  rules: FirewallRule[];
+  max: number;
+  applies: boolean; // it has a public address for the rules to guard
 }
 
 // Meshly's gateways (internal/cp/gateways.go, decision 0044), for the

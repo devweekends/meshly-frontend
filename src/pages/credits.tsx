@@ -1,9 +1,15 @@
-import { ArrowDownRight, ArrowUpRight, Coins } from "lucide-react";
-import type { ReactNode } from "react";
-import { api, Credits, LedgerEntry } from "../api";
+import { ArrowDownRight, ArrowUpRight, Coins, Landmark } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import { api, Credits, LedgerEntry, Pack, Payment, Payments } from "../api";
 import { PageHeader } from "../components/page";
+import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
-import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
+import { Segmented } from "../components/ui/choice";
+import { CopyField } from "../components/ui/copy";
+import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
+import { Field, Input } from "../components/ui/input";
+import { StatusBadge, Tag } from "../components/ui/status";
 import { Table, Td, Th, Tr } from "../components/ui/table";
 import { credits, signed, stamp, when } from "../format";
 import { runway } from "../lib/credits";
@@ -12,7 +18,7 @@ import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
 export function CreditsPage() {
-  const r = usePoll(() => api<{ credits: Credits; ledger: LedgerEntry[]; rates: { per_unit_minute: number; standby_per_unit_minute: number } }>("/api/v1/credits"), 10000);
+  const r = usePoll(() => api<{ credits: Credits; ledger: LedgerEntry[]; rates: Rates }>("/api/v1/credits"), 10000);
   const d = r.data;
   const { me } = useSession();
   const run = runway(d?.credits);
@@ -20,15 +26,26 @@ export function CreditsPage() {
   const prices = Object.entries(me?.sizes ?? {}).sort((a, b) => a[1].units - b[1].units)
     .map(([k, z], i) => `${i ? "" : "A "}${k}${i ? " " : " app costs "}${(d?.rates.per_unit_minute ?? 1) * 60 * z.units}${i ? "" : " credits an hour"}`);
   const rate = (n: number) => (n > 0 ? `${credits(n)} an hour now` : "nothing right now");
+  const b = me?.billing ?? {};
   return (
     <>
       <PageHeader
         title="Credits"
         description={d
-          ? `Your apps spend credits while they run, and machines you share earn them, every minute. ${prices.join(", a ")}; a warm standby adds a quarter. The machine's owner earns what the app spends.`
+          ? `Your apps, VPSs and sandboxes spend credits while they run, and machines you share earn them, every minute. ${prices.join(", a ")}; a warm standby adds a quarter. The machine's owner earns what you spend.${keeping(d.rates)}`
           : "What your machines earned and your apps spent."}
       />
       {r.error && <Notice tone="bad" title="Could not load your credits" onRetry={r.reload}>{r.error}</Notice>}
+      {b.held_at ? (
+        <Notice tone="bad" title="Your apps are paused and your VPSs are off">
+          Your credits ran out on {stamp(b.out_since)}. Nothing was deleted: add credits and they start again by themselves within a minute.
+        </Notice>
+      ) : b.out_since ? (
+        <Notice tone="warn" title="Your credits have run out">
+          Sandboxes have ended and nothing new can start.
+          {b.hold_at && b.hold_at > Date.now() ? ` Your apps pause and your VPSs power off on ${stamp(b.hold_at)} unless you add credits first.` : ""}
+        </Notice>
+      ) : null}
       <Card className="grid overflow-hidden sm:grid-cols-[1.4fr_1fr_1fr]">
         <div className="flex flex-col gap-2 p-6">
           <span className="text-sm text-fg-3">Balance</span>
@@ -44,6 +61,7 @@ export function CreditsPage() {
         <Flow label="Earned by your machines" value={d?.credits.earned} sub={d && rate(run.earn)} icon={<ArrowDownRight className="text-ok-fg" />} />
         <Flow label="Spent on your apps" value={d?.credits.spent} sub={d && rate(run.spend)} icon={<ArrowUpRight className="text-fg-3" />} />
       </Card>
+      <BuyCredits />
       <Card>
         <CardHeader title="History" description="Every credit in and out, newest first." />
         <div className="mt-4">
@@ -58,7 +76,7 @@ export function CreditsPage() {
                 {(d?.ledger ?? []).map((e, i) => (
                   <Tr key={i}>
                     <Td className="whitespace-nowrap text-fg-3" title={when(e.at)}>{stamp(e.at)}</Td>
-                    <Td>{e.reason}</Td>
+                    <Td><span className="flex flex-wrap items-center gap-2">{e.reason}{e.kind && kindLabel[e.kind] && <Tag>{kindLabel[e.kind]}</Tag>}</span></Td>
                     <Td num className={cn("font-medium", e.delta > 0 ? "text-ok-fg" : "text-fg")}>{signed(e.delta)}</Td>
                   </Tr>
                 ))}
@@ -68,6 +86,168 @@ export function CreditsPage() {
         </div>
       </Card>
     </>
+  );
+}
+
+interface Rates {
+  per_unit_minute: number;
+  standby_per_unit_minute: number;
+  // What keeping things costs, credits an hour (decision 0052); an older server leaves them out.
+  disk_gb_hour?: number;
+  snapshot_gb_hour?: number;
+  public_ip_hour?: number;
+}
+
+// keeping: what keeping things costs, as a sentence, or nothing when it is free.
+function keeping(r: Rates) {
+  const parts = [
+    r.disk_gb_hour ? `a VPS's disk ${credits(r.disk_gb_hour)} an hour per GB, on or off` : "",
+    r.snapshot_gb_hour ? `a snapshot ${credits(r.snapshot_gb_hour)} an hour per GB it holds` : "",
+    r.public_ip_hour ? `a public address ${credits(r.public_ip_hour)} an hour` : "",
+  ].filter(Boolean);
+  return parts.length ? ` Keeping things costs too: ${parts.join(", ")}.` : "";
+}
+
+// kindLabel: what moved a ledger row, for the rows people ask about (usage and
+// earnings say so in their own words).
+const kindLabel: Partial<Record<NonNullable<LedgerEntry["kind"]>, string>> = {
+  storage: "Storage", welcome: "Welcome", purchase: "Bought", refund: "Refund", grant: "From Meshly",
+};
+
+// methodName: a way to pay, as people say it.
+export const methodName = (m: string) => (m === "bank" ? "Bank transfer" : m.charAt(0).toUpperCase() + m.slice(1));
+
+// BuyCredits: the packs on sale and the ways to pay that are set up
+// (decision 0052). A bank transfer shows the account, the amount and the
+// reference to write on it, then waits for an admin to see the money in.
+function BuyCredits() {
+  const r = usePoll(() => api<Payments>("/api/v1/payments"), 15000);
+  const d = r.data;
+  const [method, setMethod] = useState("");
+  const [busy, setBusy] = useState("");
+  if (!d) return r.loading ? <Card><Skeleton className="h-24 w-full" /></Card> : null;
+  const how = method || d.methods[0] || "";
+  const waiting = d.payments.filter((p) => p.state === "waiting" && p.method === "bank");
+  const buy = async (p: Pack) => {
+    setBusy(p.id);
+    try {
+      const out = await api<{ payment: Payment; checkout_url?: string }>("/api/v1/payments", { method: "POST", body: { pack: p.id, method: how } });
+      if (out.checkout_url) {
+        window.location.href = out.checkout_url;
+        return;
+      }
+      r.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy("");
+  };
+  return (
+    <>
+      {!d.packs.length || !d.methods.length ? (
+        <Card>
+          <CardHeader title="Add credits" description="Buying credits isn't set up on this server yet. Share a machine to earn them, or ask the platform's admin." />
+        </Card>
+      ) : (
+        <Card>
+          <CardHeader title="Buy credits" description={`Credits pay for what you run, by the minute. Pick a pack; ${d.seller} adds the credits once your payment is in.`} />
+          {d.methods.length > 1 && (
+            <Segmented label="How to pay" value={how} onChange={setMethod} className="mt-4"
+              options={d.methods.map((m) => [m, methodName(m)] as [string, ReactNode])} />
+          )}
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {d.packs.map((p) => (
+              <button key={p.id} type="button" disabled={!!busy || (how === "bank" && waiting.length >= 3)} onClick={() => buy(p)}
+                className="press flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-4 text-left hover:border-border-strong disabled:opacity-60">
+                <span className="font-display text-2xl font-semibold tracking-[-0.035em]">{credits(p.credits)}</span>
+                <span className="text-sm text-fg-3">credits</span>
+                <span className="mt-2 flex items-center gap-2 text-base font-medium text-fg">{busy === p.id && <Spinner />}{p.label}</span>
+              </button>
+            ))}
+          </div>
+          {waiting.map((p) => <BankTransfer key={p.id} p={p} bank={d.bank} onChange={r.reload} />)}
+        </Card>
+      )}
+      {d.payments.length > 0 && (
+        <Card>
+          <CardHeader title="Payments" description="What you bought, and receipts for what was paid." />
+          <div className="mt-4">
+            <Table>
+              <thead><tr><Th>When</Th><Th num>Credits</Th><Th>Amount</Th><Th>How</Th><Th>State</Th><Th>Receipt</Th></tr></thead>
+              <tbody>
+                {d.payments.map((p) => (
+                  <Tr key={p.id}>
+                    <Td className="whitespace-nowrap text-fg-3" title={when(p.created)}>{stamp(p.created)}</Td>
+                    <Td num>{credits(p.credits)}</Td>
+                    <Td className="whitespace-nowrap">{p.amount}</Td>
+                    <Td className="text-fg-2">{methodName(p.method)}</Td>
+                    <Td><StatusBadge s={p.state} label={paymentStateName[p.state]} /></Td>
+                    <Td className="font-mono text-[12px] text-fg-2">{p.receipt ?? ""}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+        </Card>
+      )}
+    </>
+  );
+}
+
+export const paymentStateName: Record<Payment["state"], string> = {
+  waiting: "Waiting for payment", paid: "Paid", cancelled: "Cancelled", expired: "Expired", refunded: "Refunded",
+};
+
+// BankTransfer: how to pay one pack by bank transfer, Raast or a wallet, and
+// telling us once it is sent.
+function BankTransfer({ p, bank, onChange }: { p: Payment; bank: string[]; onChange: () => void }) {
+  const [ref, setRef] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api(`/api/v1/payments/${p.id}`, { method: "PUT", body: { their_ref: ref } });
+      toast.success("Thanks: your credits are added as soon as the money is in");
+      onChange();
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+    setBusy(false);
+  };
+  const cancel = async () => {
+    try {
+      await api(`/api/v1/payments/${p.id}`, { method: "DELETE" });
+      onChange();
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  };
+  return (
+    <div className="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
+      <div className="flex items-center gap-2 font-medium"><Landmark className="size-4 text-fg-3" aria-hidden />Send {p.amount} for {credits(p.credits)} credits</div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-3">To this account</span>
+          {bank.map((l, i) => <span key={i} className="text-fg">{l}</span>)}
+        </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="text-fg-3">Write this as the transfer's reference or message, so we can tell it's yours</span>
+          <CopyField text={p.reference} label="Copy reference" />
+        </div>
+      </div>
+      {p.claimed ? (
+        <p className="text-sm text-fg-2">You told us you sent it {stamp(p.claimed)}{p.their_ref ? ` (${p.their_ref})` : ""}. Your credits are added as soon as the money is in, usually within a day.</p>
+      ) : (
+        <form onSubmit={send} className="flex flex-wrap items-end gap-2">
+          <Field label="The transfer's id" htmlFor={`ref-${p.id}`} optional className="min-w-56 flex-1">
+            <Input id={`ref-${p.id}`} value={ref} maxLength={100} onChange={(e) => setRef(e.target.value)} placeholder="From your bank's or wallet's receipt" />
+          </Field>
+          <Button type="submit" disabled={busy}>{busy && <Spinner />}I've sent it</Button>
+          <Button type="button" variant="ghost" onClick={cancel}>Cancel</Button>
+        </form>
+      )}
+    </div>
   );
 }
 

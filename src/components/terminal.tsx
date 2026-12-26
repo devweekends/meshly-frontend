@@ -3,14 +3,14 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { Maximize2, Minimize2, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { vpsTerminalURL } from "../api";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
-// VPSTerminal: a shell in a VPS, in the page (decision 0020). The WebSocket at
-// /api/v1/vps/{name}/terminal carries terminal frames: one type byte, then the
-// payload (0 typed or printed bytes, 1 a resize as JSON, 3 the shell's end).
-// The control plane passes them to the VPS's machine over its agent's tunnel.
+// WebTerminal: a shell in the page, in a VPS (decision 0020) or a sandbox
+// (decision 0053). open answers the address of its WebSocket, which carries
+// terminal frames: one type byte, then the payload (0 typed or printed bytes,
+// 1 a resize as JSON, 3 the shell's end). The control plane passes them to the
+// machine over its agent's tunnel.
 //
 // Loaded on its own (React.lazy), so xterm.js is only downloaded by people who
 // open a terminal.
@@ -31,7 +31,15 @@ const theme = {
   brightBlack: "#5c6475", brightRed: "#ff8f97", brightGreen: "#9be3a8", brightYellow: "#f3d68a", brightBlue: "#9cc0ff", brightMagenta: "#dab8ff", brightCyan: "#92e4ea", brightWhite: "#f5f7fa",
 };
 
-export default function VPSTerminal({ name, className }: { name: string; className?: string }) {
+export default function WebTerminal({ id, label, open, hint = "Select to copy · Ctrl+Shift+V to paste · tmux keeps work across disconnects", className }: {
+  id: string; // what it is a shell in: a VPS's name, a sandbox's id
+  label: string; // shown in its bar, such as root@web-1
+  // open answers the WebSocket's address, for a terminal of that size. Give a
+  // module's function, not one made while rendering: a new one connects again.
+  open: (id: string, cols: number, rows: number) => Promise<string>;
+  hint?: string;
+  className?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("connecting");
   const [why, setWhy] = useState("");
@@ -78,7 +86,7 @@ export default function VPSTerminal({ name, className }: { name: string; classNa
       term.options.cursorBlink = false;
     };
     // A single-use pass first, then the WebSocket at the address it comes with.
-    vpsTerminalURL(name, term.cols, term.rows).then(
+    open(id, term.cols, term.rows).then(
       (url) => {
         if (gone) return;
         const sock = new WebSocket(url);
@@ -131,7 +139,7 @@ export default function VPSTerminal({ name, className }: { name: string; classNa
       }
       term.dispose();
     };
-  }, [name, round]);
+  }, [id, open, round]);
 
   // Escape leaves the full-window view only when the terminal isn't focused:
   // inside it, Escape belongs to the shell (vim and friends).
@@ -151,15 +159,15 @@ export default function VPSTerminal({ name, className }: { name: string; classNa
           <span className={cn("size-1.5 rounded-full", phase === "open" ? "bg-[#7fd28f]" : phase === "connecting" ? "animate-pulse bg-[#e6c36a]" : "bg-[#5c6475]")} aria-hidden />
           {phase === "open" ? "Connected" : phase === "connecting" ? "Connecting…" : "Disconnected"}
         </span>
-        <span className="hidden truncate font-mono text-[#7d8494] sm:inline">root@{name}</span>
-        <span className="ml-auto hidden text-[#7d8494] md:inline">Select to copy · Ctrl+Shift+V to paste · tmux keeps work across disconnects</span>
+        <span className="hidden truncate font-mono text-[#7d8494] sm:inline">{label}</span>
+        <span className="ml-auto hidden text-[#7d8494] md:inline">{hint}</span>
         <Button variant="ghost" size="icon-sm" className="size-7 text-[#aeb4bf] hover:bg-white/10 hover:text-white" onClick={() => setBig(!big)}
           aria-label={big ? "Leave the full-window view" : "Fill the window"}>
           {big ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
         </Button>
       </div>
       <div className="relative min-h-0 flex-1">
-        <div ref={box} className={cn("h-[460px] w-full px-2 py-1.5", big && "h-full")} aria-label={`Terminal of ${name}`} />
+        <div ref={box} className={cn("h-[460px] w-full px-2 py-1.5", big && "h-full")} aria-label={`Terminal of ${id}`} />
         {phase === "ended" && (
           <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-3 border-t border-white/10 bg-[#0d1015]/95 px-4 py-3 text-sm text-[#e3e6ec]">
             <span className="min-w-0 flex-1">{why}</span>

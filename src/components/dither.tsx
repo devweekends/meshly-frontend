@@ -108,5 +108,5 @@ export function Dither({ className, cell = 4 }: { className?: string; cell?: num
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [cell]);
-  return <canvas ref={ref} aria-hidden className={cn("pointer-events-none text-primary [image-rendering:pixelated]", className)} />;
+  return <canvas ref={ref} aria-hidden className={cn("pointer-events-none text-accent [image-rendering:pixelated]", className)} />;
 }
