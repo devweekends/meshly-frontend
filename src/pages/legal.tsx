@@ -7,7 +7,7 @@ import { Wordmark } from "../components/logo";
 // and needs them to show Meshly's name there. Keep them true when the
 // platform changes (what is collected, how long it is kept, who sees it).
 
-const updated = "21 November 2026";
+const updated = "27 December 2026";
 const contact = "support@meshlycloud.com";
 
 function LegalLayout({ title, intro, children }: { title: string; intro: ReactNode; children: ReactNode }) {
@@ -82,6 +82,7 @@ export function PrivacyPage() {
             <><B>Machines you share:</B> the machine's name, operating system and hardware, how much of it you share, its public IP address, when it is online, and how busy it is.</>,
             <><B>Usage and credits:</B> which app ran on which machine and for how long, and the credits earned and spent.</>,
             <><B>Requests to our site:</B> our servers and Cloudflare see your IP address and your browser's details on each request. We use them to keep the service secure and working.</>,
+            <><B>Sign-ins and account changes:</B> when you sign up, sign in, fail to sign in, change or reset your password, connect or disconnect Google or GitHub, or your role changes, we record when, your IP address and your browser or app. Only the team that runs Meshly sees this record; we use it to protect accounts and to look into abuse.</>,
             <><B>In your browser:</B> a cookie that keeps you signed in (for up to 30 days), two cookies that last 10 minutes while you sign in with Google or GitHub, and a few settings kept in your browser (your theme and the cloud you picked). We use no advertising or analytics cookies and no tracking tools.</>,
           ]}
         />
@@ -124,6 +125,7 @@ export function PrivacyPage() {
             "Your apps, jobs and machines, until you remove them. Usage and credit records, while your account exists.",
             "The encrypted copies of a VPS's disk, while the VPS exists.",
             "The sign-in cookies, for 10 minutes; the session cookie, for up to 30 days or until you log out.",
+            "The record of sign-ins and account changes, with IP addresses, for 1 year.",
           ]}
         />
       </Part>

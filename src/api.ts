@@ -625,6 +625,24 @@ export interface CloudSummary {
 export interface UserRow extends Account {
   created: number;
   credits: Credits;
+  // From the security log (decision 0055), which keeps a year.
+  signup_ip?: string;
+  last_ip?: string;
+  last_signin?: number;
+}
+
+// SecurityRow: one row of the security log (platform admins).
+export interface SecurityRow {
+  at: number;
+  user_id?: string;
+  email?: string;
+  kind: string;
+  method?: string;
+  client?: string;
+  ip?: string;
+  user_agent?: string;
+  browser?: string;
+  detail?: string;
 }
 
 export interface TrendPoint {

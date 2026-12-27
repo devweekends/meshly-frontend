@@ -1,8 +1,8 @@
-import { ArrowRight, ArrowUpRight, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, ServerKey, TrendPoint, UserRow } from "../api";
+import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, SecurityRow, ServerKey, TrendPoint, UserRow } from "../api";
 import { CapacityMemory, MemoryBar } from "../components/capacity";
 import { LineChart, Series } from "../components/chart";
 import { BrandFrame, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
@@ -12,6 +12,7 @@ import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { CopyField } from "../components/ui/copy";
+import { Dialog } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
@@ -563,6 +564,7 @@ export function AdminFailovers() {
 export function AdminUsers() {
   const users = usePoll(() => api<UserRow[]>("/api/v1/admin/users"), 15000);
   const { me } = useSession();
+  const [log, setLog] = useState<LogScope | null>(null);
   const set = async (u: UserRow, body: Record<string, unknown>, done: string) => {
     try {
       await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
@@ -574,16 +576,16 @@ export function AdminUsers() {
   };
   return (
     <>
-      <PageHeader title="People" description="Everyone in this cloud, their role and credits." />
+      <PageHeader title="People" description="Everyone in this cloud, their role and credits, and where they sign in from." />
       {users.error && <Notice tone="bad" title="Could not load people" onRetry={users.reload}>{users.error}</Notice>}
       <Card>
         {users.loading ? (
-          <TableSkeleton rows={4} cols={6} />
+          <TableSkeleton rows={4} cols={9} />
         ) : !(users.data ?? []).length ? (
           <EmptyState icon={<Users />} title="Nobody here yet" />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th><Th>Signed up from</Th><Th>Last sign-in</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {(users.data ?? []).map((u) => (
                 <Tr key={u.id}>
@@ -604,13 +606,97 @@ export function AdminUsers() {
                   </Td>
                   <Td num>{credits(u.credits.balance)}</Td>
                   <Td className="whitespace-nowrap text-fg-3">{day(u.created)}</Td>
+                  <Td><IPLink ip={u.signup_ip} onOpen={setLog} /></Td>
+                  <Td className="whitespace-nowrap">
+                    {u.last_signin ? <Cell2 top={<IPLink ip={u.last_ip} onOpen={setLog} none="address unknown" />} sub={ago(u.last_signin)} /> : <span className="text-fg-3">—</span>}
+                  </Td>
+                  <Td className="text-right">
+                    <Button size="sm" variant="ghost" onClick={() => setLog({ user: u })}>
+                      <ShieldCheck /> Security log
+                    </Button>
+                  </Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
         )}
       </Card>
+      <SecurityLog scope={log} onScope={setLog} />
     </>
+  );
+}
+
+// The security log (decision 0055): what one person did, or everything from
+// one address, newest first. Platform admins only; rows go after a year.
+type LogScope = { user: UserRow } | { ip: string };
+
+const methodName: Record<string, string> = { password: "password", google: "Google", github: "GitHub", desktop: "the desktop app", cli: "the CLI" };
+
+function eventName(r: SecurityRow) {
+  const how = r.method ? methodName[r.method] ?? r.method : "";
+  switch (r.kind) {
+    case "signup": return `Signed up with ${how}`;
+    case "signin": return `Signed in with ${how}`;
+    case "signin_failed": return "Failed sign-in";
+    case "password_set": return "Set a first password";
+    case "password_changed": return "Changed their password";
+    case "password_reset_requested": return "Asked for a password reset";
+    case "password_reset": return "Reset their password";
+    case "signin_method_added": return `Connected ${how}`;
+    case "signin_method_removed": return `Disconnected ${how}`;
+    case "admin_granted": return "Made a platform admin";
+    case "admin_revoked": return "No longer a platform admin";
+    case "role_changed": return "Role changed";
+  }
+  return r.kind;
+}
+
+// IPLink: an address that opens everything done from it.
+function IPLink({ ip, onOpen, none = "—" }: { ip?: string; onOpen: (s: LogScope) => void; none?: string }) {
+  if (!ip) return <span className="font-normal text-fg-3">{none}</span>;
+  return (
+    <button type="button" className="font-mono text-[12.5px] text-link underline-offset-4 hover:underline" onClick={() => onOpen({ ip })}
+      title={`Everything from ${ip}`}>
+      {ip}
+    </button>
+  );
+}
+
+function SecurityLog({ scope, onScope }: { scope: LogScope | null; onScope: (s: LogScope | null) => void }) {
+  const query = !scope ? "" : "user" in scope ? `user=${encodeURIComponent(scope.user.id)}` : `ip=${encodeURIComponent(scope.ip)}`;
+  const rows = usePoll(() => (query ? api<SecurityRow[]>(`/api/v1/admin/security?${query}`) : Promise.resolve([] as SecurityRow[])), 30000, [query]);
+  const byIP = !!scope && "ip" in scope;
+  return (
+    <Dialog open={!!scope} onOpenChange={(o) => !o && onScope(null)} className="max-w-4xl"
+      title={!scope ? "" : "user" in scope ? `Security log: ${scope.user.name}` : `Everything from ${scope.ip}`}
+      description={!scope ? "" : "user" in scope ? `${scope.user.email}. Sign-ins, failed sign-ins and account changes from the last year.` : "Every account's sign-ins, failed sign-ins and account changes from this address in the last year."}
+      footer={<Button variant="secondary" onClick={() => onScope(null)}>Close</Button>}>
+      {rows.error && <Notice tone="bad" title="Could not load the security log" onRetry={rows.reload}>{rows.error}</Notice>}
+      <div className="max-h-[60vh] overflow-auto">
+        {rows.loading ? (
+          <TableSkeleton rows={4} cols={5} />
+        ) : !(rows.data ?? []).length ? (
+          <EmptyState icon={<ShieldCheck />} title="Nothing in the last year" description="Sign-ins before the security log started are not in it." />
+        ) : (
+          <Table>
+            <thead><tr><Th>When</Th>{byIP && <Th>Account</Th>}<Th>What</Th><Th>From</Th><Th>Browser or app</Th></tr></thead>
+            <tbody>
+              {(rows.data ?? []).map((r, i) => (
+                <Tr key={`${r.at}-${i}`}>
+                  <Td className="whitespace-nowrap text-fg-2">{stamp(r.at)}</Td>
+                  {byIP && <Td className="text-fg-2">{r.email || <span className="text-fg-3">no account</span>}</Td>}
+                  <Td>
+                    <Cell2 top={<span className={r.kind === "signin_failed" ? "text-bad-fg" : undefined}>{eventName(r)}</span>} sub={r.detail} />
+                  </Td>
+                  <Td>{byIP ? <span className="font-mono text-[12.5px]">{r.ip || "—"}</span> : <IPLink ip={r.ip} onOpen={onScope} />}</Td>
+                  <Td className="text-fg-2" title={r.user_agent}>{r.browser || (r.client === "cli" ? "CLI" : "—")}</Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </div>
+    </Dialog>
   );
 }
 
