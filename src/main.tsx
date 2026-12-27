@@ -22,6 +22,7 @@ import { SandboxesPage } from "./pages/sandboxes";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
+import { AdminLabs } from "./pages/admin-labs";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
 import { AdminGateways } from "./pages/gateways";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
@@ -122,6 +123,7 @@ function App() {
       <Route path="/org/usage" element={<Guard org><UsagePage /></Guard>} />
       <Route path="/admin" element={<Guard admin><AdminOverview /></Guard>} />
       <Route path="/admin/capacity" element={<Guard admin><AdminCapacity /></Guard>} />
+      <Route path="/admin/labs" element={<Guard admin><AdminLabs /></Guard>} />
       <Route path="/admin/builders" element={<Guard admin><AdminBuilders /></Guard>} />
       <Route path="/admin/builders/new" element={<Guard admin><AddBuilder /></Guard>} />
       <Route path="/admin/gateways" element={<Guard admin><AdminGateways /></Guard>} />
