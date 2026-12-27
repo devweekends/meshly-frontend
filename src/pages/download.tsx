@@ -41,20 +41,21 @@ function useIntelMac(os: OS): boolean {
   return intel;
 }
 
-type Downloads = { server: string; mb: number | null; known: boolean };
+type Downloads = { server: string; mb: number | null; arm: boolean; known: boolean };
 
 // useDownloads is where this server's files are and what it offers: the
 // control plane's own address (this page may be served from another host,
 // such as Vercel) and the Windows app's size in MB, or null when the server
-// doesn't offer it (a server set up without the desktop app).
+// doesn't offer it (a server set up without the desktop app). arm says it has
+// the CLI for ARM Linux.
 function useDownloads(): Downloads {
-  const [state, setState] = useState<Downloads>({ server: window.location.origin, mb: null, known: false });
+  const [state, setState] = useState<Downloads>({ server: window.location.origin, mb: null, arm: false, known: false });
   useEffect(() => {
     fetch("/api/v1/downloads")
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))
       .then((d: { server?: string; files?: Record<string, number> }) => {
         const n = d.files?.["Meshly.zip"];
-        setState({ server: d.server || window.location.origin, mb: n === undefined ? null : Math.round(n / 1048576), known: true });
+        setState({ server: d.server || window.location.origin, mb: n === undefined ? null : Math.round(n / 1048576), arm: d.files?.["meshly-linux-arm64"] !== undefined, known: true });
       })
       .catch(() => setState((s) => ({ ...s, mb: 0, known: true })));
   }, []);
@@ -173,6 +174,7 @@ const requirements: Record<OS, string> = {
   windows: "Windows 10 or 11, 64-bit",
   linux: "x86-64, with apt, dnf, zypper or pacman",
 };
+const armLinux = "x86-64 or 64-bit ARM, with apt, dnf, zypper or pacman";
 
 export function DownloadPage() {
   const [params] = useSearchParams();
@@ -220,7 +222,7 @@ export function DownloadPage() {
             <div className="rounded-xl border border-border bg-surface shadow-xs">
               <div className="flex flex-col gap-1 border-b border-border px-6 py-5">
                 <h2 className="text-lg font-semibold">Meshly for {names[os]}</h2>
-                <p className="text-sm text-fg-3">{requirements[os]}</p>
+                <p className="text-sm text-fg-3">{os === "linux" && downloads.arm ? armLinux : requirements[os]}</p>
               </div>
               <div className="flex flex-col gap-6 p-6">
                 {os === "mac" && <MacSteps origin={origin} />}
