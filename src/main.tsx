@@ -9,7 +9,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 import { useTheme } from "./lib/theme";
 import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
-import { Forgot, Login, ResetPassword, Signup } from "./pages/auth";
+import { DesktopSignin, Forgot, Login, ResetPassword, Signup } from "./pages/auth";
 import { AccountPage } from "./pages/account";
 import { Landing } from "./pages/landing";
 import { DownloadPage } from "./pages/download";
@@ -18,6 +18,7 @@ import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
 import { ImportRepo } from "./pages/import";
 import { JobNew, JobPage, JobsHome } from "./pages/jobs";
 import { SSHKeysPage, VPSHome, VPSNew, VPSPage } from "./pages/vps";
+import { SandboxesPage } from "./pages/sandboxes";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
 import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminUsers } from "./pages/admin";
@@ -90,6 +91,7 @@ function App() {
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/download" element={<DownloadPage />} />
+      <Route path="/desktop-signin" element={<DesktopSignin />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
       <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />
       <Route path="/deploy/import" element={<Guard><ImportRepo /></Guard>} />
@@ -101,6 +103,7 @@ function App() {
       <Route path="/vps/new" element={<Guard><VPSNew /></Guard>} />
       <Route path="/vps/keys" element={<Guard><SSHKeysPage /></Guard>} />
       <Route path="/vps/:name" element={<Guard><VPSPage /></Guard>} />
+      <Route path="/sandboxes" element={<Guard><SandboxesPage /></Guard>} />
       <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
       <Route path="/account" element={<Guard><AccountPage /></Guard>} />
       <Route path="/activate" element={<Guard><ActivatePage /></Guard>} />

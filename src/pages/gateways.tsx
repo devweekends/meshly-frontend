@@ -77,7 +77,18 @@ function InstallSteps({ id, install }: { id: string; install: string }) {
   return (
     <StepList
       steps={[
-        { title: "Open UDP port 51820", body: <p>In the server provider's firewall (an AWS security group, a Hetzner firewall), from anywhere.</p> },
+        {
+          title: "Open its ports",
+          body: (
+            <>
+              <p>In the server provider's firewall (an AWS security group, a Hetzner firewall), from anywhere:</p>
+              <ul className="list-disc pl-5">
+                <li>UDP port 51820, for the tunnels.</li>
+                <li>If it will give VPSs public addresses: all TCP, all UDP and all ICMP. Visits to those addresses can come on any port, and the provider's firewall sees them first.</li>
+              </ul>
+            </>
+          ),
+        },
         {
           title: "Run the install command",
           body: (
@@ -259,6 +270,7 @@ function GatewayCard({ g, egressIPs, onChanged, onToken }: { g: Gateway; egressI
         )}
         <form onSubmit={addIP} noValidate className="flex flex-col gap-3 rounded-lg border border-line p-3">
           <div className="text-sm font-medium">Add a public address bought for it</div>
+          <p className="text-xs text-fg-3">On AWS: each Elastic IP needs a private IP of its own on the server's network interface. A t3.micro has room for one, a t3.medium 5, a t3.large 11. A region starts with 5 Elastic IPs; ask for more in Service Quotas.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Public address" htmlFor={`ip-${g.id}`}>
               <Input id={`ip-${g.id}`} value={ip} onChange={(e) => setIP(e.target.value)} placeholder="203.0.113.20" autoComplete="off" spellCheck={false} />

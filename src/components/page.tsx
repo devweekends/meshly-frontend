@@ -98,7 +98,7 @@ export function StepList({ steps }: { steps: { title: ReactNode; body?: ReactNod
           <span
             className={cn(
               "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tnum",
-              s.done ? "border-primary bg-primary text-primary-fg" : "border-border-strong bg-surface text-fg-2",
+              s.done ? "border-accent bg-accent text-white" : "border-border-strong bg-surface text-fg-2",
             )}
           >
             {i + 1}
@@ -167,4 +167,9 @@ export function RailLinks({ items }: { items: { to: string; label: string; icon:
       ))}
     </ul>
   );
+}
+
+// BrandFrame: Meshly blue and open dots around the page's first step.
+export function BrandFrame({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn("brand-frame", className)}>{children}</div>;
 }

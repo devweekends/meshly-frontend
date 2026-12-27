@@ -1,4 +1,4 @@
-import { AlertTriangle, Info, RotateCw, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, RotateCw, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Button } from "./button";
@@ -46,14 +46,14 @@ export function EmptyState({ icon, title, description, action, className }: { ic
 
 // Notice: an inline message. Errors offer a retry when there is one.
 export function Notice({ tone = "info", title, children, onRetry, className, action }: {
-  tone?: "info" | "warn" | "bad";
+  tone?: "info" | "ok" | "warn" | "bad";
   title?: ReactNode;
   children?: ReactNode;
   onRetry?: () => void;
   className?: string;
   action?: ReactNode;
 }) {
-  const Icon = tone === "bad" ? XCircle : tone === "warn" ? AlertTriangle : Info;
+  const Icon = tone === "bad" ? XCircle : tone === "warn" ? AlertTriangle : tone === "ok" ? CheckCircle2 : Info;
   return (
     <div
       role={tone === "bad" ? "alert" : "status"}
@@ -61,11 +61,12 @@ export function Notice({ tone = "info", title, children, onRetry, className, act
         "flex items-start gap-3 rounded-lg border px-4 py-3 text-sm",
         tone === "bad" && "border-bad/25 bg-bad-soft text-fg",
         tone === "warn" && "border-warn/30 bg-warn-soft text-fg",
+        tone === "ok" && "border-ok/25 bg-ok-soft text-fg",
         tone === "info" && "border-border bg-surface-2/60 text-fg",
         className,
       )}
     >
-      <Icon className={cn("mt-px size-4 shrink-0", tone === "bad" ? "text-bad-fg" : tone === "warn" ? "text-warn-fg" : "text-fg-3")} aria-hidden />
+      <Icon className={cn("mt-px size-4 shrink-0", tone === "bad" ? "text-bad-fg" : tone === "warn" ? "text-warn-fg" : tone === "ok" ? "text-ok-fg" : "text-fg-3")} aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {title && <p className="font-medium">{title}</p>}
         {children && <div className="text-fg-2 [overflow-wrap:anywhere]">{children}</div>}
