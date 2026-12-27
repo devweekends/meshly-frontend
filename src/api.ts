@@ -529,6 +529,108 @@ export interface SandboxMachine {
   labs_error?: string;
 }
 
+// The admin's Labs page (GET /api/v1/admin/labs, labsadmin.go): counts,
+// health checks, lab machines, sessions, and the labs log.
+export interface LabsPage {
+  now: number;
+  checks: LabCheck[];
+  counts: LabCounts;
+  machines: LabMachine[];
+  keys: LabKey[];
+  sessions: LabSession[];
+  events: LabEvent[];
+}
+
+// One part a lab needs, judged: idle when there is nothing to judge.
+export interface LabCheck {
+  id: "machines" | "connections" | "api" | "sessions" | "terminals";
+  title: string;
+  status: "ok" | "warn" | "bad" | "idle";
+  detail: string;
+}
+
+export interface LabCounts {
+  starting: number;
+  ready: number;
+  stopped: number;
+  sandboxes: number; // of the live sessions
+  terminals_open: number;
+  learners_now: number;
+  learners_day: number;
+  learners_week: number;
+  learners_all: number;
+  started_day: number;
+  failed_day: number;
+  machines: number; // shared with labs
+  machines_online: number;
+  machines_connected: number; // online, with the agent's tunnel up
+  sharers: number;
+  mem_free_mb: number;
+}
+
+export interface LabMachine {
+  id: string;
+  name: string;
+  owner: string;
+  owner_email?: string;
+  os: string;
+  arch: string;
+  status: string;
+  connected: boolean;
+  last_seen: number;
+  online_since: number;
+  sharing: boolean; // its owner shares it with labs
+  able: boolean; // its agent can run lab sessions
+  error?: string;
+  mem_mb: number;
+  used_mb: number;
+  sessions: number;
+  sandboxes: boolean;
+}
+
+// A learning platform's service key, never the key itself.
+export interface LabKey {
+  prefix: string;
+  name: string;
+  org: string; // "" is the community cloud
+  created_at: number;
+  last_used_at: number;
+}
+
+export interface LabSession {
+  id: string;
+  kind: "lab" | "sandbox";
+  lab: string;
+  learner: string;
+  owner?: string; // a sandbox's person
+  state: "starting" | "ready" | "stopped" | "failed" | "expired" | "ended";
+  step?: string;
+  percent?: number;
+  detail?: string; // the step in words, from the agent
+  error?: string;
+  machine_id: string;
+  machine: string;
+  mem_mb: number;
+  created_at: number;
+  last_active_at: number;
+  expires_at: number;
+  ended_at: number;
+}
+
+export interface LabEvent {
+  id: number;
+  at: number;
+  topic: "session" | "machine" | "terminal" | "api";
+  level: "info" | "warn" | "error";
+  what: string;
+  session_id?: string;
+  kind?: string;
+  lab?: string;
+  learner?: string;
+  machine_id?: string;
+  machine?: string;
+}
+
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;
