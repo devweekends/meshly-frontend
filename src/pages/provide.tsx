@@ -125,6 +125,7 @@ export function ProvideHome() {
                     <div className="flex flex-col items-start gap-1">
                       <StatusBadge s={c.status} />
                       {c.detail && <span className="max-w-64 truncate text-xs text-fg-3" title={c.detail}>{c.detail}</span>}
+                      {c.update_to && <span className="text-xs font-medium text-warn-fg">Update to {c.update_to}</span>}
                     </div>
                   </Td>
                   <Td><CapacityMemory c={c} /></Td>
@@ -403,6 +404,26 @@ function EdoraxCard({ c }: { c: Capacity }) {
   );
 }
 
+// UpdateNotice: this machine's agent is older than the release the server
+// hands out (decision 0057). A laptop updates by installing the app again; a
+// Linux server with meshly update in its CLI, which older CLIs don't have.
+function UpdateNotice({ c }: { c: Capacity }) {
+  const linux = !!c.os && !c.os.startsWith("windows") && c.os !== "mac"; // os: windows-wsl, mac, or a Linux server's name
+  const cli = `sudo curl -fsSL ${window.location.origin}/download/meshly-linux-$(uname -m) -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly && sudo meshly update`;
+  return (
+    <Notice tone="warn" title={`Update to Meshly ${c.update_to}`}>
+      <div className="flex flex-col gap-2">
+        <span>
+          This machine runs {c.agent_version ? `Meshly ${c.agent_version}` : "a Meshly older than v0.1.0"}, which misses fixes and features{" "}
+          {c.agent_version ? "" : "such as sharing with labs "}that the newest release has.
+          {linux ? " On the server, run:" : <> <Link to="/download" className="font-medium underline">Download the app</Link> again and open it: it keeps your settings.</>}
+        </span>
+        {linux && <CopyField text={cli} prompt />}
+      </div>
+    </Notice>
+  );
+}
+
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
   const { me } = useSession();
@@ -472,9 +493,11 @@ export function MachinePage({ server }: { server?: boolean }) {
             <span>{c.org_name || "Community cloud"}</span>
             <span>{c.provider ? `${server ? "Maintained" : "Provided"} by ${c.provider_name || c.provider}` : server ? "Nobody maintains it" : "No provider"}</span>
             {c.last_seen ? <span>Checked in {ago(c.last_seen)}</span> : null}
+            {c.machine_id && <span>{c.agent_version ? `Meshly ${c.agent_version}` : "Meshly older than v0.1.0"}</span>}
           </>
         }
       />
+      {c.update_to && <UpdateNotice c={c} />}
       {c.runtime_error && (
         <Notice tone="bad" title="The container runtime is not working">
           Podman says: <span className="font-mono text-[12.5px]">{c.runtime_error}</span>. Its apps run on other machines meanwhile. Restarting the machine usually fixes it.

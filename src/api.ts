@@ -157,6 +157,8 @@ export interface Capacity {
   sandboxes?: boolean; // its guest agent can run agent sandboxes
   sandbox_trusted?: boolean; // the platform's admin trusts it with them (Sandboxes > Machines)
   sandbox_count?: number;
+  agent_version?: string; // the release its agent runs; absent: older than v0.1.0 (decision 0057)
+  update_to?: string; // the release on the server's downloads, when this machine's agent is older
 }
 
 export interface JoinInfo {
