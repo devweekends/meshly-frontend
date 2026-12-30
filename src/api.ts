@@ -535,6 +535,10 @@ export interface SandboxInfo {
   secret_machines: number; // of the machines, the ones that can add them to sandboxes' calls
   max_secrets: number; // secrets one person keeps
   max_sandbox_secrets: number; // secrets one sandbox has
+  fixed_address: boolean; // a gateway can give this person's sandboxes a fixed outgoing address (decision 0064)
+  outgoing_address?: string; // that address: its gateway's
+  egress_machines: number; // of the machines, the ones that can send sandboxes' internet through a gateway
+  egress_always: boolean; // SANDBOX_EGRESS: every sandbox with the internet goes out through the gateway
 }
 
 // A secret a person keeps for their sandboxes (decision 0063): a key to
@@ -588,6 +592,7 @@ export interface Sandbox {
   internet?: SandboxInternet; // none: no network at all
   previews?: SandboxPreview[]; // its shared ports' links (decision 0062)
   secrets?: string[]; // the secrets it was made with (decision 0063)
+  outgoing_address?: string; // with a fixed outgoing address: where websites see it come from (decision 0064)
   key?: string; // the prefix of the key that made it
   credits?: number;
 }

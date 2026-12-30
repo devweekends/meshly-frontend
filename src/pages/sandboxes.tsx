@@ -64,6 +64,11 @@ function NetCell({ s }: { s: Sandbox }) {
       <LockKeyhole className="mr-1 inline size-3" />{s.secrets.join(", ")}
     </p>
   ) : null;
+  const from = s.outgoing_address ? (
+    <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="A fixed outgoing address: websites see its connections come from its gateway">
+      From {s.outgoing_address}
+    </p>
+  ) : null;
   if (!net) return keys ?? <span className="text-fg-4">None</span>;
   const sites = net.allow.includes("*") ? "Every website" : net.allow.length === 1 ? net.allow[0] : `${net.allow[0]} +${net.allow.length - 1}`;
   const blocked = [...(net.blocked ?? [])].reverse();
@@ -75,6 +80,7 @@ function NetCell({ s }: { s: Sandbox }) {
           Turned away: {blocked.slice(0, 3).join(", ")}{blocked.length > 3 ? ` +${blocked.length - 3}` : ""}
         </p>
       )}
+      {from}
       {keys}
     </div>
   );
@@ -576,11 +582,18 @@ function QuickStart({ info, paid }: { info: SandboxInfo; paid: boolean }) {
   const [template, setTemplate] = useState("python");
   const [net, setNet] = useState<NetChoice>("none");
   const [sites, setSites] = useState("pypi.org, files.pythonhosted.org");
+  const [fixed, setFixed] = useState(false);
   const api = info.api_url;
   const allow = allowOf(net, sites);
   const tooMany = allow.length > info.max_internet_allow;
   const create: Record<string, unknown> = { template, timeout_seconds: 600 };
   if (allow.length) create.internet = { allow };
+  // A fixed outgoing address (decision 0064): only with the internet, and
+  // only when a gateway runs; with SANDBOX_EGRESS=all every sandbox has it.
+  const canFix = info.fixed_address && !info.egress_always && allow.length > 0;
+  const fix = canFix && fixed;
+  if (fix) create.fixed_address = true;
+  const viaGateway = allow.length > 0 && info.fixed_address && (fix || info.egress_always);
   const command = exampleCommand(template, allow);
   const browser = template === "browser";
 
@@ -609,7 +622,7 @@ curl -s -X POST $API/sandboxes/sbx_.../internet -H "Authorization: Bearer $SANDB
 # End it.
 curl -s -X DELETE $API/sandboxes/sbx_... -H "Authorization: Bearer $SANDBOX_KEY"`;
 
-  const createJS = `{ template: ${JSON.stringify(template)}${allow.length ? `, internet: { allow: ${JSON.stringify(allow)} }` : ""} }`;
+  const createJS = `{ template: ${JSON.stringify(template)}${allow.length ? `, internet: { allow: ${JSON.stringify(allow)} }` : ""}${fix ? ", fixedAddress: true" : ""} }`;
   const body = browser
     ? `  // Playwright for Python and its Chromium come with the template.
   await sb.files.write("shot.py", \`${playwrightScript(allow.length ? `https://${exampleSite(allow)}` : "data:text/html,<h1>Hello from a sandbox</h1>")}
@@ -680,10 +693,27 @@ ${body}${allow.length ? `
               <Input id="sb-sites" value={sites} onChange={(e) => setSites(e.target.value)} placeholder="pypi.org, *.github.com" autoComplete="off" spellCheck={false} />
             </Field>
           )}
+          {canFix && (
+            <label className="flex max-w-xl items-start gap-3">
+              <Switch aria-label="A fixed outgoing address" className="mt-0.5" checked={fixed} onCheckedChange={setFixed} />
+              <span className="text-sm">
+                <span className="font-medium text-fg">A fixed outgoing address</span>
+                <span className="block text-fg-3">
+                  Its connections leave from your gateway{info.outgoing_address ? <>, <span className="font-mono text-[12.5px]">{info.outgoing_address}</span>,</> : ""} wherever it runs, for an API that lets in only addresses it knows. If the gateway is down it has no internet.
+                </span>
+              </span>
+            </label>
+          )}
           {net !== "none" && (
             <p className="text-sm text-fg-3">
-              It reaches {net === "all" ? "any public website" : "only these websites"}, by name, on ports 80 and 443, through a filter on its machine; never a private network. Websites see the machine's address.
+              It reaches {net === "all" ? "any public website" : "only these websites"}, by name, on ports 80 and 443, through a filter on its machine; never a private network.{" "}
+              {viaGateway ? `Websites see its gateway's address${info.outgoing_address ? `, ${info.outgoing_address}` : ""}.` : "Websites see the machine's address."}
             </p>
+          )}
+          {fix && info.egress_machines === 0 && (
+            <Notice tone="warn" title="No machine can send sandboxes out through a gateway yet">
+              A machine that gives sandboxes the internet can once its agent is up to date. Until then, making one with a fixed address answers 503.
+            </Notice>
           )}
           {net !== "none" && info.internet_machines === 0 && (
             <Notice tone="warn" title="No machine gives sandboxes the internet yet">
