@@ -539,6 +539,41 @@ export interface SandboxInfo {
   outgoing_address?: string; // that address: its gateway's
   egress_machines: number; // of the machines, the ones that can send sandboxes' internet through a gateway
   egress_always: boolean; // SANDBOX_EGRESS: every sandbox with the internet goes out through the gateway
+  dockerfile_machines: number; // of the machines, the ones that build templates from a Dockerfile (decision 0065)
+  max_templates: number; // templates one person keeps
+}
+
+// One build of a template of the person's (decision 0065).
+export interface SandboxTemplateVersion {
+  version: number;
+  state: "building" | "ready" | "failed";
+  error?: string;
+  progress?: { step: string; percent?: number; detail?: string };
+  created_at: string;
+  built_at?: string;
+}
+
+// A template of the person's, made from a Dockerfile (decision 0065): each
+// change is a new version, built once on a machine; sandboxes start from its
+// newest one that built (version).
+export interface YourSandboxTemplate {
+  name: string;
+  kind: "yours";
+  description: string;
+  image: string; // its Dockerfile's last FROM
+  memory_mb: number;
+  cpus: number;
+  state: "building" | "ready" | "failed";
+  version: number; // 0: none has built yet
+  latest: SandboxTemplateVersion;
+  dockerfile?: string; // these only from GET /api/v1/sandbox-templates/{name}
+  files?: Record<string, string>;
+  start?: string;
+  ready?: string;
+  log?: string;
+  versions?: SandboxTemplateVersion[];
+  created_at: string;
+  updated_at: string;
 }
 
 // A secret a person keeps for their sandboxes (decision 0063): a key to
