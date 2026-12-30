@@ -1,7 +1,7 @@
-import { Bot, ExternalLink, FileText, Globe, Hammer, KeyRound, Layers, LockKeyhole, Pause, Pencil, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { Bot, ExternalLink, FileText, Globe, Hammer, HardDrive, KeyRound, Layers, LockKeyhole, Pause, Pencil, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
 import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, SandboxSecret, sandboxTerminalURL, YourSandboxTemplate } from "../api";
+import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, SandboxSecret, sandboxTerminalURL, SandboxVolume, YourSandboxTemplate } from "../api";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
@@ -30,6 +30,8 @@ import { inOrg, useSession } from "../session";
 // Secrets (0063): keys to other services that sandboxes use without holding
 // them; their machine adds each to the calls made to its websites. Templates
 // of the person's (0065): made from a Dockerfile, built once on a machine.
+// Volumes (0066): disks that outlive sandboxes, kept on the machine that made
+// them; a sandbox made with one has it at a folder.
 
 // The terminal, loaded on its own: only people who open one download xterm.js.
 const SandboxTerminal = lazy(() => import("../components/terminal"));
@@ -189,6 +191,12 @@ export function SandboxesPage() {
                 <Tr key={b.id}>
                   <Td>
                     <Cell2 top={b.id} sub={b.template === "custom" ? b.image : b.template} mono />
+                    {!!b.volumes?.length && (
+                      <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="Volumes: what it writes there is kept for later sandboxes">
+                        <HardDrive className="mr-1 inline size-3" />
+                        {b.volumes.map((v) => `${v.name} at ${v.path}`).join(", ")}
+                      </p>
+                    )}
                     {!!b.previews?.length && (b.state === "running" || b.state === "paused" || b.state === "pausing") && (
                       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
                         {b.previews.map((p) => (
@@ -258,6 +266,7 @@ export function SandboxesPage() {
       )}
       <Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} />
       {info.data && <Secrets info={info.data} />}
+      {info.data && <Volumes info={info.data} />}
       {info.data && <Templates info={info.data} list={yours.data?.templates} loading={yours.loading} error={yours.error} reload={yours.reload} />}
       {info.data && <QuickStart info={info.data} paid={paid} yours={(yours.data?.templates ?? []).filter((t) => t.version > 0)} />}
       {me?.user.is_admin && <Machines />}
@@ -373,6 +382,117 @@ function Secrets({ info }: { info: SandboxInfo }) {
           </CardBody>
         </>
       )}
+    </Card>
+  );
+}
+
+// --- volumes (decision 0066)
+
+const volumeState: Record<SandboxVolume["state"], string> = { new: "New", ready: "Ready", in_use: "In use" };
+
+// Volumes keeps the person's disks that outlive sandboxes: a sandbox made
+// with volumes: [{ name, path }] has one at path, and what it writes there is
+// there for the next sandbox made with it.
+function Volumes({ info }: { info: SandboxInfo }) {
+  const list = usePoll(() => api<{ volumes: SandboxVolume[] }>("/api/v1/sandbox-volumes"), 30_000);
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [size, setSize] = useState("5");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const volumes = list.data?.volumes;
+  const held = (volumes ?? []).reduce((n, v) => n + v.size_gb, 0);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const gb = Number(size);
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(name)) return setErr("Name it with small letters, digits and dashes, starting with a letter, such as my-project.");
+    if (!Number.isInteger(gb) || gb < 1 || gb > info.max_volume_gb) return setErr(`Its size is 1 to ${info.max_volume_gb} GB.`);
+    setErr("");
+    setBusy(true);
+    try {
+      await api("/api/v1/sandbox-volumes", { method: "POST", body: { name, size_gb: gb } });
+      toast.success(`${name} is made: sandboxes made with it keep their files on it`);
+      setName("");
+      list.reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (v: SandboxVolume) => {
+    const ok = await confirm({
+      title: `Delete the volume ${v.name}?`,
+      description: "What it holds is gone for good: no sandbox can have it again.",
+      confirmLabel: "Delete volume",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/sandbox-volumes/${encodeURIComponent(v.name)}`, { method: "DELETE" });
+      toast.success(`${v.name} was deleted`);
+      list.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="Volumes"
+        description="Disks that outlive sandboxes, for a project, a database or downloaded models. A sandbox made with volumes: [{ name: &quot;my-project&quot;, path: &quot;/data&quot; }] has the volume at /data, and what it writes there is kept for the next sandbox made with it. A volume is in one sandbox at a time, and stays on the machine that made it: its sandboxes run there."
+      />
+      {info.volume_machines === 0 && (
+        <Notice tone="warn" className="m-4" title="No machine keeps volumes yet">
+          A sandbox machine keeps them once its agent is up to date. Until then, a sandbox made with a volume answers 503.
+        </Notice>
+      )}
+      {list.error && <Notice tone="bad" title="Could not load your volumes" onRetry={list.reload} className="m-4">{list.error}</Notice>}
+      {list.loading ? (
+        <TableSkeleton rows={2} cols={4} />
+      ) : !volumes?.length ? (
+        <EmptyState icon={<HardDrive />} title="No volumes yet" description="Make one below." />
+      ) : (
+        <Table>
+          <thead><tr><Th>Name</Th><Th>Size</Th><Th>State</Th><Th>Last used</Th><Th className="w-12"><span className="sr-only">Delete</span></Th></tr></thead>
+          <tbody>
+            {volumes.map((v) => (
+              <Tr key={v.name}>
+                <Td className="font-mono text-[12.5px] font-medium">{v.name}</Td>
+                <Td className="whitespace-nowrap text-fg-2">{v.size_gb} GB</Td>
+                <Td>
+                  <StatusBadge s={v.unavailable ? "host_offline" : v.state === "in_use" ? "running" : v.state === "ready" ? "usable" : "promised"} label={volumeState[v.state]} />
+                  {v.sandbox && <p className="mt-0.5 font-mono text-[12px] text-fg-3">{v.sandbox}</p>}
+                  {v.unavailable && <p className="mt-0.5 text-[12px] text-warn-fg">{v.unavailable}</p>}
+                </Td>
+                <Td className="whitespace-nowrap text-fg-2" title={when(ms(v.last_used_at))}>{v.last_used_at ? stamp(ms(v.last_used_at)) : <span className="text-fg-4">Never</span>}</Td>
+                <Td>
+                  <Button variant="ghost" size="icon-sm" onClick={() => remove(v)} disabled={v.state === "in_use"} aria-label={`Delete ${v.name}`} title={v.state === "in_use" ? "End its sandbox first" : "Delete"}>
+                    <Trash2 />
+                  </Button>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <CardBody className="border-t border-border p-5">
+        <form onSubmit={add} noValidate className="grid gap-3 sm:grid-cols-[1fr_10rem_auto] sm:items-end">
+          <Field label="Name" htmlFor="vol-name">
+            <Input id="vol-name" value={name} onChange={(e) => setName(e.target.value.trim().toLowerCase())} placeholder="my-project" autoComplete="off" maxLength={40} />
+          </Field>
+          <Field label="Size (GB)" htmlFor="vol-size">
+            <Input id="vol-size" type="number" min={1} max={info.max_volume_gb} value={size} onChange={(e) => setSize(e.target.value)} />
+          </Field>
+          <Button type="submit" disabled={busy}><Plus />{busy ? "Making…" : "Make volume"}</Button>
+        </form>
+        <p className="mt-2 text-[12.5px] text-fg-3">
+          On a community machine, a volume is billed as storage for its size while you keep it. At most {info.max_volumes} volumes of up to {info.max_volume_gb} GB each, {info.max_volumes_gb} GB together (yours hold {held} GB), {info.max_sandbox_volumes} a sandbox.
+        </p>
+        {err && <Notice tone="bad" className="mt-3">{err}</Notice>}
+      </CardBody>
     </Card>
   );
 }

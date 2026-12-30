@@ -541,6 +541,11 @@ export interface SandboxInfo {
   egress_always: boolean; // SANDBOX_EGRESS: every sandbox with the internet goes out through the gateway
   dockerfile_machines: number; // of the machines, the ones that build templates from a Dockerfile (decision 0065)
   max_templates: number; // templates one person keeps
+  volume_machines: number; // of the machines, the ones that keep volumes (decision 0066)
+  max_volumes: number; // volumes one person keeps
+  max_volume_gb: number; // the most one volume holds
+  max_volumes_gb: number; // the most one person's volumes hold together
+  max_sandbox_volumes: number; // volumes one sandbox has
 }
 
 // One build of a template of the person's (decision 0065).
@@ -583,6 +588,20 @@ export interface SandboxSecret {
   hosts: string[];
   created_at: string;
   updated_at: string;
+}
+
+// A volume of the person's (decision 0066): a disk that outlives sandboxes.
+// A sandbox made with volumes: [{ name, path }] has it at path, and what it
+// writes there is kept for the next sandbox made with it. It stays on the
+// machine that made it, so its sandboxes run there.
+export interface SandboxVolume {
+  name: string;
+  size_gb: number;
+  state: "new" | "ready" | "in_use"; // new: no sandbox has had it yet
+  sandbox?: string; // in_use: the sandbox that has it
+  unavailable?: string; // why no sandbox can have it now (its machine is offline, say)
+  created_at: string;
+  last_used_at?: string;
 }
 
 // A shared port of a sandbox and its link (decision 0062): anyone with the
@@ -628,6 +647,7 @@ export interface Sandbox {
   previews?: SandboxPreview[]; // its shared ports' links (decision 0062)
   secrets?: string[]; // the secrets it was made with (decision 0063)
   outgoing_address?: string; // with a fixed outgoing address: where websites see it come from (decision 0064)
+  volumes?: { name: string; path: string }[]; // the person's volumes it has, and where (decision 0066)
   key?: string; // the prefix of the key that made it
   credits?: number;
 }
