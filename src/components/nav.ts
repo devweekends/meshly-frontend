@@ -8,6 +8,7 @@ import {
   ChartColumn,
   Coins,
   Cpu,
+  FlaskConical,
   Gauge,
   GitBranch,
   Hammer,
@@ -75,6 +76,7 @@ export function navGroups(u: Account): [string, NavItem[]][] {
       [
         { to: "/admin", label: "Overview", icon: Gauge, end: true },
         { to: "/admin/capacity", label: "Capacity", icon: Cpu },
+        { to: "/admin/labs", label: "Labs", icon: FlaskConical },
         { to: "/admin/builders", label: "Builders", icon: Hammer },
         { to: "/admin/gateways", label: "Gateways", icon: Network },
         { to: "/admin/deployments", label: "Deployments", icon: Layers },

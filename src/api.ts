@@ -207,6 +207,8 @@ export interface Capacity {
   sandboxes?: boolean; // its guest agent can run agent sandboxes
   sandbox_trusted?: boolean; // the platform's admin trusts it with them (Sandboxes > Machines)
   sandbox_count?: number;
+  agent_version?: string; // the release its agent runs; absent: older than v0.1.0 (decision 0057)
+  update_to?: string; // the release on the server's downloads, when this machine's agent is older
 }
 
 export interface JoinInfo {
@@ -587,6 +589,108 @@ export interface SandboxMachine {
   labs_error?: string;
 }
 
+// The admin's Labs page (GET /api/v1/admin/labs, labsadmin.go): counts,
+// health checks, lab machines, sessions, and the labs log.
+export interface LabsPage {
+  now: number;
+  checks: LabCheck[];
+  counts: LabCounts;
+  machines: LabMachine[];
+  keys: LabKey[];
+  sessions: LabSession[];
+  events: LabEvent[];
+}
+
+// One part a lab needs, judged: idle when there is nothing to judge.
+export interface LabCheck {
+  id: "machines" | "connections" | "api" | "sessions" | "terminals";
+  title: string;
+  status: "ok" | "warn" | "bad" | "idle";
+  detail: string;
+}
+
+export interface LabCounts {
+  starting: number;
+  ready: number;
+  stopped: number;
+  sandboxes: number; // of the live sessions
+  terminals_open: number;
+  learners_now: number;
+  learners_day: number;
+  learners_week: number;
+  learners_all: number;
+  started_day: number;
+  failed_day: number;
+  machines: number; // shared with labs
+  machines_online: number;
+  machines_connected: number; // online, with the agent's tunnel up
+  sharers: number;
+  mem_free_mb: number;
+}
+
+export interface LabMachine {
+  id: string;
+  name: string;
+  owner: string;
+  owner_email?: string;
+  os: string;
+  arch: string;
+  status: string;
+  connected: boolean;
+  last_seen: number;
+  online_since: number;
+  sharing: boolean; // its owner shares it with labs
+  able: boolean; // its agent can run lab sessions
+  error?: string;
+  mem_mb: number;
+  used_mb: number;
+  sessions: number;
+  sandboxes: boolean;
+}
+
+// A learning platform's service key, never the key itself.
+export interface LabKey {
+  prefix: string;
+  name: string;
+  org: string; // "" is the community cloud
+  created_at: number;
+  last_used_at: number;
+}
+
+export interface LabSession {
+  id: string;
+  kind: "lab" | "sandbox";
+  lab: string;
+  learner: string;
+  owner?: string; // a sandbox's person
+  state: "starting" | "ready" | "stopped" | "failed" | "expired" | "ended";
+  step?: string;
+  percent?: number;
+  detail?: string; // the step in words, from the agent
+  error?: string;
+  machine_id: string;
+  machine: string;
+  mem_mb: number;
+  created_at: number;
+  last_active_at: number;
+  expires_at: number;
+  ended_at: number;
+}
+
+export interface LabEvent {
+  id: number;
+  at: number;
+  topic: "session" | "machine" | "terminal" | "api";
+  level: "info" | "warn" | "error";
+  what: string;
+  session_id?: string;
+  kind?: string;
+  lab?: string;
+  learner?: string;
+  machine_id?: string;
+  machine?: string;
+}
+
 export interface RedeployResult {
   updated: boolean;
   rolling: boolean;
@@ -685,6 +789,24 @@ export interface CloudSummary {
 export interface UserRow extends Account {
   created: number;
   credits: Credits;
+  // From the security log (decision 0055), which keeps a year.
+  signup_ip?: string;
+  last_ip?: string;
+  last_signin?: number;
+}
+
+// SecurityRow: one row of the security log (platform admins).
+export interface SecurityRow {
+  at: number;
+  user_id?: string;
+  email?: string;
+  kind: string;
+  method?: string;
+  client?: string;
+  ip?: string;
+  user_agent?: string;
+  browser?: string;
+  detail?: string;
 }
 
 export interface TrendPoint {
@@ -1013,6 +1135,12 @@ export interface VPSCopies {
   move_starts_at?: number; // a move that waits until then (its machine's owner is switching it off, decision 0041)
   move_options?: { name: string; online_pct: number }[]; // where it could move now, best first (its page only)
   machine_online_pct?: number; // how much of its life its machine has been online
+  // A planned move that copies first (decision 0054): its new machine fetches
+  // its disk ahead while it runs on.
+  move_copying?: boolean;
+  move_copied?: number; // the copy the new machine holds in full
+  move_progress?: string; // how far it is with the next, e.g. "420 of 940 MB (45%)"
+  restoring?: string; // while it is made: how far its machine is with restoring its copy
 }
 
 export interface VPSOptions {
