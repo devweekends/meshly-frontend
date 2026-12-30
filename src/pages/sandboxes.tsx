@@ -1,4 +1,4 @@
-import { Bot, KeyRound, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { Bot, KeyRound, Pause, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
 import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, sandboxTerminalURL } from "../api";
@@ -24,20 +24,32 @@ import { inOrg, useSession } from "../session";
 // made here. Each is restored from its template's snapshot in about a second,
 // has no internet unless its code lists the websites it may reach (decision
 // 0049), and ends when its time is up or its code deletes it. Its owner can
-// open a root shell in one that runs (decision 0053).
+// open a root shell in one that runs (decision 0053), and pause one and resume
+// it later where it was: its machine keeps its memory and its disk (0061).
 
 // The terminal, loaded on its own: only people who open one download xterm.js.
 const SandboxTerminal = lazy(() => import("../components/terminal"));
 
 const ms = (iso?: string) => (iso ? Date.parse(iso) : undefined);
 
-const stateLabel: Record<string, string> = { starting: "Starting", running: "Running", ended: "Ended", failed: "Failed" };
+const stateLabel: Record<string, string> = { starting: "Starting", running: "Running", pausing: "Pausing", paused: "Paused", ended: "Ended", failed: "Failed" };
+
+// The badge's colour: pausing moves (as starting does), paused rests.
+const badgeOf = (s: Sandbox["state"]) => (s === "ended" ? "done" : s === "pausing" ? "starting" : s);
 
 // What a person sees of a sandbox's end: why, in a few words.
 function endText(s: Sandbox) {
   if (s.state === "failed") return s.error || "It did not start";
-  if (s.state === "ended") return s.end_reason === "timeout" ? "Its time was up" : s.end_reason === "no_credits" ? "Credits ran out" : "Deleted";
-  if (s.state === "starting") return s.progress?.detail || "Starting";
+  if (s.state === "ended") {
+    if (s.end_reason === "timeout") return "Its time was up";
+    if (s.end_reason === "no_credits") return "Credits ran out";
+    if (s.end_reason === "paused_too_long") return "Paused too long";
+    return "Deleted";
+  }
+  if (s.state === "starting") return s.progress?.detail || (s.progress?.step === "resume" ? "Resuming" : "Starting");
+  if (s.state === "pausing") return "Saving its memory and disk";
+  if (s.state === "paused") return `Paused${s.paused_mb ? `, ${mem(s.paused_mb)} saved` : ""} · ends ${stamp(ms(s.expires_at))} unless resumed`;
+  if (s.on_timeout === "pause") return `Pauses ${stamp(ms(s.expires_at))}`;
   return `Ends ${stamp(ms(s.expires_at))}`;
 }
 
@@ -68,6 +80,8 @@ export function SandboxesPage() {
   const confirm = useConfirm();
   const paid = !inOrg(me?.user);
   const live = (boxes.data ?? []).filter((b) => b.state === "starting" || b.state === "running");
+  const paused = (boxes.data ?? []).filter((b) => b.state === "paused" || b.state === "pausing");
+  const [busy, setBusy] = useState(""); // the sandbox a pause or resume waits on
   const [term, setTerm] = useState<string | null>(null); // the sandbox whose terminal is open
   const termBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -91,6 +105,21 @@ export function SandboxesPage() {
     }
   };
 
+  // Pause and resume (decision 0061): the code using it gets 409 paused until
+  // it is resumed, and resuming carries on where it was.
+  const pauseOrResume = async (b: Sandbox, pause: boolean) => {
+    setBusy(b.id);
+    try {
+      await api(`/api/v1/sandboxes/${b.id}/${pause ? "pause" : "resume"}`, { method: "POST" });
+      toast.success(pause ? `${b.id} is pausing: its machine saves its memory and disk` : `${b.id} is resuming where it was`);
+      boxes.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -99,6 +128,7 @@ export function SandboxesPage() {
       />
       <Stats>
         <Stat label="Running now" value={live.length} hint={info.data ? `up to ${info.data.max_live} at once` : undefined} loading={boxes.loading} />
+        {paused.length > 0 && <Stat label="Paused" value={paused.length} hint={info.data ? `kept ${info.data.paused_keep_days} days, up to ${info.data.max_paused}` : undefined} />}
         <Stat label="Keys" value={keys.data?.length ?? 0} loading={keys.loading} />
         <Stat
           label="Machines ready"
@@ -114,7 +144,7 @@ export function SandboxesPage() {
         </Notice>
       )}
       <Card>
-        <CardHeader title="Your sandboxes" description="Those running now and those that ended in the last 24 hours." />
+        <CardHeader title="Your sandboxes" description="Those running or paused now, and those that ended in the last 24 hours. A paused one keeps its memory and files on its machine and costs only that storage; resume it to carry on where it was." />
         {boxes.error && <Notice tone="bad" title="Could not load your sandboxes" onRetry={boxes.reload} className="m-4">{boxes.error}</Notice>}
         {boxes.loading ? (
           <TableSkeleton rows={3} cols={7} />
@@ -132,14 +162,14 @@ export function SandboxesPage() {
                 <Th className="min-w-48">Ends</Th>
                 <Th>Key</Th>
                 {paid && <Th num>Credits</Th>}
-                <Th className="w-20"><span className="sr-only">Terminal and end</span></Th>
+                <Th className="w-28"><span className="sr-only">Terminal, pause, resume and end</span></Th>
               </tr>
             </thead>
             <tbody>
               {boxes.data.map((b) => (
                 <Tr key={b.id}>
                   <Td><Cell2 top={b.id} sub={b.template === "custom" ? b.image : b.template} mono /></Td>
-                  <Td><StatusBadge s={b.state === "ended" ? "done" : b.state} label={stateLabel[b.state]} /></Td>
+                  <Td><StatusBadge s={badgeOf(b.state)} label={stateLabel[b.state]} /></Td>
                   <Td className="whitespace-nowrap text-fg-2">{mem(b.memory_mb)} · {b.cpus} CPU</Td>
                   <Td><NetCell s={b} /></Td>
                   <Td className="whitespace-nowrap text-fg-2" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</Td>
@@ -151,7 +181,13 @@ export function SandboxesPage() {
                       {b.state === "running" && (
                         <Button variant="ghost" size="icon-sm" onClick={() => setTerm(b.id)} aria-label={`Open a terminal in ${b.id}`} title="Terminal"><SquareTerminal /></Button>
                       )}
-                      {(b.state === "starting" || b.state === "running") && (
+                      {b.state === "running" && (info.data?.pause_machines ?? 0) > 0 && (
+                        <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, true)} aria-label={`Pause ${b.id}`} title="Pause: keep its memory and files, stop its CPU"><Pause /></Button>
+                      )}
+                      {b.state === "paused" && (
+                        <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, false)} aria-label={`Resume ${b.id}`} title="Resume where it was"><Play /></Button>
+                      )}
+                      {b.state !== "ended" && b.state !== "failed" && (
                         <Button variant="ghost" size="icon-sm" onClick={() => end(b)} aria-label={`End ${b.id}`} title="End"><Square /></Button>
                       )}
                     </div>
@@ -439,7 +475,8 @@ ${body}${allow.length ? `
           <TabPanel value="js"><CopyField text={js} label="Copy code" className="mt-3" /></TabPanel>
         </Tabs>
         <p className="mt-4 text-sm text-fg-3">
-          Sizes: {info.memory_mb.map(mem).join(", ")} of memory, {info.cpus.join(" or ")} CPU; each template has its own size unless you say otherwise. Each lives {info.default_timeout_seconds / 60} minutes unless you say otherwise, at most {info.max_timeout_seconds / 60}.
+          Sizes: {info.memory_mb.map(mem).join(", ")} of memory, {info.cpus.join(" or ")} CPU; each template has its own size unless you say otherwise. Each lives {info.default_timeout_seconds / 60} minutes unless you say otherwise, at most {info.max_timeout_seconds / 3600} hours.
+          {info.pause_machines > 0 && ` POST /sandboxes/sbx_.../pause keeps one's memory and files on its machine for up to ${info.paused_keep_days} days, and /resume carries on where it was; with "on_timeout": "pause" its time running out pauses it instead of ending it.`}
           {paid && " You pay credits for each minute one runs: 1 credit a minute per 256 MB or quarter core, whichever is more. With no credits left, sandboxes end. On your organization's own servers it is free."}
         </p>
       </CardBody>

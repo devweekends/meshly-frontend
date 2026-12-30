@@ -525,6 +525,9 @@ export interface SandboxInfo {
   machines: number; // trusted machines that can run them now, for this person
   internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
   max_internet_allow: number;
+  pause_machines: number; // of those, the ones that can pause sandboxes (decision 0061)
+  paused_keep_days: number; // a paused sandbox ends after this many days
+  max_paused: number; // paused sandboxes one person may keep
 }
 
 export interface SandboxKey {
@@ -535,7 +538,9 @@ export interface SandboxKey {
   key?: string; // only in the answer that makes it
 }
 
-export type SandboxState = "starting" | "running" | "ended" | "failed";
+// pausing: its machine saves its memory and its disk; paused: saved, switched
+// off, until it is resumed or ends after paused_keep_days (decision 0061).
+export type SandboxState = "starting" | "running" | "pausing" | "paused" | "ended" | "failed";
 
 export interface Sandbox {
   id: string;
@@ -543,10 +548,13 @@ export interface Sandbox {
   image: string;
   state: SandboxState;
   progress?: { step: string; percent?: number; detail?: string };
-  end_reason?: "deleted" | "timeout" | "no_credits";
+  end_reason?: "deleted" | "timeout" | "no_credits" | "paused_too_long";
   memory_mb: number;
   cpus: number;
   timeout_seconds: number;
+  on_timeout?: "end" | "pause"; // what its time running out does
+  paused_at?: string;
+  paused_mb?: number; // the memory it saved, billed as a snapshot
   created_at: string;
   expires_at?: string;
   ended_at?: string;
