@@ -125,6 +125,7 @@ export function ProvideHome() {
                     <div className="flex flex-col items-start gap-1">
                       <StatusBadge s={c.status} />
                       {c.detail && <span className="max-w-64 truncate text-xs text-fg-3" title={c.detail}>{c.detail}</span>}
+                      {c.update_to && <span className="text-xs font-medium text-warn-fg">Update to {c.update_to}</span>}
                     </div>
                   </Td>
                   <Td><CapacityMemory c={c} /></Td>
@@ -244,7 +245,8 @@ export function AddMachine() {
             <CardBody className="flex flex-col gap-3">
               <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sudo sh`} label="Copy install command" />
               <p className="text-sm text-fg-3">
-                Linux on x86-64 with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like. Read it first if you like:{" "}
+                Linux on {me?.downloads["meshly-linux-arm64"] ? "x86-64 or 64-bit ARM" : "x86-64"} with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like.{" "}
+                {me?.downloads["meshly-linux-arm64"] && "An ARM computer gets only apps whose image has an ARM build. "}Read it first if you like:{" "}
                 <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.
               </p>
               <WaitForJoin what="computer" />
@@ -284,6 +286,8 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity?mine=1"), 3000);
   const c = caps.data?.find((x) => x.id === capId);
   const joined = !!c && c.status !== "promised";
+  // $(uname -m) picks the server's CPU; a control plane with no ARM build may be too old to know that name.
+  const cli = me?.downloads["meshly-linux-arm64"] ? "meshly-linux-$(uname -m)" : "meshly-linux-amd64";
   return (
     <Card>
       <CardHeader title="Join the server" description="On the server (Linux with Podman), as root." />
@@ -291,7 +295,7 @@ function JoinSteps({ join, capId }: { join: JoinInfo; capId: string }) {
         <StepList
           steps={[
             ...(me?.downloads["meshly-linux-amd64"]
-              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/meshly-linux-amd64 -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
+              ? [{ title: "Install the CLI", body: <CopyField prompt text={`sudo curl -fsSL ${join.server}/download/${cli} -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly`} label="Copy install command" /> }]
               : []),
             {
               title: "Run the join command",
@@ -400,6 +404,26 @@ function EdoraxCard({ c }: { c: Capacity }) {
   );
 }
 
+// UpdateNotice: this machine's agent is older than the release the server
+// hands out (decision 0057). A laptop updates by installing the app again; a
+// Linux server with meshly update in its CLI, which older CLIs don't have.
+function UpdateNotice({ c }: { c: Capacity }) {
+  const linux = !!c.os && !c.os.startsWith("windows") && c.os !== "mac"; // os: windows-wsl, mac, or a Linux server's name
+  const cli = `sudo curl -fsSL ${window.location.origin}/download/meshly-linux-$(uname -m) -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly && sudo meshly update`;
+  return (
+    <Notice tone="warn" title={`Update to Meshly ${c.update_to}`}>
+      <div className="flex flex-col gap-2">
+        <span>
+          This machine runs {c.agent_version ? `Meshly ${c.agent_version}` : "a Meshly older than v0.1.0"}, which misses fixes and features{" "}
+          {c.agent_version ? "" : "such as sharing with labs "}that the newest release has.
+          {linux ? " On the server, run:" : <> <Link to="/download" className="font-medium underline">Download the app</Link> again and open it: it keeps your settings.</>}
+        </span>
+        {linux && <CopyField text={cli} prompt />}
+      </div>
+    </Notice>
+  );
+}
+
 export function MachinePage({ server }: { server?: boolean }) {
   const { id = "" } = useParams();
   const { me } = useSession();
@@ -469,9 +493,11 @@ export function MachinePage({ server }: { server?: boolean }) {
             <span>{c.org_name || "Community cloud"}</span>
             <span>{c.provider ? `${server ? "Maintained" : "Provided"} by ${c.provider_name || c.provider}` : server ? "Nobody maintains it" : "No provider"}</span>
             {c.last_seen ? <span>Checked in {ago(c.last_seen)}</span> : null}
+            {c.machine_id && <span>{c.agent_version ? `Meshly ${c.agent_version}` : "Meshly older than v0.1.0"}</span>}
           </>
         }
       />
+      {c.update_to && <UpdateNotice c={c} />}
       {c.runtime_error && (
         <Notice tone="bad" title="The container runtime is not working">
           Podman says: <span className="font-mono text-[12.5px]">{c.runtime_error}</span>. Its apps run on other machines meanwhile. Restarting the machine usually fixes it.

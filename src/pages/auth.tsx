@@ -1,10 +1,10 @@
 import { ArrowLeft, Building2, Check, Globe, Laptop, MailCheck, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { peekNext } from "../lib/next";
-import { api, OrgRole, PendingSignin } from "../api";
+import { peekNext, rememberNext } from "../lib/next";
+import { api, OrgRole, PendingSignin, Provider } from "../api";
 import { Wordmark } from "../components/logo";
-import { ProviderButtons, ProviderLogo, providerName, signinNotes, useProviders } from "../components/signin";
+import { ProviderButtons, ProviderLogo, providerName, signinNotes, startURL, useProviders } from "../components/signin";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
 import { Notice, Skeleton } from "../components/ui/feedback";
@@ -511,6 +511,101 @@ export function ResetPassword() {
             <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>Save password</Button>
           </form>
         </>
+      )}
+    </AuthLayout>
+  );
+}
+
+// The Meshly desktop app signs in here (decision 0047), as Claude's desktop
+// app does: it opens /desktop-signin?port=…&state=…&challenge=…[&with=google]
+// in the person's browser and listens on 127.0.0.1:port. Someone not signed
+// in goes to Google or GitHub (or Log in) and comes back; then the page asks
+// for a one-time code and sends the browser to the app, which trades it for a
+// session with the secret it kept. Nothing to copy or compare.
+const DESKTOP_FRESH = "meshly-desktop-fresh"; // signed in just for this, in this tab
+
+export function DesktopSignin() {
+  const { me, logout } = useSession();
+  const loc = useLocation();
+  const providers = useProviders();
+  const [params] = useSearchParams();
+  const port = Number(params.get("port"));
+  const state = params.get("state") ?? "";
+  const challenge = params.get("challenge") ?? "";
+  const provider = params.get("with");
+  const ok = port >= 1024 && port <= 65535 && /^[A-Za-z0-9_-]{16,128}$/.test(state) && /^[A-Za-z0-9_-]{43}$/.test(challenge);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fresh] = useState(() => {
+    try {
+      return sessionStorage.getItem(DESKTOP_FRESH) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const go = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await api<{ redirect: string }>("/api/v1/desktop/authorize", { method: "POST", body: { port, state, challenge } });
+      try {
+        sessionStorage.removeItem(DESKTOP_FRESH);
+      } catch {
+        // nothing to clear
+      }
+      window.location.href = r.redirect; // the app's own page says it is signed in
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  // Back from signing in for this: on to the app at once.
+  useEffect(() => {
+    if (me && ok && fresh) go();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me, ok, fresh]);
+  // Not signed in: remember this page, then straight to the provider the app
+  // asked for (when this server offers it), or Log in.
+  const away = !me && ok;
+  const toProvider = away && (provider === "google" || provider === "github") && providers?.[provider];
+  useEffect(() => {
+    if (!away || providers === null) return;
+    const p = new URLSearchParams(loc.search);
+    p.delete("with");
+    rememberNext(`${loc.pathname}?${p.toString()}`);
+    try {
+      sessionStorage.setItem(DESKTOP_FRESH, "1");
+    } catch {
+      // without storage the person presses Continue once back
+    }
+    if (toProvider) window.location.replace(startURL(provider as Provider));
+  }, [away, providers, toProvider, provider, loc.pathname, loc.search]);
+  if (away && providers !== null && !toProvider) return <Navigate to="/login" replace />;
+  if (away || (me && ok && fresh && !err)) {
+    return (
+      <AuthLayout footer={<>Signing in to the Meshly app on this computer.</>}>
+        <Skeleton className="h-28 w-full rounded-xl" />
+      </AuthLayout>
+    );
+  }
+  return (
+    <AuthLayout footer={<>Only continue if you opened this from the Meshly app yourself, just now.</>}>
+      <div className="flex flex-col items-start gap-4">
+        <IconTile><Laptop /></IconTile>
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-2xl font-bold tracking-tight">Sign in to the Meshly app</h1>
+          <p className="text-sm text-fg-3">
+            {ok ? <>You're signed in as <span className="font-medium text-fg-2">{me?.user.email}</span>. The Meshly app on this computer will use this account.</>
+              : "This link is missing parts. Press Continue with Google (or GitHub) in the Meshly app again."}
+          </p>
+        </div>
+      </div>
+      {err && <Notice tone="bad">{err}</Notice>}
+      {ok && (
+        <div className="flex flex-col gap-2.5">
+          <Button size="lg" className="w-full" loading={busy} onClick={go}><Check />Continue as {me?.user.name || me?.user.email}</Button>
+          <Button size="lg" variant="secondary" className="w-full" disabled={busy} onClick={() => logout().then(() => window.location.reload())}>Use another account</Button>
+        </div>
       )}
     </AuthLayout>
   );
