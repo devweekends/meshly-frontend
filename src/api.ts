@@ -528,6 +528,18 @@ export interface SandboxInfo {
   pause_machines: number; // of those, the ones that can pause sandboxes (decision 0061)
   paused_keep_days: number; // a paused sandbox ends after this many days
   max_paused: number; // paused sandboxes one person may keep
+  previews: boolean; // this platform gives sandboxes' ports links (decision 0062)
+  preview_machines: number; // of the machines, the ones that can carry them
+  max_previews: number; // shared ports per sandbox
+}
+
+// A shared port of a sandbox and its link (decision 0062): anyone with the
+// link opens what listens on that port inside it, while it runs.
+export interface SandboxPreview {
+  port: number;
+  url: string;
+  dev?: boolean; // a dev server: it sees localhost:PORT as its host
+  allow?: string[];
 }
 
 export interface SandboxKey {
@@ -561,6 +573,7 @@ export interface Sandbox {
   error?: string;
   metadata?: Record<string, string>;
   internet?: SandboxInternet; // none: no network at all
+  previews?: SandboxPreview[]; // its shared ports' links (decision 0062)
   key?: string; // the prefix of the key that made it
   credits?: number;
 }

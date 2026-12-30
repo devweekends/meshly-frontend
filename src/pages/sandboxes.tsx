@@ -1,7 +1,7 @@
-import { Bot, KeyRound, Pause, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { Bot, ExternalLink, Globe, KeyRound, Pause, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
 import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, sandboxTerminalURL } from "../api";
+import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, sandboxTerminalURL } from "../api";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
@@ -83,6 +83,8 @@ export function SandboxesPage() {
   const paused = (boxes.data ?? []).filter((b) => b.state === "paused" || b.state === "pausing");
   const [busy, setBusy] = useState(""); // the sandbox a pause or resume waits on
   const [term, setTerm] = useState<string | null>(null); // the sandbox whose terminal is open
+  const [share, setShare] = useState<string | null>(null); // the sandbox whose shared ports are open
+  const canShare = !!info.data?.previews && (info.data?.preview_machines ?? 0) > 0;
   const termBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (term) termBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -162,13 +164,24 @@ export function SandboxesPage() {
                 <Th className="min-w-48">Ends</Th>
                 <Th>Key</Th>
                 {paid && <Th num>Credits</Th>}
-                <Th className="w-28"><span className="sr-only">Terminal, pause, resume and end</span></Th>
+                <Th className="w-28"><span className="sr-only">Terminal, ports, pause, resume and end</span></Th>
               </tr>
             </thead>
             <tbody>
               {boxes.data.map((b) => (
                 <Tr key={b.id}>
-                  <Td><Cell2 top={b.id} sub={b.template === "custom" ? b.image : b.template} mono /></Td>
+                  <Td>
+                    <Cell2 top={b.id} sub={b.template === "custom" ? b.image : b.template} mono />
+                    {!!b.previews?.length && (b.state === "running" || b.state === "paused" || b.state === "pausing") && (
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                        {b.previews.map((p) => (
+                          <a key={p.port} href={p.url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-0.5 font-mono text-[12px]" title={p.url}>
+                            :{p.port}<ExternalLink className="size-3" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </Td>
                   <Td><StatusBadge s={badgeOf(b.state)} label={stateLabel[b.state]} /></Td>
                   <Td className="whitespace-nowrap text-fg-2">{mem(b.memory_mb)} · {b.cpus} CPU</Td>
                   <Td><NetCell s={b} /></Td>
@@ -180,6 +193,9 @@ export function SandboxesPage() {
                     <div className="flex items-center justify-end gap-1">
                       {b.state === "running" && (
                         <Button variant="ghost" size="icon-sm" onClick={() => setTerm(b.id)} aria-label={`Open a terminal in ${b.id}`} title="Terminal"><SquareTerminal /></Button>
+                      )}
+                      {canShare && (b.state === "running" || b.state === "paused") && (
+                        <Button variant="ghost" size="icon-sm" onClick={() => setShare(b.id)} aria-label={`Share a port of ${b.id}`} title="Share a port: a link to a website in it"><Globe /></Button>
                       )}
                       {b.state === "running" && (info.data?.pause_machines ?? 0) > 0 && (
                         <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, true)} aria-label={`Pause ${b.id}`} title="Pause: keep its memory and files, stop its CPU"><Pause /></Button>
@@ -214,10 +230,95 @@ export function SandboxesPage() {
           </Card>
         </div>
       )}
+      {share && info.data && (
+        <PreviewsDialog
+          box={(boxes.data ?? []).find((b) => b.id === share)}
+          id={share}
+          max={info.data.max_previews}
+          onClose={() => setShare(null)}
+          reload={boxes.reload}
+        />
+      )}
       <Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} />
       {info.data && <QuickStart info={info.data} paid={paid} />}
       {me?.user.is_admin && <Machines />}
     </>
+  );
+}
+
+// --- shared ports (decision 0062)
+
+// PreviewsDialog shares a sandbox's ports: each gets a link that anyone with
+// it can open while the sandbox runs, to see the website or app its code
+// started there.
+function PreviewsDialog({ box, id, max, onClose, reload }: { box?: Sandbox; id: string; max: number; onClose: () => void; reload: () => void }) {
+  const [port, setPort] = useState("");
+  const [dev, setDev] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const previews: SandboxPreview[] = box?.previews ?? [];
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return setErr("A port is a number from 1 to 65535, such as 8000 or 5173.");
+    setErr("");
+    setBusy(true);
+    try {
+      const p = await api<SandboxPreview>(`/api/v1/sandboxes/${id}/previews`, { method: "POST", body: { port: n, dev } });
+      toast.success(`Port ${p.port} is shared`);
+      setPort("");
+      reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = async (p: SandboxPreview) => {
+    try {
+      await api(`/api/v1/sandboxes/${id}/previews/${p.port}`, { method: "DELETE" });
+      toast.success(`Port ${p.port} is no longer shared`);
+      reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={<>Shared ports of <span className="font-mono">{id}</span></>}
+      description={`A shared port gets a link that anyone with it can open while the sandbox runs: the website or app a program in it serves on that port. Start the program first, listening on 0.0.0.0 or localhost. At most ${max} ports.`}
+      footer={<Button variant="ghost" onClick={onClose}>Done</Button>}
+    >
+      {previews.length > 0 && (
+        <ul className="mb-4 flex flex-col gap-2">
+          {previews.map((p) => (
+            <li key={p.port} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+              <span className="w-14 shrink-0 font-mono text-[12.5px] text-fg-2">:{p.port}</span>
+              <a href={p.url} target="_blank" rel="noreferrer" className="link min-w-0 flex-1 truncate font-mono text-[12.5px]" title={p.url}>{p.url}</a>
+              {p.dev && <Tag>dev</Tag>}
+              <Button variant="ghost" size="icon-sm" onClick={() => close(p)} aria-label={`Stop sharing port ${p.port}`} title="Stop sharing"><Trash2 /></Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={add} noValidate className="flex flex-col gap-3">
+        <div className="flex items-end gap-3">
+          <Field label="Port" htmlFor="sbp-port" className="w-32">
+            <Input id="sbp-port" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8000" inputMode="numeric" autoComplete="off" />
+          </Field>
+          <Button type="submit" disabled={busy || previews.length >= max}><Globe />{busy ? "Sharing…" : "Share port"}</Button>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-fg-2">
+          <Switch checked={dev} onCheckedChange={setDev} aria-label="A dev server" />
+          A dev server (Vite, webpack) that answers only localhost
+        </label>
+        {err && <Notice tone="bad">{err}</Notice>}
+      </form>
+    </Dialog>
   );
 }
 
@@ -477,6 +578,7 @@ ${body}${allow.length ? `
         <p className="mt-4 text-sm text-fg-3">
           Sizes: {info.memory_mb.map(mem).join(", ")} of memory, {info.cpus.join(" or ")} CPU; each template has its own size unless you say otherwise. Each lives {info.default_timeout_seconds / 60} minutes unless you say otherwise, at most {info.max_timeout_seconds / 3600} hours.
           {info.pause_machines > 0 && ` POST /sandboxes/sbx_.../pause keeps one's memory and files on its machine for up to ${info.paused_keep_days} days, and /resume carries on where it was; with "on_timeout": "pause" its time running out pauses it instead of ending it.`}
+          {info.previews && info.preview_machines > 0 && ` POST /sandboxes/sbx_.../previews with {"port": 8000} gives a website your code runs in one a link anyone can open while it runs (sb.preview(8000) in JavaScript).`}
           {paid && " You pay credits for each minute one runs: 1 credit a minute per 256 MB or quarter core, whichever is more. With no credits left, sandboxes end. On your organization's own servers it is free."}
         </p>
       </CardBody>
