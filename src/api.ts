@@ -531,6 +531,19 @@ export interface SandboxInfo {
   previews: boolean; // this platform gives sandboxes' ports links (decision 0062)
   preview_machines: number; // of the machines, the ones that can carry them
   max_previews: number; // shared ports per sandbox
+  secrets: boolean; // this platform keeps secrets for sandboxes (SECRETS_KEY; decision 0063)
+  secret_machines: number; // of the machines, the ones that can add them to sandboxes' calls
+  max_secrets: number; // secrets one person keeps
+  max_sandbox_secrets: number; // secrets one sandbox has
+}
+
+// A secret a person keeps for their sandboxes (decision 0063): a key to
+// another service and the websites it is for. Its value is never shown again.
+export interface SandboxSecret {
+  name: string;
+  hosts: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 // A shared port of a sandbox and its link (decision 0062): anyone with the
@@ -574,6 +587,7 @@ export interface Sandbox {
   metadata?: Record<string, string>;
   internet?: SandboxInternet; // none: no network at all
   previews?: SandboxPreview[]; // its shared ports' links (decision 0062)
+  secrets?: string[]; // the secrets it was made with (decision 0063)
   key?: string; // the prefix of the key that made it
   credits?: number;
 }

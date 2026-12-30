@@ -1,7 +1,7 @@
-import { Bot, ExternalLink, Globe, KeyRound, Pause, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
+import { Bot, ExternalLink, Globe, KeyRound, LockKeyhole, Pause, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
 import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, sandboxTerminalURL } from "../api";
+import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, SandboxSecret, sandboxTerminalURL } from "../api";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
@@ -26,6 +26,8 @@ import { inOrg, useSession } from "../session";
 // 0049), and ends when its time is up or its code deletes it. Its owner can
 // open a root shell in one that runs (decision 0053), and pause one and resume
 // it later where it was: its machine keeps its memory and its disk (0061).
+// Secrets (0063): keys to other services that sandboxes use without holding
+// them; their machine adds each to the calls made to its websites.
 
 // The terminal, loaded on its own: only people who open one download xterm.js.
 const SandboxTerminal = lazy(() => import("../components/terminal"));
@@ -57,7 +59,12 @@ function endText(s: Sandbox) {
 // names its machine's filter turned away (so its owner sees what to add).
 function NetCell({ s }: { s: Sandbox }) {
   const net = s.internet;
-  if (!net) return <span className="text-fg-4">None</span>;
+  const keys = s.secrets?.length ? (
+    <p className="mt-0.5 text-[12px] text-fg-3" title="Secrets: their websites are reachable, and calls to them carry the key">
+      <LockKeyhole className="mr-1 inline size-3" />{s.secrets.join(", ")}
+    </p>
+  ) : null;
+  if (!net) return keys ?? <span className="text-fg-4">None</span>;
   const sites = net.allow.includes("*") ? "Every website" : net.allow.length === 1 ? net.allow[0] : `${net.allow[0]} +${net.allow.length - 1}`;
   const blocked = [...(net.blocked ?? [])].reverse();
   return (
@@ -68,6 +75,7 @@ function NetCell({ s }: { s: Sandbox }) {
           Turned away: {blocked.slice(0, 3).join(", ")}{blocked.length > 3 ? ` +${blocked.length - 3}` : ""}
         </p>
       )}
+      {keys}
     </div>
   );
 }
@@ -240,9 +248,122 @@ export function SandboxesPage() {
         />
       )}
       <Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} />
+      {info.data && <Secrets info={info.data} />}
       {info.data && <QuickStart info={info.data} paid={paid} />}
       {me?.user.is_admin && <Machines />}
     </>
+  );
+}
+
+// --- secrets (decision 0063)
+
+// Secrets keeps the person's keys to other services (OpenAI, GitHub...): a
+// sandbox made with secrets: ["NAME"] sees a placeholder in that variable,
+// and its machine puts the key in its HTTPS calls to the key's websites.
+function Secrets({ info }: { info: SandboxInfo }) {
+  const list = usePoll(() => api<{ secrets: SandboxSecret[] }>("/api/v1/sandbox-secrets"), 60_000);
+  const confirm = useConfirm();
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [hosts, setHosts] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const secrets = list.data?.secrets;
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const sites = hosts.split(/[\s,]+/).filter(Boolean);
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) return setErr("Name it as the variable your code reads, such as OPENAI_API_KEY.");
+    if (!value) return setErr("Paste the key.");
+    if (!sites.length) return setErr("Name the websites it is for, such as api.openai.com.");
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/sandbox-secrets/${encodeURIComponent(name)}`, { method: "PUT", body: { value, hosts: sites } });
+      toast.success(`${name} is kept: sandboxes made with it can use it`);
+      setName("");
+      setValue("");
+      setHosts("");
+      list.reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (k: SandboxSecret) => {
+    const ok = await confirm({
+      title: `Delete the secret ${k.name}?`,
+      description: "Sandboxes made with it stop getting it added: their calls carry the placeholder, and the service refuses them.",
+      confirmLabel: "Delete secret",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/v1/sandbox-secrets/${encodeURIComponent(k.name)}`, { method: "DELETE" });
+      toast.success(`${k.name} was deleted`);
+      list.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="Secrets"
+        description="Keys to other services, such as OpenAI or GitHub, that your sandboxes may use without ever holding them. A sandbox made with secrets: [&quot;OPENAI_API_KEY&quot;] finds a placeholder in that variable, and its machine puts the real key in its HTTPS calls to the websites you name here. A key is shown only to those websites, never to the sandbox."
+      />
+      {!info.secrets ? (
+        <Notice tone="warn" className="m-4" title="This platform keeps no secrets yet">Its operator sets SECRETS_KEY on the control plane first.</Notice>
+      ) : (
+        <>
+          {info.secret_machines === 0 && (
+            <Notice tone="warn" className="m-4" title="No machine can add secrets yet">
+              A machine that gives sandboxes the internet adds them once its agent is up to date. Until then, a sandbox made with secrets answers 503.
+            </Notice>
+          )}
+          {list.error && <Notice tone="bad" title="Could not load your secrets" onRetry={list.reload} className="m-4">{list.error}</Notice>}
+          {list.loading ? (
+            <TableSkeleton rows={2} cols={3} />
+          ) : !secrets?.length ? (
+            <EmptyState icon={<LockKeyhole />} title="No secrets yet" description="Add one below." />
+          ) : (
+            <Table>
+              <thead><tr><Th>Name</Th><Th>For</Th><Th>Changed</Th><Th className="w-12"><span className="sr-only">Delete</span></Th></tr></thead>
+              <tbody>
+                {secrets.map((k) => (
+                  <Tr key={k.name}>
+                    <Td className="font-mono text-[12.5px] font-medium">{k.name}</Td>
+                    <Td className="font-mono text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{k.hosts.join(", ")}</Td>
+                    <Td className="whitespace-nowrap text-fg-2" title={when(Date.parse(k.updated_at))}>{stamp(Date.parse(k.updated_at))}</Td>
+                    <Td><Button variant="ghost" size="icon-sm" onClick={() => remove(k)} aria-label={`Delete ${k.name}`}><Trash2 /></Button></Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+          <CardBody className="border-t border-border p-5">
+            <form onSubmit={add} noValidate className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+              <Field label="Variable" htmlFor="sec-name">
+                <Input id="sec-name" value={name} onChange={(e) => setName(e.target.value.trim())} placeholder="OPENAI_API_KEY" autoComplete="off" maxLength={64} />
+              </Field>
+              <Field label="Key" htmlFor="sec-value">
+                <Input id="sec-value" type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="sk-…" autoComplete="new-password" />
+              </Field>
+              <Field label="Websites it is for" htmlFor="sec-hosts">
+                <Input id="sec-hosts" value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="api.openai.com" autoComplete="off" />
+              </Field>
+              <Button type="submit" disabled={busy}><Plus />{busy ? "Keeping…" : "Keep secret"}</Button>
+            </form>
+            <p className="mt-2 text-[12.5px] text-fg-3">
+              The same name again changes its key or its websites. A secret's websites are reachable from its sandboxes even when their internet list doesn't name them. At most {info.max_secrets} secrets, {info.max_sandbox_secrets} a sandbox.
+            </p>
+            {err && <Notice tone="bad" className="mt-3">{err}</Notice>}
+          </CardBody>
+        </>
+      )}
+    </Card>
   );
 }
 
