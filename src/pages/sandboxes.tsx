@@ -31,7 +31,9 @@ import { inOrg, useSession } from "../session";
 // them; their machine adds each to the calls made to its websites. Templates
 // of the person's (0065): made from a Dockerfile, built once on a machine.
 // Volumes (0066): disks that outlive sandboxes, kept on the machine that made
-// them; a sandbox made with one has it at a folder.
+// them; a sandbox made with one has it at a folder. Each is copied off its
+// machine every minute, and a sandbox can start again elsewhere when its
+// machine dies (0067).
 
 // The terminal, loaded on its own: only people who open one download xterm.js.
 const SandboxTerminal = lazy(() => import("../components/terminal"));
@@ -57,6 +59,13 @@ function endText(s: Sandbox) {
   if (s.state === "paused") return `Paused${s.paused_mb ? `, ${mem(s.paused_mb)} saved` : ""} · ends ${stamp(ms(s.expires_at))} unless resumed`;
   if (s.on_timeout === "pause") return `Pauses ${stamp(ms(s.expires_at))}`;
   return `Ends ${stamp(ms(s.expires_at))}`;
+}
+
+// A sandbox that starts again if its machine dies (decision 0067), in its row.
+function restartText(s: Sandbox) {
+  if (s.on_machine_loss !== "restart" || s.state === "ended" || s.state === "failed") return null;
+  const again = s.restarts ? ` · started again ${s.restarts === 1 ? "once" : `${s.restarts} times`}` : "";
+  return `Starts again elsewhere if its machine dies${again}`;
 }
 
 // A sandbox's internet, in its row: the websites it may reach, and the last
@@ -211,7 +220,10 @@ export function SandboxesPage() {
                   <Td className="whitespace-nowrap text-fg-2">{mem(b.memory_mb)} · {b.cpus} CPU</Td>
                   <Td><NetCell s={b} /></Td>
                   <Td className="whitespace-nowrap text-fg-2" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</Td>
-                  <Td className={b.state === "failed" ? "text-bad-fg" : "text-fg-2"}>{endText(b)}</Td>
+                  <Td className={b.state === "failed" ? "text-bad-fg" : "text-fg-2"}>
+                    {endText(b)}
+                    {restartText(b) && <p className="mt-0.5 text-[12px] text-fg-3" title="Made with on_machine_loss: restart. Its memory is lost; its volumes come back as their newest copy left them.">{restartText(b)}</p>}
+                  </Td>
                   <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">—</span>}</Td>
                   {paid && <Td num>{credits(b.credits ?? 0)}</Td>}
                   <Td>
@@ -444,6 +456,11 @@ function Volumes({ info }: { info: SandboxInfo }) {
         title="Volumes"
         description="Disks that outlive sandboxes, for a project, a database or downloaded models. A sandbox made with volumes: [{ name: &quot;my-project&quot;, path: &quot;/data&quot; }] has the volume at /data, and what it writes there is kept for the next sandbox made with it. A volume is in one sandbox at a time, and stays on the machine that made it: its sandboxes run there."
       />
+      {info.volume_copies && info.copy_machines > 0 && (
+        <p className="mx-4 mt-3 text-sm text-fg-3">
+          A copy of each volume leaves its machine about once a minute. If that machine stays offline for 5 minutes, or is removed, the volume moves to another machine as its newest copy left it: what was written in the last minute or so may be lost.
+        </p>
+      )}
       {info.volume_machines === 0 && (
         <Notice tone="warn" className="m-4" title="No machine keeps volumes yet">
           A sandbox machine keeps them once its agent is up to date. Until then, a sandbox made with a volume answers 503.
@@ -467,7 +484,10 @@ function Volumes({ info }: { info: SandboxInfo }) {
                   {v.sandbox && <p className="mt-0.5 font-mono text-[12px] text-fg-3">{v.sandbox}</p>}
                   {v.unavailable && <p className="mt-0.5 text-[12px] text-warn-fg">{v.unavailable}</p>}
                 </Td>
-                <Td className="whitespace-nowrap text-fg-2" title={when(ms(v.last_used_at))}>{v.last_used_at ? stamp(ms(v.last_used_at)) : <span className="text-fg-4">Never</span>}</Td>
+                <Td className="whitespace-nowrap text-fg-2" title={when(ms(v.last_used_at))}>
+                  {v.last_used_at ? stamp(ms(v.last_used_at)) : <span className="text-fg-4">Never</span>}
+                  {v.copied_at && <p className="mt-0.5 text-[12px] text-fg-3" title={`Its newest copy off its machine: ${when(ms(v.copied_at))}`}>Copied {stamp(ms(v.copied_at))}</p>}
+                </Td>
                 <Td>
                   <Button variant="ghost" size="icon-sm" onClick={() => remove(v)} disabled={v.state === "in_use"} aria-label={`Delete ${v.name}`} title={v.state === "in_use" ? "End its sandbox first" : "Delete"}>
                     <Trash2 />
@@ -1112,6 +1132,7 @@ ${body}${allow.length ? `
         <p className="mt-4 text-sm text-fg-3">
           Sizes: {info.memory_mb.map(mem).join(", ")} of memory, {info.cpus.join(" or ")} CPU; each template has its own size unless you say otherwise. Each lives {info.default_timeout_seconds / 60} minutes unless you say otherwise, at most {info.max_timeout_seconds / 3600} hours.
           {info.pause_machines > 0 && ` POST /sandboxes/sbx_.../pause keeps one's memory and files on its machine for up to ${info.paused_keep_days} days, and /resume carries on where it was; with "on_timeout": "pause" its time running out pauses it instead of ending it.`}
+          {info.copy_machines > 0 && ` With "on_machine_loss": "restart" a sandbox whose machine goes offline starts again on another one, up to ${info.max_restarts} times: its memory and the files outside its volumes are lost, its volumes come back as their newest copy left them, and its id and links stay.`}
           {info.previews && info.preview_machines > 0 && ` POST /sandboxes/sbx_.../previews with {"port": 8000} gives a website your code runs in one a link anyone can open while it runs (sb.preview(8000) in JavaScript).`}
           {paid && " You pay credits for each minute one runs: 1 credit a minute per 256 MB or quarter core, whichever is more. With no credits left, sandboxes end. On your organization's own servers it is free."}
         </p>

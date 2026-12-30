@@ -546,6 +546,9 @@ export interface SandboxInfo {
   max_volume_gb: number; // the most one volume holds
   max_volumes_gb: number; // the most one person's volumes hold together
   max_sandbox_volumes: number; // volumes one sandbox has
+  volume_copies: boolean; // volumes are copied off their machines, so they outlive one (decision 0067)
+  copy_machines: number; // of the machines, the ones that copy volumes and start sandboxes again
+  max_restarts: number; // times a sandbox made with on_machine_loss "restart" starts again
 }
 
 // One build of a template of the person's (decision 0065).
@@ -593,7 +596,9 @@ export interface SandboxSecret {
 // A volume of the person's (decision 0066): a disk that outlives sandboxes.
 // A sandbox made with volumes: [{ name, path }] has it at path, and what it
 // writes there is kept for the next sandbox made with it. It stays on the
-// machine that made it, so its sandboxes run there.
+// machine that made it, so its sandboxes run there; with copies (decision
+// 0067) a copy of it goes off that machine each minute, and if the machine
+// dies it moves to another one as that copy left it.
 export interface SandboxVolume {
   name: string;
   size_gb: number;
@@ -602,6 +607,7 @@ export interface SandboxVolume {
   unavailable?: string; // why no sandbox can have it now (its machine is offline, say)
   created_at: string;
   last_used_at?: string;
+  copied_at?: string; // when its newest copy off its machine was made (decision 0067)
 }
 
 // A shared port of a sandbox and its link (decision 0062): anyone with the
@@ -636,6 +642,8 @@ export interface Sandbox {
   cpus: number;
   timeout_seconds: number;
   on_timeout?: "end" | "pause"; // what its time running out does
+  on_machine_loss?: "fail" | "restart"; // what its machine dying does (decision 0067)
+  restarts?: number; // the times it started again, on another machine or its own
   paused_at?: string;
   paused_mb?: number; // the memory it saved, billed as a snapshot
   created_at: string;
