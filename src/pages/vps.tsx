@@ -2,7 +2,7 @@ import { ArrowRightLeft, Camera, ChevronDown, Gauge, Globe, HardDrive, History, 
 import { FormEvent, lazy, ReactNode, Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot, vpsTerminalURL } from "../api";
 import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -178,6 +178,7 @@ export function VPSNew() {
   const { me } = useSession();
   const { targetName, target } = useCloud();
   const community = target === "community";
+  const diskRate = me?.storage?.disk_gb_hour ?? 0;
   const nav = useNavigate();
   const opts = usePoll(() => api<VPSOptions>("/api/v1/vps-options"), 60_000);
   const keys = usePoll(() => api<SSHKey[]>("/api/v1/ssh-keys"), 30_000);
@@ -240,14 +241,17 @@ export function VPSNew() {
                     meta={community ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
                 ))}
               </ChoiceCards>
-              {community && <p className="text-sm text-fg-3">Billed per minute while it runs. A stopped VPS costs nothing and keeps its files.</p>}
+              {community && <p className="text-sm text-fg-3">{diskRate > 0
+                ? `Billed per minute while it runs. Its disk costs ${credits(diskRate)} credit${diskRate === 1 ? "" : "s"} an hour per GB while you keep it, on or off.`
+                : "Billed per minute while it runs. A stopped VPS costs nothing and keeps its files."}</p>}
             </fieldset>
 
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-1 text-sm font-medium">Disk</legend>
               <ChoiceCards value={disk} onChange={setDisk} label="Disk">
                 {(o?.disk_gb ?? [10, 20, 40]).map((gb) => (
-                  <ChoiceCard key={gb} value={String(gb)} title={`${gb} GB`} description={gb === 10 ? "Enough for most things" : gb === 20 ? "Room for builds and data" : "Big projects"} />
+                  <ChoiceCard key={gb} value={String(gb)} title={`${gb} GB`} description={gb === 10 ? "Enough for most things" : gb === 20 ? "Room for builds and data" : "Big projects"}
+                    meta={community && diskRate > 0 ? `${credits(gb * diskRate)} credits/h` : undefined} />
                 ))}
               </ChoiceCards>
             </fieldset>
@@ -615,7 +619,7 @@ export function VPSPage() {
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
           ) : v.reachable ? (
             <Suspense fallback={<Card><CardBody className="flex items-center gap-2 p-6 text-sm text-fg-3"><Spinner />Loading the terminal…</CardBody></Card>}>
-              <VPSTerminal name={name} />
+              <VPSTerminal id={name} label={`root@${name}`} open={vpsTerminalURL} />
             </Suspense>
           ) : (
             <Card>
@@ -1458,6 +1462,8 @@ function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
 // sees Meshly's address (or one of its own) instead of its machine's home.
 function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab: string) => void }) {
   const confirm = useConfirm();
+  const { me } = useSession();
+  const ipRate = v.community ? me?.storage?.public_ip_hour ?? 0 : 0;
   const [busy, setBusy] = useState("");
   const n = v.network;
   if (!n) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
@@ -1603,7 +1609,7 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
             <>
               <p className="text-sm text-fg-3">
                 {!n.available ? "Meshly's private network isn't set up yet."
-                  : n.free_ips > 0 ? `Meshly has ${n.free_ips} free right now. Taking one also turns on its private network and sends its internet through Meshly.`
+                  : n.free_ips > 0 ? `Meshly has ${n.free_ips} free right now. Taking one also turns on its private network and sends its internet through Meshly.${ipRate > 0 ? ` It costs ${credits(ipRate)} credits an hour while the VPS has it.` : ""}`
                   : "Meshly has none free right now."}
               </p>
               <div><Button variant="secondary" disabled={gone || !!busy || !n.available || n.free_ips === 0} onClick={takeIP}>{busy === "ip" ? "One moment…" : "Give it a public address"}</Button></div>

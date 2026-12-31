@@ -1,5 +1,6 @@
 import {
   Activity,
+  Banknote,
   Bot,
   Boxes,
   Building2,
@@ -80,6 +81,7 @@ export function navGroups(u: Account): [string, NavItem[]][] {
         { to: "/admin/gateways", label: "Gateways", icon: Network },
         { to: "/admin/deployments", label: "Deployments", icon: Layers },
         { to: "/admin/leases", label: "Leases", icon: Receipt },
+        { to: "/admin/payments", label: "Payments", icon: Banknote },
         { to: "/admin/usage", label: "Usage", icon: ChartColumn },
         { to: "/admin/failovers", label: "Failovers", icon: Repeat },
         { to: "/admin/users", label: "People", icon: Users },

@@ -71,6 +71,52 @@ export interface Credits {
   earn_per_hour?: number;
 }
 
+// Buying credits (decision 0052): packs, and how each was paid.
+export interface Pack {
+  id: string;
+  credits: number;
+  amount_minor: number;
+  currency: string;
+  label: string; // "PKR 1,000"
+}
+
+export type PaymentState = "waiting" | "paid" | "cancelled" | "expired" | "refunded";
+
+export interface Payment {
+  id: string;
+  method: string; // bank, or a provider's name
+  state: PaymentState;
+  credits: number;
+  amount: string; // "PKR 1,000"
+  amount_minor: number;
+  currency: string;
+  reference: string; // what a bank transfer says
+  their_ref?: string;
+  receipt?: string; // R-000012, once paid
+  note?: string;
+  created: number;
+  claimed?: number; // when they said they sent it
+  paid?: number;
+  ended?: number;
+  email?: string; // the admin's list
+  name?: string;
+}
+
+export interface Payments {
+  packs: Pack[];
+  methods: string[]; // bank first
+  bank: string[]; // the account to pay into, line by line
+  seller: string;
+  payments: Payment[];
+}
+
+// Billing: the stop at zero (decision 0052). Empty while the balance is above zero.
+export interface Billing {
+  out_since?: number; // when the balance reached zero
+  hold_at?: number; // when apps pause and VPSs power off, unless credits come first
+  held_at?: number; // when they did
+}
+
 export interface SizeSpec {
   units: number;
   cpu_milli: number;
@@ -80,6 +126,10 @@ export interface SizeSpec {
 export interface Me {
   user: Account;
   credits: Credits;
+  billing?: Billing; // an older server leaves it out
+  // What keeping things costs in the community cloud, credits an hour (decision 0052):
+  // a VPS disk per GB, on or off; a snapshot per GB it holds; a public address.
+  storage?: { disk_gb_hour: number; snapshot_gb_hour: number; public_ip_hour: number };
   app_url: string;
   public_url: string;
   downloads: Record<string, boolean>;
@@ -230,7 +280,7 @@ export interface Failover {
   app_state?: string; // the app now: active, building, failed, removed or expired
 }
 
-export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "done";
+export type DeployStatus = "building" | "serving" | "starting" | "waiting" | "retrying" | "failed" | "expired" | "paused" | "done";
 
 // Where an app built from source comes from: a public GitHub repository.
 export interface BuildSource {
@@ -475,6 +525,98 @@ export interface SandboxInfo {
   machines: number; // trusted machines that can run them now, for this person
   internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
   max_internet_allow: number;
+  pause_machines: number; // of those, the ones that can pause sandboxes (decision 0061)
+  paused_keep_days: number; // a paused sandbox ends after this many days
+  max_paused: number; // paused sandboxes one person may keep
+  previews: boolean; // this platform gives sandboxes' ports links (decision 0062)
+  preview_machines: number; // of the machines, the ones that can carry them
+  max_previews: number; // shared ports per sandbox
+  secrets: boolean; // this platform keeps secrets for sandboxes (SECRETS_KEY; decision 0063)
+  secret_machines: number; // of the machines, the ones that can add them to sandboxes' calls
+  max_secrets: number; // secrets one person keeps
+  max_sandbox_secrets: number; // secrets one sandbox has
+  fixed_address: boolean; // a gateway can give this person's sandboxes a fixed outgoing address (decision 0064)
+  outgoing_address?: string; // that address: its gateway's
+  egress_machines: number; // of the machines, the ones that can send sandboxes' internet through a gateway
+  egress_always: boolean; // SANDBOX_EGRESS: every sandbox with the internet goes out through the gateway
+  dockerfile_machines: number; // of the machines, the ones that build templates from a Dockerfile (decision 0065)
+  max_templates: number; // templates one person keeps
+  volume_machines: number; // of the machines, the ones that keep volumes (decision 0066)
+  max_volumes: number; // volumes one person keeps
+  max_volume_gb: number; // the most one volume holds
+  max_volumes_gb: number; // the most one person's volumes hold together
+  max_sandbox_volumes: number; // volumes one sandbox has
+  volume_copies: boolean; // volumes are copied off their machines, so they outlive one (decision 0067)
+  copy_machines: number; // of the machines, the ones that copy volumes and start sandboxes again
+  max_restarts: number; // times a sandbox made with on_machine_loss "restart" starts again
+}
+
+// One build of a template of the person's (decision 0065).
+export interface SandboxTemplateVersion {
+  version: number;
+  state: "building" | "ready" | "failed";
+  error?: string;
+  progress?: { step: string; percent?: number; detail?: string };
+  created_at: string;
+  built_at?: string;
+}
+
+// A template of the person's, made from a Dockerfile (decision 0065): each
+// change is a new version, built once on a machine; sandboxes start from its
+// newest one that built (version).
+export interface YourSandboxTemplate {
+  name: string;
+  kind: "yours";
+  description: string;
+  image: string; // its Dockerfile's last FROM
+  memory_mb: number;
+  cpus: number;
+  state: "building" | "ready" | "failed";
+  version: number; // 0: none has built yet
+  latest: SandboxTemplateVersion;
+  dockerfile?: string; // these only from GET /api/v1/sandbox-templates/{name}
+  files?: Record<string, string>;
+  start?: string;
+  ready?: string;
+  log?: string;
+  versions?: SandboxTemplateVersion[];
+  created_at: string;
+  updated_at: string;
+}
+
+// A secret a person keeps for their sandboxes (decision 0063): a key to
+// another service and the websites it is for. Its value is never shown again.
+export interface SandboxSecret {
+  name: string;
+  hosts: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+// A volume of the person's (decision 0066): a disk that outlives sandboxes.
+// A sandbox made with volumes: [{ name, path }] has it at path, and what it
+// writes there is kept for the next sandbox made with it. It stays on the
+// machine that made it, so its sandboxes run there; with copies (decision
+// 0067) a copy of it goes off that machine each minute, and if the machine
+// dies it moves to another one as that copy left it.
+export interface SandboxVolume {
+  name: string;
+  size_gb: number;
+  state: "new" | "ready" | "in_use"; // new: no sandbox has had it yet
+  sandbox?: string; // in_use: the sandbox that has it
+  unavailable?: string; // why no sandbox can have it now (its machine is offline, say)
+  created_at: string;
+  last_used_at?: string;
+  copied_at?: string; // when its newest copy off its machine was made (decision 0067)
+}
+
+// A shared port of a sandbox and its link (decision 0062): anyone with the
+// link opens what listens on that port inside it, while it runs.
+export interface SandboxPreview {
+  port: number;
+  url: string;
+  dev?: boolean; // a dev server: it sees localhost:PORT as its host
+  allow?: string[];
 }
 
 export interface SandboxKey {
@@ -485,7 +627,9 @@ export interface SandboxKey {
   key?: string; // only in the answer that makes it
 }
 
-export type SandboxState = "starting" | "running" | "ended" | "failed";
+// pausing: its machine saves its memory and its disk; paused: saved, switched
+// off, until it is resumed or ends after paused_keep_days (decision 0061).
+export type SandboxState = "starting" | "running" | "pausing" | "paused" | "ended" | "failed";
 
 export interface Sandbox {
   id: string;
@@ -493,18 +637,35 @@ export interface Sandbox {
   image: string;
   state: SandboxState;
   progress?: { step: string; percent?: number; detail?: string };
-  end_reason?: "deleted" | "timeout";
+  end_reason?: "deleted" | "timeout" | "no_credits" | "paused_too_long";
   memory_mb: number;
   cpus: number;
   timeout_seconds: number;
+  on_timeout?: "end" | "pause"; // what its time running out does
+  on_machine_loss?: "fail" | "restart"; // what its machine dying does (decision 0067)
+  restarts?: number; // the times it started again, on another machine or its own
+  paused_at?: string;
+  paused_mb?: number; // the memory it saved, billed as a snapshot
   created_at: string;
   expires_at?: string;
   ended_at?: string;
   error?: string;
   metadata?: Record<string, string>;
   internet?: SandboxInternet; // none: no network at all
+  previews?: SandboxPreview[]; // its shared ports' links (decision 0062)
+  secrets?: string[]; // the secrets it was made with (decision 0063)
+  outgoing_address?: string; // with a fixed outgoing address: where websites see it come from (decision 0064)
+  volumes?: { name: string; path: string }[]; // the person's volumes it has, and where (decision 0066)
   key?: string; // the prefix of the key that made it
   credits?: number;
+}
+
+// sandboxTerminalURL asks for a single-use address to a root shell in one of
+// the person's running sandboxes (decision 0053). Like a VPS's terminal, it is
+// on the control plane's own host.
+export async function sandboxTerminalURL(id: string, cols: number, rows: number): Promise<string> {
+  const { url } = await api<{ url: string }>(`/api/v1/sandboxes/${encodeURIComponent(id)}/terminals`, { method: "POST", body: { cols, rows } });
+  return url;
 }
 
 // A sandbox's internet (decision 0049): the websites it may reach (example.com,
@@ -713,6 +874,8 @@ export interface LedgerEntry {
   at: number;
   delta: number;
   reason: string;
+  // What moved it (decision 0052); an older server leaves it out.
+  kind?: "usage" | "earning" | "storage" | "welcome" | "purchase" | "refund" | "grant" | "other";
 }
 
 export interface CloudSummary {
