@@ -589,6 +589,7 @@ export interface LabMachine {
   used_mb: number;
   sessions: number;
   sandboxes: boolean;
+  vm?: string; // "pvm": its /dev/kvm is PVM's, in software (no hardware virtualization); absent: the CPU's own
   downloads?: LabDownloads; // absent when its agent doesn't download the labs ahead
 }
 
