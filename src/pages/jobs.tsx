@@ -49,11 +49,11 @@ const overlapText: Record<Overlap, [string, string]> = {
 
 // when: a full date and time that can't be misread ("12 Nov 2026, 15:36:04").
 const when = (ms?: number) =>
-  ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
+  ms ? new Date(ms).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "-";
 
 // A time in the job's own time zone; the browser's if that zone is unknown here.
 function inZone(ms: number | undefined, tz: string) {
-  if (!ms) return "—";
+  if (!ms) return "-";
   try {
     return new Date(ms).toLocaleString([], { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   } catch {
@@ -129,7 +129,7 @@ export function JobsHome() {
                     <Cell2 top={<Link to={`/jobs/${j.name}`} onClick={(e) => e.stopPropagation()} className="hover:underline">{j.name}</Link>} sub={j.image} mono />
                   </Td>
                   <Td><Cell2 top={scheduleText(j)} sub={j.schedule ? `${j.schedule} · ${j.timezone}` : undefined} /></Td>
-                  <Td className="min-w-44 whitespace-nowrap text-fg-2">{j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : <span className="text-fg-4">—</span>}</Td>
+                  <Td className="min-w-44 whitespace-nowrap text-fg-2">{j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : <span className="text-fg-4">-</span>}</Td>
                   <Td>
                     {j.last ? (
                       <div className="flex flex-col items-start gap-1">
@@ -218,7 +218,7 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!fixedName && !/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1–30 lowercase letters, digits or dashes, starting with a letter.");
+    if (!fixedName && !/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1 to 30 lowercase letters, digits or dashes, starting with a letter.");
     if (!image.trim()) return setErr("Enter an image, e.g. docker.io/library/alpine:3.20");
     if (preview.error) return setErr(`Schedule: ${preview.error}`);
     const envObj = Object.fromEntries(parseEnv(env));
@@ -253,10 +253,10 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
         </Field>
       )}
       <Field label="Container image" htmlFor="job-image" hint="Any public image. Each run uses the build the tag points to when the run starts.">
-        <Input id="job-image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/library/alpine:3.20" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+        <Input id="job-image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/library/alpine:3.20" className="font-mono text-sm" autoComplete="off" spellCheck={false} />
       </Field>
       <Field label="Command" optional htmlFor="job-cmd" hint="Run with sh -c, so pipes and && work. Empty: the image's own command.">
-        <Input id="job-cmd" value={command} onChange={(e) => setCommand(e.target.value)} placeholder='echo "report for $(date)"' className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+        <Input id="job-cmd" value={command} onChange={(e) => setCommand(e.target.value)} placeholder='echo "report for $(date)"' className="font-mono text-sm" autoComplete="off" spellCheck={false} />
       </Field>
       <Field label="Size" hint={`Billed ${units} credit${units > 1 ? "s" : ""} for every minute a run started (a run of 61 seconds pays for 2 minutes).`}>
         <Select label="Size" value={size} onChange={setSize} options={sizeOpts} className="max-w-80" />
@@ -275,13 +275,13 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
               options={[...presets.map(([v, l]) => ({ value: v || "none", label: l })), { value: "custom", label: "Custom cron expression" }]} />
           </Field>
           <Field label="Time zone" htmlFor="job-tz" hint="The schedule's times are in this zone.">
-            <Input id="job-tz" list="job-zones" value={tz} onChange={(e) => setTz(e.target.value)} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+            <Input id="job-tz" list="job-zones" value={tz} onChange={(e) => setTz(e.target.value)} className="font-mono text-sm" autoComplete="off" spellCheck={false} />
             <datalist id="job-zones">{zones.map((z) => <option key={z} value={z} />)}</datalist>
           </Field>
         </div>
         {custom && (
           <Field label="Cron expression" htmlFor="job-cron" hint="minute hour day-of-month month day-of-week, e.g. 30 2 * * 1-5 (02:30 on weekdays). @hourly and @daily work too.">
-            <Input id="job-cron" autoFocus onFocus={(e) => e.currentTarget.select()} value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/10 * * * *" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+            <Input id="job-cron" autoFocus onFocus={(e) => e.currentTarget.select()} value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="*/10 * * * *" className="font-mono text-sm" autoComplete="off" spellCheck={false} />
           </Field>
         )}
         {schedule.trim() ? (
@@ -316,7 +316,7 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
 
       <Field label="Environment variables" optional htmlFor="job-env" hint="One NAME=value a line. Not for secrets: the machine's owner can read them.">
         <textarea id="job-env" value={env} onChange={(e) => setEnv(e.target.value)} rows={3} placeholder={"BUCKET=reports\nLEVEL=info"} spellCheck={false}
-          className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 font-mono text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+          className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       </Field>
 
       {err && <Notice tone="bad">{err}</Notice>}
@@ -397,7 +397,7 @@ export function JobPage() {
       <PageHeader
         title={<>{name}{j && <StatusBadge s={j.enabled && j.schedule ? "on" : "off"} label={j.schedule ? (j.enabled ? "Schedule on" : "Schedule off") : "By hand"} />}</>}
         back={{ to: "/jobs", label: "Jobs" }}
-        description={j ? <span className="font-mono text-[13px]">{j.image}{j.cmd?.length ? ` · ${cmdText(j.cmd)}` : ""}</span> : undefined}
+        description={j ? <span className="font-mono text-sm">{j.image}{j.cmd?.length ? ` · ${cmdText(j.cmd)}` : ""}</span> : undefined}
         actions={j && (
           <>
             {j.schedule && (
@@ -412,10 +412,10 @@ export function JobPage() {
         )}
       />
       <Stats>
-        <Stat label="Schedule" loading={!j} value={j ? scheduleText(j) : "—"} hint={j?.schedule ? `${j.schedule} · ${j.timezone}` : undefined} />
-        <Stat label="Next run" loading={!j} value={j && j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : "—"} hint={j && !j.enabled && j.schedule ? "the schedule is off" : undefined} />
-        <Stat label="Runs" loading={!j} value={j?.runs ?? "—"} hint={j ? `${j.retries} retries · ${j.max_minutes} min limit · ${j.overlap}` : undefined} />
-        {paid && <Stat label="Credits spent" loading={!j} value={j ? credits(j.credits) : "—"} hint="whole minutes, rounded up when a run ends" />}
+        <Stat label="Schedule" loading={!j} value={j ? scheduleText(j) : "-"} hint={j?.schedule ? `${j.schedule} · ${j.timezone}` : undefined} />
+        <Stat label="Next run" loading={!j} value={j && j.enabled && j.next_run ? inZone(j.next_run, j.timezone) : "-"} hint={j && !j.enabled && j.schedule ? "the schedule is off" : undefined} />
+        <Stat label="Runs" loading={!j} value={j?.runs ?? "-"} hint={j ? `${j.retries} retries · ${j.max_minutes} min limit · ${j.overlap}` : undefined} />
+        {paid && <Stat label="Credits spent" loading={!j} value={j ? credits(j.credits) : "-"} hint="whole minutes, rounded up when a run ends" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
         <TabList tabs={[["runs", "Runs"], ["settings", "Settings"]]} />
@@ -447,7 +447,7 @@ export function JobPage() {
                       <Fragment key={run.name}>
                         <Tr onClick={() => setOpen(open === run.name ? "" : run.name)} aria-expanded={open === run.name}>
                           <Td>{open === run.name ? <ChevronDown className="size-4 text-fg-3" /> : <ChevronRight className="size-4 text-fg-3" />}</Td>
-                          <Td><Cell2 top={<span className="font-mono text-[12.5px]">{run.name}</span>} sub={run.trigger === "manual" ? "by hand" : `due ${stamp(run.due)}`} /></Td>
+                          <Td><Cell2 top={<span className="font-mono text-xs">{run.name}</span>} sub={run.trigger === "manual" ? "by hand" : `due ${stamp(run.due)}`} /></Td>
                           <Td>
                             <div className="flex flex-col items-start gap-1">
                               <StatusBadge s={run.state} label={runLabel[run.state]} />
@@ -455,10 +455,10 @@ export function JobPage() {
                               {!run.note && run.state === "failed" && run.exit_code != null && <span className="text-xs text-fg-3">exit code {run.exit_code}</span>}
                             </div>
                           </Td>
-                          <Td className="whitespace-nowrap text-fg-2" title={when(run.started)}>{run.started ? stamp(run.started) : "—"}</Td>
-                          <Td className="whitespace-nowrap text-fg-2">{run.started ? dur((run.ended || Date.now()) - run.started) : "—"}</Td>
+                          <Td className="whitespace-nowrap text-fg-2" title={when(run.started)}>{run.started ? stamp(run.started) : "-"}</Td>
+                          <Td className="whitespace-nowrap text-fg-2">{run.started ? dur((run.ended || Date.now()) - run.started) : "-"}</Td>
                           <Td className="tnum text-fg-2">{run.attempts}</Td>
-                          <Td>{run.machine ? <Tag>{run.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                          <Td>{run.machine ? <Tag>{run.machine}</Tag> : <span className="text-fg-4">-</span>}</Td>
                           {paid && <Td num title={going(run) ? "Billed in whole minutes when it ends" : undefined}>{going(run) ? <span className="text-fg-4">…</span> : credits(run.credits)}</Td>}
                         </Tr>
                         {open === run.name && (
@@ -535,7 +535,7 @@ function RunDetail({ job, run, onChange }: { job: string; run: string; onChange:
               {a.error && <span className="text-xs text-fg-3">{a.error}</span>}
               {a.started ? <span className="ml-auto text-xs text-fg-3">{stamp(a.started)}{a.ended ? ` · ${dur(a.ended - a.started)}` : ""}</span> : null}
             </div>
-            <pre className="max-h-[320px] min-h-12 overflow-auto whitespace-pre-wrap break-words bg-surface-2/50 px-4 py-3 font-mono text-[12px] leading-5 text-fg-2" tabIndex={0} aria-label={`Output of attempt ${a.attempt}`}>
+            <pre className="max-h-[320px] min-h-12 overflow-auto whitespace-pre-wrap break-words bg-surface-2/50 px-4 py-3 font-mono text-xs leading-5 text-fg-2" tabIndex={0} aria-label={`Output of attempt ${a.attempt}`}>
               {a.output || <span className="text-fg-4">No output yet.</span>}
             </pre>
           </Card>

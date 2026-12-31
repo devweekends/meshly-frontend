@@ -1,65 +1,71 @@
-import { ArrowRight, ArrowUpRight, Banknote, Boxes, Building2, ChartColumn, Check, ChevronDown, Cpu, Globe, Hammer, Layers, MemoryStick, Plus, Receipt, Repeat, Search, Server, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Banknote, Boxes, Building2, Check, ChevronDown, ChevronRight, Coins, Inbox, Layers, Plus, Receipt, Server, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, Lease, Org, OrgDetail, Payment, SecurityRow, ServerKey, TrendPoint, UserRow } from "../api";
-import { CapacityMemory, MemoryBar } from "../components/capacity";
+import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, LabsPage, Lease, Org, OrgDetail, Payment, SecurityRow, ServerKey, TrendPoint, UseCaseRequest, UserRow } from "../api";
+import { MemoryBar, taking } from "../components/capacity";
 import { LineChart, Series } from "../components/chart";
-import { BrandFrame, PageGrid, PageHeader, RailCard, RailLinks, RailList, Stat, Stats } from "../components/page";
+import { DotMeter, Figure } from "../components/dots";
+import { Handover } from "../components/handover";
+import { MemoryPanel } from "../components/memory-panel";
+import { BrandFrame, PageHeader } from "../components/page";
+import { Facts, OpenTd, OpenTh, RowName, SearchBox, SectionHeader, Toolbar } from "../components/section";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
-import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { CopyField } from "../components/ui/copy";
-import { Dialog } from "../components/ui/dialog";
+import { Dialog, Panel } from "../components/ui/dialog";
+import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { StatusBadge, Tag, toneVar } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
-import { Cell2, PersonCell, Table, Td, Th, Tr } from "../components/ui/table";
+import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, day, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { cn, gradientFor } from "../lib/utils";
-import { orgRoleName, useSession } from "../session";
+import { cn } from "../lib/utils";
+import { inOrg, orgRoleName, useSession } from "../session";
 // The payments' methodName is renamed: methodName here names sign-in methods.
 import { methodName as payMethodName, paymentStateName } from "./credits";
-import { DeploymentTable, FailoverTable } from "./deploy";
+import { FailoverTable, liveCopy, RunningOn } from "./deploy";
 
 const statuses: CapacityStatus[] = ["promised", "provisioned", "usable", "used", "offline"];
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Overview: each cloud's capacity through its lifecycle, what runs on it, and
-// trends over time. The platform admin sees every cloud; an organization's
-// admin sees theirs. Headline figures first, each a link to its page; a cloud
-// with nothing in it yet gets the steps to get going instead of rows of zeros.
+// Overview: what needs the admin first, then four figures, the machines
+// themselves, and the clouds and moves behind them. The platform admin sees
+// every cloud; an organization's admin sees theirs. A cloud with nothing in it
+// yet gets the steps to get going instead of rows of zeros.
 export function AdminOverview() {
-  const { me } = useSession();
+  const { me, cloud } = useSession();
   const platform = !!me?.user.is_admin;
   const ov = usePoll(() => api<{ clouds: CloudSummary[]; failovers: number }>("/api/v1/admin/overview"), 4000);
-  const tr = usePoll(() => api<{ mem_mb: Record<string, TrendPoint[]>; deployments: Record<string, TrendPoint[]> }>("/api/v1/admin/trends?minutes=360"), 60000);
+  const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 6000);
+  const pays = usePoll(() => (platform ? api<Payment[]>("/api/v1/admin/payments?state=waiting") : Promise.resolve<Payment[]>([])), 30000, [platform]);
+  const labs = usePoll(() => (platform ? api<LabsPage>("/api/v1/admin/labs") : Promise.resolve(undefined)), 30000, [platform]);
+  const asks = usePoll(() => (platform ? api<UseCaseRequest[]>("/api/v1/admin/use-cases?state=new") : Promise.resolve<UseCaseRequest[]>([])), 30000, [platform]);
   const clouds = ov.data?.clouds ?? [];
   const sum = (f: (c: CloudSummary) => number) => clouds.reduce((a, c) => a + f(c), 0);
   const appsBy = (st: string) => sum((c) => c.deployments[st] ?? 0);
   const allApps = sum((c) => Object.values(c.deployments).reduce((x, n) => x + n, 0));
-  const online = sum((c) => (c.capacity.usable ?? 0) + (c.capacity.used ?? 0));
-  const shared = sum((c) => (c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0));
-  const free = sum((c) => c.mem_free_mb);
-  const failing = appsBy("failed");
   const servers = sum((c) => c.machines);
+  // Only the community pays, and a cloud with no lab machine, session or key doesn't use labs.
+  const paying = cloud === "all" || cloud === "community";
+  const usesLabs = !!labs.data && labs.data.machines.length + labs.data.sessions.length + labs.data.keys.length > 0;
   const members = sum((c) => c.members);
   const empty = !!ov.data && !platform && servers === 0;
   // The setup guide stays until its three steps are done, or it is hidden.
   const [setupHidden, setSetupHidden] = useState(() => localStorage.getItem("setupHidden") === "1");
   const setup = !!ov.data && !platform && !setupHidden && (servers === 0 || members <= 1 || allApps === 0);
   const links = platform
-    ? { servers: "/admin/capacity", people: "/admin/users", apps: "/admin/deployments" }
-    : { servers: "/org/servers", people: "/org/members", apps: "/org/deployments" };
+    ? { servers: "/admin/capacity", people: "/admin/users", apps: "/admin/deployments", moves: "/admin/failovers" }
+    : { servers: "/org/servers", people: "/org/members", apps: "/org/deployments", moves: "/org/deployments" };
   return (
     <>
       <PageHeader
-        title={platform ? "Platform overview" : `${me?.user.org_name} overview`}
-        description={platform ? "Capacity by status in each cloud, updated live." : "Your servers by status, their memory and your members' apps, updated live."}
+        title={platform ? "Overview" : `${me?.user.org_name} overview`}
+        description={platform ? undefined : "Nobody pays inside an organization, and its servers run only its own people's apps."}
         actions={!platform && (
           <>
             <Button variant="secondary" asChild><Link to="/org/members"><UserPlus />Invite people</Link></Button>
@@ -68,126 +74,150 @@ export function AdminOverview() {
         )}
       />
       {ov.error && <Notice tone="bad" title="Could not load the overview" onRetry={ov.reload}>{ov.error}</Notice>}
-      {ov.data && ov.data.failovers > 0 && (
-        <Notice
-          tone="warn"
-          title={`${ov.data.failovers} ${ov.data.failovers === 1 ? "app is" : "apps are"} waiting for room`}
-          action={<Button size="sm" variant="secondary" asChild><Link to={platform ? "/admin/failovers" : "/org/deployments"}>{platform ? "See failovers" : "See the apps"}<ArrowRight /></Link></Button>}
-        >
-          {ov.data.failovers === 1 ? "It" : "Each"} lost its machine, and no other machine has room for it yet. Apps that failed or were deleted since aren't counted.
-        </Notice>
-      )}
-      <PageGrid rail={<OverviewRail platform={platform} clouds={clouds} failovers={ov.data?.failovers ?? 0} loading={ov.loading} />}>
-        {setup && <GettingStarted servers={servers} apps={allApps} members={members} onHide={() => { localStorage.setItem("setupHidden", "1"); setSetupHidden(true); }} />}
-        <div className={cn(empty && "hidden", "grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-surface sm:grid-cols-2 2xl:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:[&>*:nth-child(n+3)]:border-t 2xl:[&>*:nth-child(n+3)]:border-t-0 sm:[&>*:nth-child(even)]:border-l 2xl:[&>*+*]:border-l")}>
-          <Kpi to={links.servers} icon={<Server />} label={platform ? "Machines online" : "Servers online"} loading={ov.loading}
-            value={online} sub={`of ${sum((c) => c.machines)} taking part`} />
-          <Kpi to={links.servers} icon={<MemoryStick />} label="Memory free" loading={ov.loading}
-            value={mem(free)} sub={<Meter value={shared ? (shared - free) / shared : 0} label={`of ${mem(shared)} shared`} />} />
-          <Kpi to={links.apps} icon={<Boxes />} label="Apps" loading={ov.loading} value={allApps}
-            sub={
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />{appsBy("active")} serving</span>
-                {failing > 0 && <span className="flex items-center gap-1.5 text-bad-fg"><span className="size-1.5 rounded-full bg-bad" aria-hidden />{failing} failed</span>}
-              </span>
-            } />
-          <Kpi to={links.people} icon={<Users />} label="People" loading={ov.loading} value={sum((c) => c.members)}
-            sub={platform ? `in ${clouds.length} ${clouds.length === 1 ? "cloud" : "clouds"}` : "members and consumers"} />
-        </div>
-        {ov.loading && <Skeleton className="h-56 w-full rounded-xl" />}
-        {ov.data && !empty && (clouds.length > 1
-          ? <CloudsTable clouds={clouds} />
-          : clouds.map((c) => <CloudCard key={c.org_id || "community"} c={c} />))}
-        {!empty && (
-          <div className="grid gap-4 2xl:grid-cols-2">
-            <Card>
-              <CardHeader title="Memory shared by status" description="Gigabytes, last 6 hours" />
-              <CardBody>
-                <LineChart label="Memory shared by status, in GB" unit=" GB" window={6 * 3600000} series={trend(tr.data?.mem_mb, 1 / 1024)} />
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader title="Apps by status" description="Count, last 6 hours" />
-              <CardBody>
-                <LineChart label="Apps by status" window={6 * 3600000} format={(v) => `${Math.round(v * 10) / 10}`} series={trend(tr.data?.deployments)} />
-              </CardBody>
-            </Card>
+      {setup && <GettingStarted servers={servers} apps={allApps} members={members} onHide={() => { localStorage.setItem("setupHidden", "1"); setSetupHidden(true); }} />}
+      {!empty && !ov.error && (
+        <>
+          <NeedsYou
+            loading={ov.loading || caps.loading || pays.loading || labs.loading || asks.loading}
+            missing={[caps.error && "machines", pays.error && "payments", labs.error && "labs", asks.error && "use case requests"].filter(Boolean).join(", ")}
+            items={toDo({ platform, links, waiting: ov.data?.failovers ?? 0, failed: appsBy("failed"), caps: caps.data ?? [], pays: paying ? pays.data ?? [] : [], labs: usesLabs ? labs.data ?? undefined : undefined, asks: asks.data ?? [] })}
+          />
+          <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-4 [&>*]:border-border max-lg:[&>*:nth-child(n+3)]:border-t [&>*:nth-child(even)]:border-l lg:[&>*+*]:border-l">
+            <Kpi to={links.servers} label={platform ? "Machines online" : "Servers online"} loading={ov.loading}
+              value={sum((c) => (c.capacity.usable ?? 0) + (c.capacity.used ?? 0))} sub={`of ${servers}`} />
+            <Kpi to={links.servers} label="Memory free" loading={ov.loading} value={<Amount mb={sum((c) => c.mem_free_mb)} />}
+              sub={`of ${mem(sum((c) => (c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0)))}`} />
+            <Kpi to={links.apps} label="Apps serving" loading={ov.loading} value={appsBy("serving")} sub={`of ${allApps}`} />
+            <Kpi to={links.people} label="People" loading={ov.loading} value={members}
+              sub={!platform ? "members and consumers" : clouds.length > 1 ? `in ${clouds.length} clouds` : "in this cloud"} />
           </div>
-        )}
-      </PageGrid>
-      {tr.error && <p className="text-sm text-fg-3">Trends come from VictoriaMetrics: {tr.error}</p>}
+          {caps.loading ? <Skeleton className="h-56 w-full rounded-lg" /> : <MemoryPanel to={links.servers} all={caps.data ?? []} kind={platform ? "machine" : "server"} />}
+          <div className={cn("grid items-start gap-6", clouds.length > 1 && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
+            {clouds.length > 1 && <CloudsTable clouds={clouds} />}
+            <LatestMoves to={links.moves} platform={platform} />
+          </div>
+          <Trends />
+        </>
+      )}
     </>
+  );
+}
+
+interface ToDo { to: string; tone: "bad" | "warn"; title: ReactNode; detail: string }
+
+// toDo: the things only an admin can put right, the broken ones first. A
+// community laptop that is offline is not one of them: laptops come and go,
+// and the figures below say how many are here. An organization's server is.
+function toDo({ platform, links, waiting, failed, caps, pays, labs, asks }: {
+  platform: boolean; links: { servers: string; apps: string; moves: string };
+  waiting: number; failed: number; caps: Capacity[]; pays: Payment[]; labs?: LabsPage; asks: UseCaseRequest[];
+}): ToDo[] {
+  const names = (l: Capacity[]) => l.slice(0, 3).map((c) => c.machine_name || c.name).join(", ") + (l.length > 3 ? ` and ${l.length - 3} more` : "");
+  const broken = caps.filter((c) => c.status === "provisioned" && c.runtime_error);
+  const gone = platform ? [] : caps.filter((c) => c.status === "offline");
+  const sent = pays.filter((p) => p.claimed).length;
+  const kind = platform ? "machine" : "server";
+  const out: ToDo[] = [];
+  if (failed) out.push({ to: `${links.apps}?show=attention`, tone: "bad", title: failed === 1 ? "1 app failed" : `${failed} apps failed`, detail: "Stopped with an error, and not serving." });
+  if (gone.length) out.push({ to: links.servers, tone: "bad", title: gone.length === 1 ? "1 server is offline" : `${gone.length} servers are offline`, detail: names(gone) });
+  for (const x of labs?.checks ?? [])
+    if (x.status === "bad" || x.status === "warn") out.push({ to: "/admin/labs?tab=health", tone: x.status, title: `Labs: ${x.title.toLowerCase()}`, detail: x.detail });
+  if (waiting) out.push({ to: links.moves, tone: "warn", title: waiting === 1 ? "1 app is waiting for room" : `${waiting} apps are waiting for room`, detail: `Lost ${waiting === 1 ? "its machine" : "their machines"}, and no other has room yet.` });
+  if (broken.length) out.push({ to: links.servers, tone: "warn", title: broken.length === 1 ? `1 ${kind} can't run apps` : `${broken.length} ${kind}s can't run apps`, detail: `${names(broken)}: the container runtime is not working.` });
+  if (pays.length) out.push({ to: "/admin/payments", tone: "warn", title: pays.length === 1 ? "1 payment to confirm" : `${pays.length} payments to confirm`, detail: sent ? `${sent} ${sent === 1 ? "person says" : "people say"} the money is sent.` : "Nobody has said the money is sent yet." });
+  if (asks.length) out.push({ to: "/admin/requests", tone: "warn", title: asks.length === 1 ? "1 use case request" : `${asks.length} use case requests`, detail: `From ${asks.slice(0, 2).map((x) => x.email).join(", ")}${asks.length > 2 ? ` and ${asks.length - 2} more` : ""}.` });
+  return out.sort((a, b) => +(b.tone === "bad") - +(a.tone === "bad"));
+}
+
+// NeedsYou: the first thing on the overview: what to act on, each line a link
+// to where. With nothing to do it is one quiet line.
+function NeedsYou({ items, loading, missing }: { items: ToDo[]; loading: boolean; missing: string }) {
+  if (loading) return <Skeleton className="h-14 w-full rounded-lg" />;
+  return (
+    <section aria-label="Needs you" className="rounded-lg border border-border bg-surface">
+      {items.length > 0 && <h2 className="px-5 pb-1 pt-4 text-md font-medium">Needs you</h2>}
+      {items.length > 0 ? (
+        <ul className="divide-y divide-border">
+          {items.map((x, i) => (
+            <li key={i}>
+              <Link to={x.to} className="group flex min-h-12 items-center gap-3 px-5 py-3 transition-colors duration-100 last:rounded-b-lg hover:bg-surface-2/60">
+                <span className={cn("size-2 shrink-0 rounded-full", x.tone === "bad" ? "bg-bad" : "bg-warn")} aria-hidden />
+                <span className="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-0.5 sm:flex-row sm:items-baseline">
+                  <span className="shrink-0 text-sm font-medium text-fg sm:w-60">{x.title}</span>
+                  <span className="min-w-0 text-sm text-fg-3 sm:truncate">{x.detail}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-fg-4 transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="flex items-center gap-3 px-5 py-4 text-sm text-fg-2"><span className="size-2 rounded-full bg-ok" aria-hidden />Nothing needs you right now.</p>
+      )}
+      {missing && <p className="border-t border-border px-5 py-3 text-sm text-fg-3">Could not check: {missing}.</p>}
+    </section>
   );
 }
 
 // Kpi: one headline figure in a card that opens its page.
-function Kpi({ to, icon, label, value, sub, loading }: { to: string; icon: ReactNode; label: string; value: ReactNode; sub?: ReactNode; loading?: boolean }) {
+function Kpi({ to, label, value, sub, loading }: { to: string; label: string; value: ReactNode; sub: ReactNode; loading?: boolean }) {
   return (
-    <Link to={to} className="group flex min-w-0 flex-col gap-2 px-5 py-4 transition-colors duration-100 hover:bg-surface-2/60">
-      <span className="flex items-center justify-between gap-2 text-sm text-fg-3">
-        <span className="flex items-center gap-2 [&_svg]:size-4">{icon}{label}</span>
-        <ArrowUpRight className="size-4 text-fg-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100" aria-hidden />
-      </span>
-      {loading ? <Skeleton className="h-8 w-20" /> : <span className="text-[26px] font-semibold leading-8 tracking-[-0.02em] text-fg tnum">{value}</span>}
-      {sub && <span className="text-xs text-fg-3">{sub}</span>}
+    <Link to={to} className="flex min-w-0 flex-col gap-2 px-5 py-4 transition-colors duration-100 hover:bg-surface-2/60">
+      <span className="text-sm text-fg-3">{label}</span>
+      {loading ? <Skeleton className="h-8 w-20" /> : (
+        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <Figure className="text-[32px] leading-8 text-fg">{value}</Figure>
+          <span className="text-sm text-fg-3">{sub}</span>
+        </span>
+      )}
     </Link>
   );
 }
 
-// OverviewRail: the Cloudflare-style side column: who this is for, and the
-// next things to do.
-function OverviewRail({ platform, clouds, failovers, loading }: { platform: boolean; clouds: CloudSummary[]; failovers: number; loading: boolean }) {
-  const { me } = useSession();
-  const u = me!.user;
-  const orgs = clouds.filter((c) => c.org_id).length;
+// Amount: memory as a headline figure, its unit quieter than the number.
+function Amount({ mb }: { mb: number }) {
+  const [n, unit] = mem(mb).split(" ");
+  return <>{n}<span className="ml-1.5 text-lg text-fg-2">{unit}</span></>;
+}
+
+// LatestMoves: the last apps that had to change machine, and how long each was away.
+function LatestMoves({ to, platform }: { to: string; platform: boolean }) {
+  const fos = usePoll(() => api<Failover[]>("/api/v1/failovers"), 15000);
+  const latest = (fos.data ?? []).slice(0, 4);
   return (
-    <>
-      <RailCard title={platform ? "Platform" : "Organization"}>
-        {loading ? <Skeleton className="h-20 w-full" /> : (
-          <RailList items={platform ? [
-            ["Clouds", clouds.length],
-            ["Organizations", orgs],
-            ["Machines", clouds.reduce((a, c) => a + c.machines, 0)],
-            ["Waiting for room", failovers],
-          ] : [
-            ["Name", u.org_name],
-            ["Your role", orgRoleName(u)],
-            ["Servers", clouds.reduce((a, c) => a + c.machines, 0)],
-            ["People", clouds.reduce((a, c) => a + c.members, 0)],
-          ]} />
-        )}
-      </RailCard>
-      <RailCard title="Quick actions">
-        <RailLinks items={platform ? [
-          { to: "/admin/capacity", label: "See capacity by machine", icon: <Server /> },
-          { to: "/admin/builders", label: "Manage builders", icon: <Hammer /> },
-          { to: "/admin/failovers", label: "Review failovers", icon: <Repeat /> },
-          { to: "/admin/users", label: "Find a person", icon: <Users /> },
-        ] : [
-          { to: "/org/servers", label: "Add a server", icon: <Server /> },
-          { to: "/org/members", label: "Invite people", icon: <UserPlus /> },
-          { to: "/deploy/new", label: "Deploy an app", icon: <Boxes /> },
-          { to: "/org/usage", label: "See usage", icon: <ChartColumn /> },
-        ]} />
-      </RailCard>
-      <RailCard title="Good to know">
-        <p className="text-sm text-fg-2">{platform
-          ? "Each organization's servers serve only its own people; the community cloud is shared by everyone, who pay in credits."
-          : "Nobody pays inside an organization. Your servers run only your people's apps, and an app moves to another server if one goes down."}</p>
-      </RailCard>
-    </>
+    <Card>
+      <CardHeader title="Latest failovers" actions={platform && latest.length > 0 ? <Link to={to} className="link text-sm">See all</Link> : undefined} />
+      {fos.loading ? <div className="p-5"><Skeleton className="h-32 w-full" /></div> : fos.error ? <p className="p-5 text-sm text-fg-3">Could not load them.</p> : !latest.length ? (
+        <p className="p-5 text-sm text-fg-3">None so far. When a machine leaves, the app that moved shows here.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-border">
+          {latest.map((f, i) => (
+            <li key={i} className="flex min-h-12 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5">
+              <span className="min-w-28 flex-1 truncate text-sm font-medium">{f.app}</span>
+              <Handover from={f.from_machine} to={f.to_machine} time={f.serving_at && f.seconds != null ? secs(f.seconds) : undefined} />
+              <span className="w-16 shrink-0 text-right text-xs text-fg-3" title={when(f.detected_at)}>{ago(f.detected_at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
-function Meter({ value, label }: { value: number; label: ReactNode }) {
-  const pct = Math.min(100, Math.max(0, value * 100));
+// Trends: the last six hours, one question at a time.
+function Trends() {
+  const [show, setShow] = useState<"apps" | "memory">("apps");
+  const tr = usePoll(() => api<{ mem_mb: Record<string, TrendPoint[]>; deployments: Record<string, TrendPoint[]> }>("/api/v1/admin/trends?minutes=360"), 60000);
   return (
-    <span className="flex flex-col gap-1.5">
-      <span>{label}</span>
-      <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
-        <span className="block h-full rounded-full bg-accent" style={{ width: `${pct}%` }} />
-      </span>
-    </span>
+    <Card>
+      <CardHeader title={show === "apps" ? "Apps, last 6 hours" : "Memory shared, last 6 hours"}
+        actions={<Segmented label="What to show" value={show} onChange={setShow} options={[["apps", "Apps"], ["memory", "Memory"]]} />} />
+      <CardBody>
+        {tr.error ? <p className="text-sm text-fg-3">Could not load it: {tr.error}</p>
+          : show === "apps" ? <LineChart label="Apps by status" window={6 * 3600000} format={(v) => `${Math.round(v * 10) / 10}`} series={trend(tr.data?.deployments)} />
+          : <LineChart label="Memory shared by status, in GB" unit=" GB" window={6 * 3600000} series={trend(tr.data?.mem_mb, 1 / 1024)} />}
+      </CardBody>
+    </Card>
   );
 }
 
@@ -238,14 +268,12 @@ function GettingStarted({ servers, apps, members, onHide }: { servers: number; a
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-5">
           <div className="flex flex-col gap-1">
-            <h2 className="text-lg font-semibold tracking-[-0.02em]">Set up your cloud</h2>
+            <h2 className="text-lg font-medium">Set up your cloud</h2>
             <p className="text-sm text-fg-3">Three steps from an empty organization to your first app on your own servers.</p>
           </div>
           <div className="flex items-center gap-3 text-sm text-fg-3">
             <span className="tnum">{done} of {steps.length} done</span>
-            <span className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-              <span className="block h-full rounded-full bg-accent" style={{ width: `${(done / steps.length) * 100}%` }} />
-            </span>
+            <DotMeter value={done / steps.length} className="max-w-24" />
             <Button variant="ghost" size="sm" onClick={onHide}>Hide</Button>
           </div>
         </div>
@@ -276,11 +304,11 @@ function GettingStarted({ servers, apps, members, onHide }: { servers: number; a
   );
 }
 
-// CloudsTable: every cloud on one line, for the platform admin, the busiest
-// first and the community on top, with a search: a card each stopped working
-// once test organizations piled up (decision 0031). Clouds with no machine and
-// no app are folded away. Opening one narrows the whole dashboard to it, where
-// its full card shows; the cloud switcher goes back to all of them.
+// CloudsTable: every cloud on one line, for the platform admin, the community
+// on top and then the busiest: a card each stopped working once test
+// organizations piled up (decision 0031). Clouds with no machine and no app
+// are folded away. Opening one narrows the whole dashboard to it; the cloud
+// switcher goes back to all of them.
 function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
   const { switchCloud } = useSession();
   const [q, setQ] = useState("");
@@ -295,61 +323,36 @@ function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
   const matching = sorted.filter((c) => !needle || label(c).toLowerCase().includes(needle));
   const idle = matching.filter((c) => !community(c) && busy(c) === 0);
   const rows = showIdle || needle ? matching : matching.filter((c) => community(c) || busy(c) > 0);
-  const total = (c: CloudSummary) => statuses.reduce((a, st) => a + (c.mem_mb[st] ?? 0), 0);
   return (
     <Card>
-      <CardHeader
-        title="Clouds"
-        description={`The community cloud and ${clouds.length - 1} ${clouds.length === 2 ? "organization" : "organizations"}. Open one to see its capacity in detail.`}
-        actions={
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-4" aria-hidden />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a cloud" aria-label="Find a cloud" className="w-56 pl-8" />
-          </div>
-        }
-      />
-      <div className="mt-4">
+      <CardHeader title="Clouds" actions={clouds.length > 8 ? <SearchBox value={q} onChange={setQ} label="Find a cloud" /> : undefined} />
+      <div className="mt-3">
         {!rows.length ? (
           <EmptyState title="No cloud matches" description={`Nothing named like “${q.trim()}”.`} />
         ) : (
           <Table>
-            <thead><tr><Th>Cloud</Th><Th num>People</Th><Th num>Machines</Th><Th>Memory shared</Th><Th>Free</Th><Th>Apps</Th></tr></thead>
+            <thead><tr><Th>Cloud</Th><Th num>Machines</Th><Th num>Serving</Th><Th num className="hidden @[440px]:table-cell">Memory free</Th><OpenTh /></tr></thead>
             <tbody>
-              {rows.map((c) => (
-                <Tr key={c.org_id || "community"} onClick={() => switchCloud(c.org_id || "community")}>
-                  {/* The row opens with a click; the name is the button for keyboards and screen readers. */}
-                  <Td className="font-medium">
-                    <button type="button" className="flex items-center gap-2.5 rounded-sm text-left hover:underline" onClick={(e) => { e.stopPropagation(); switchCloud(c.org_id || "community"); }}>
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold uppercase text-white" style={{ background: community(c) ? "var(--brand)" : gradientFor(label(c)) }} aria-hidden>
-                        {community(c) ? <Globe className="size-3.5" /> : label(c).charAt(0)}
-                      </span>
-                      {label(c)}
-                    </button>
-                  </Td>
-                  <Td num>{c.members}</Td>
-                  <Td num>{c.machines}</Td>
-                  <Td className="min-w-40">
-                    <div className="flex flex-col gap-1.5">
-                      <span className="text-sm tnum">{mem(total(c))}</span>
-                      <StatusBar c={c} total={total(c)} />
-                    </div>
-                  </Td>
-                  <Td className="whitespace-nowrap text-fg-2 tnum">{mem(c.mem_free_mb)}</Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1.5">
-                      {apps(c) ? Object.entries(c.deployments).map(([st, n]) => <StatusBadge key={st} s={st} label={`${n} ${st}`} />) : <span className="text-sm text-fg-3">None</span>}
-                    </div>
-                  </Td>
-                </Tr>
-              ))}
+              {rows.map((c) => {
+                const open = () => switchCloud(c.org_id || "community");
+                return (
+                  <Tr key={c.org_id || "community"} onClick={open}>
+                    <Td><RowName onOpen={open}>{label(c)}</RowName></Td>
+                    <Td num>{c.machines}</Td>
+                    <Td num>{c.deployments.serving ?? 0} <span className="text-fg-3">of {apps(c)}</span></Td>
+                    <Td num className="hidden @[440px]:table-cell">{mem(c.mem_free_mb)}</Td>
+                    <OpenTd />
+                  </Tr>
+                );
+              })}
             </tbody>
           </Table>
         )}
         {!needle && idle.length > 0 && (
-          <div className="border-t border-border px-4 py-2.5">
+          <div className="border-t border-border px-3 py-1.5">
             <Button variant="ghost" size="sm" aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)}>
               <ChevronDown className={cn("transition-transform", showIdle && "rotate-180")} />
-              {showIdle ? "Hide clouds with no machines or apps" : `Show ${idle.length} ${idle.length === 1 ? "cloud" : "clouds"} with no machines or apps`}
+              {showIdle ? "Hide empty clouds" : `${idle.length} empty ${idle.length === 1 ? "cloud" : "clouds"}`}
             </Button>
           </div>
         )}
@@ -358,138 +361,190 @@ function CloudsTable({ clouds }: { clouds: CloudSummary[] }) {
   );
 }
 
-// StatusBar: a cloud's shared memory by capacity status, as one bar.
-function StatusBar({ c, total, tall }: { c: CloudSummary; total: number; tall?: boolean }) {
-  return (
-    <div className={cn("flex gap-0.5 overflow-hidden rounded-full bg-surface-2", tall ? "h-3" : "h-2")} role="img" aria-label={statuses.map((st) => `${st}: ${mem(c.mem_mb[st] ?? 0)}`).join(", ")}>
-      {total > 0 && statuses.filter((st) => (c.mem_mb[st] ?? 0) > 0).map((st) => (
-        <span key={st} className="h-full first:rounded-l-full last:rounded-r-full" style={{ flexGrow: c.mem_mb[st], flexBasis: 0, background: toneVar(st), minWidth: 3 }} title={`${sentence(st)}: ${mem(c.mem_mb[st] ?? 0)}`} />
-      ))}
-    </div>
-  );
-}
-
-function CloudCard({ c }: { c: CloudSummary }) {
-  const total = statuses.reduce((a, s) => a + (c.mem_mb[s] ?? 0), 0);
-  const apps = Object.entries(c.deployments);
-  return (
-    <Card>
-      <CardHeader
-        title="Capacity"
-        description={`${c.cloud === "community" ? "Community cloud" : c.cloud}: ${c.members} ${c.members === 1 ? "person" : "people"} · ${c.machines} ${c.machines === 1 ? "machine" : "machines"} taking part`}
-        actions={<span className="text-sm text-fg-3">Memory shared <span className="font-semibold text-fg tnum">{mem(total)}</span></span>}
-      />
-      <CardBody className="flex flex-col gap-6">
-        {/* A part-to-whole bar: segments sized by memory, 2px apart. */}
-        <StatusBar c={c} total={total} tall />
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-          {statuses.map((s) => (
-            <div key={s} className="flex flex-col gap-1 rounded-lg border border-border bg-surface-2/40 px-3.5 py-3">
-              <dt className="flex items-center gap-1.5 text-xs text-fg-3">
-                <span className="size-2 rounded-[3px]" style={{ background: toneVar(s) }} aria-hidden />
-                {sentence(s)}
-              </dt>
-              <dd className="flex items-baseline justify-between gap-2">
-                <span className="text-xl font-semibold tracking-[-0.03em] tnum">{c.capacity[s] ?? 0}</span>
-                <span className="text-xs text-fg-3 tnum">{mem(c.mem_mb[s] ?? 0)}</span>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <div className="grid gap-6 border-t border-border pt-5 md:grid-cols-2">
-          <div className="flex flex-col gap-2.5">
-            <span className="text-sm font-medium">Free memory</span>
-            <MemoryBar free={c.mem_free_mb} total={(c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0)} />
-          </div>
-          <div className="flex flex-col gap-2.5">
-            <span className="text-sm font-medium">Apps</span>
-            <div className="flex flex-wrap gap-1.5">
-              {apps.length ? apps.map(([s, n]) => <StatusBadge key={s} s={s} label={`${n} ${s}`} />) : <span className="text-sm text-fg-3">None yet</span>}
-            </div>
-          </div>
-        </div>
-      </CardBody>
-    </Card>
-  );
-}
-
 // trend: one series per status, coloured by what the status means.
 function trend(data: Record<string, TrendPoint[]> | undefined, scale = 1): Series[] {
   return Object.entries(data ?? {}).map(([k, pts]) => ({
     label: k ? sentence(k) : "All",
-    color: k === "active" ? toneVar("serving") : toneVar(k),
+    color: k === "active" ? "var(--accent)" : toneVar(k),
     pts: pts.map((p) => [p.t, p.v * scale] as [number, number]),
   }));
 }
 
-// unnamed: a machine that joined with no name is called by its id, which the
-// table already shows under the name.
-const unnamed = (c: Capacity) => (c.machine_name || c.name) === (c.machine_id || c.id);
+// useLast: the last thing shown, so a panel keeps its text while it slides away.
+function useLast<T>(now: T | undefined) {
+  const last = useRef(now);
+  if (now) last.current = now;
+  return now ?? last.current;
+}
 
+const machineName = (c: Capacity) => c.machine_name || c.name;
+const rank: Record<CapacityStatus, number> = { used: 0, usable: 0, provisioned: 1, promised: 2, offline: 3 };
+
+// AdminCapacity: every machine: is it up, how much room it has, whose it is.
+// The rest of what is known about one is in its panel.
 export function AdminCapacity() {
   const caps = usePoll(() => api<Capacity[]>("/api/v1/capacity"), 4000);
-  const confirm = useConfirm();
+  const { cloud } = useSession();
   const [filter, setFilter] = useState("all");
+  const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState("");
   const all = caps.data ?? [];
-  const list = all.filter((c) => filter === "all" || c.status === filter);
-  const remove = async (c: Capacity) => {
-    if (!c.machine_id) return;
-    const ok = await confirm({ title: `Remove ${c.machine_name}?`, description: "It leaves the pool and its apps move elsewhere.", confirmLabel: "Remove machine", destructive: true });
+  const needle = q.trim().toLowerCase();
+  const list = all
+    .filter((c) => (filter === "all" || c.status === filter) && (!needle || `${machineName(c)} ${c.provider} ${c.org_name ?? ""}`.toLowerCase().includes(needle)))
+    .sort((a, b) => rank[a.status] - rank[b.status]);
+  const count = (s: string) => all.filter((c) => c.status === s).length;
+  const filters = ["all", ...statuses.filter((s) => count(s) > 0 || s === filter)];
+  return (
+    <>
+      <SectionHeader description="Every machine people share, and the room left on it." />
+      {all.length > 0 && (
+        <Toolbar>
+          <div className="max-w-full overflow-x-auto">
+            <Segmented label="Filter by status" value={filter} onChange={setFilter}
+              options={filters.map((s) => [s, <>{sentence(s)} <span className="text-fg-4 tnum">{s === "all" ? all.length : count(s)}</span></>] as [string, JSX.Element])} />
+          </div>
+          <SearchBox value={q} onChange={setQ} label="Find a machine or owner" />
+        </Toolbar>
+      )}
+      {caps.error && <Notice tone="bad" title="Could not load the machines" onRetry={caps.reload}>{caps.error}</Notice>}
+      <Card>
+        {caps.loading ? (
+          <TableSkeleton rows={6} cols={4} />
+        ) : !list.length ? (
+          <EmptyState icon={<Server />} title={all.length ? "No machine matches" : "No machines yet"} description={all.length ? "Try another name or status." : "A machine appears here once someone shares one."} />
+        ) : (
+          <Table>
+            <thead><tr><Th>Machine</Th><Th>Status</Th><Th className="hidden @[480px]:table-cell">Memory</Th><Th className="hidden @[620px]:table-cell">Owner</Th><OpenTh /></tr></thead>
+            <tbody>
+              {list.map((c) => {
+                const open = () => setOpenId(c.id);
+                return (
+                  <Tr key={c.id} onClick={open}>
+                    <Td><span className="flex items-center gap-2"><RowName onOpen={open}>{machineName(c)}</RowName>{c.role === "builder" && <Tag>Builder</Tag>}{c.role === "labs" && <Tag>Labs</Tag>}</span></Td>
+                    <Td>
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <StatusBadge s={c.status} />
+                        {c.status === "offline" && <span className="text-xs text-fg-3">{c.last_seen ? `since ${ago(c.last_seen)}` : ""}</span>}
+                      </span>
+                    </Td>
+                    <Td className="hidden @[480px]:table-cell">{c.role === "builder" ? <span className="text-fg-3">Runs no apps</span> : taking(c) ? <MemoryBar free={c.free_mem_mb} total={c.alloc_mem_mb} className="max-w-48" /> : <span className="text-xs text-fg-3">{mem(c.alloc_mem_mb)}, not taking work</span>}</Td>
+                    <Td className="hidden text-fg-2 @[620px]:table-cell">{c.provider || "Nobody"}{cloud === "all" && c.org_name && <span className="text-fg-3">, {c.org_name}</span>}</Td>
+                    <OpenTd />
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+      <MachinePanel c={all.find((c) => c.id === openId)} onClose={() => setOpenId("")} onGone={caps.reload} />
+    </>
+  );
+}
+
+function MachinePanel({ c: shown, onClose, onGone }: { c?: Capacity; onClose: () => void; onGone: () => void }) {
+  const c = useLast(shown);
+  const confirm = useConfirm();
+  const remove = async () => {
+    if (!c?.machine_id) return;
+    const ok = await confirm({ title: `Remove ${machineName(c)}?`, description: "It leaves the pool and its apps move elsewhere.", confirmLabel: "Remove machine", destructive: true });
     if (!ok) return;
     try {
       await api(`/api/v1/admin/machines/${c.machine_id}`, { method: "DELETE" });
-      toast.success(`${c.machine_name} was removed`);
-      caps.reload();
+      toast.success(`${machineName(c)} was removed`);
+      onClose();
+      onGone();
     } catch (e) {
       toast.error((e as Error).message);
     }
   };
-  const count = (s: string) => all.filter((c) => c.status === s).length;
+  return (
+    <Panel open={!!shown} onOpenChange={(o) => !o && onClose()} title={c && machineName(c)} description={c && `${c.provider || "Nobody"}, ${c.org_name || "Community cloud"}`}
+      footer={c?.machine_id && c.status !== "offline" && <Button variant="secondary" onClick={remove}><Trash2 />Remove machine</Button>}>
+      {c && (
+        <>
+          <div className="flex flex-col items-start gap-2">
+            <StatusBadge s={c.status} />
+            {c.detail && <p className="text-sm text-fg-2 first-letter:uppercase [overflow-wrap:anywhere]">{c.detail}</p>}
+          </div>
+          {taking(c) && c.role !== "builder" && <Facts title="Memory"><MemoryBar free={c.free_mem_mb} total={c.alloc_mem_mb} /></Facts>}
+          <Facts title="Work" items={[
+            ["Shares", `${cores(c.offer_cpu_milli || c.promised_cpu_milli)} cores, ${mem(c.alloc_mem_mb)}`],
+            ["Apps running", c.apps],
+            ...(c.sandbox_trusted ? [["Sandboxes", <Link to="/sandboxes" className="link">{c.sandbox_count ?? 0} here</Link>] as [string, ReactNode]] : []),
+            ...(c.role === "builder" ? [["Builds images", <Link to="/admin/builders" className="link">See builders</Link>] as [string, ReactNode]] : []),
+            ...(c.role === "labs" ? [["Lab sessions", <Link to="/admin/labs" className="link">{c.labs ?? 0} here</Link>] as [string, ReactNode]] : []),
+            ["Credits earned", credits(c.earned)],
+          ]} />
+          <Facts title="The machine" items={[
+            ["System", c.os || "Not known yet"],
+            ["Last check-in", <span title={when(c.last_seen)}>{ago(c.last_seen)}</span>],
+            ...(c.agent_version ? [["Agent", c.update_to ? `${c.agent_version}, ${c.update_to} is out` : c.agent_version] as [string, ReactNode]] : []),
+            ["Id", <span className="font-mono text-xs">{c.machine_id || c.id}</span>],
+          ]} />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+// An app that needs someone: it stopped, or it can't start.
+const attention = (d: Deployment) => d.status === "failed" || d.status === "waiting" || d.status === "retrying";
+
+// AdminDeployments: every app: is it serving, whose it is and where it runs.
+// Its size, image, reliability and copies are on its own page.
+export function AdminDeployments() {
+  const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments?all=1"), 4000);
+  const nav = useNavigate();
+  const { me, cloud } = useSession();
+  const [params] = useSearchParams();
+  const [show, setShow] = useState<"all" | "attention">(params.get("show") === "attention" ? "attention" : "all");
+  const [q, setQ] = useState("");
+  const all = deps.data ?? [];
+  const needle = q.trim().toLowerCase();
+  const list = all
+    .filter((d) => (show === "all" || attention(d)) && (!needle || `${d.name} ${d.owner} ${d.org_name ?? ""}`.toLowerCase().includes(needle)))
+    .sort((a, b) => +attention(b) - +attention(a));
+  const paid = !inOrg(me?.user); // nobody pays inside an organization
+  const clouds = !!me?.user.is_admin && cloud === "all"; // one cloud: the column would repeat itself
   return (
     <>
-      <PageHeader title="Capacity" description="Every promise and its machine, through promised → provisioned → usable → used → offline." />
-      <div className="overflow-x-auto">
-        <Segmented
-          label="Filter by status"
-          value={filter}
-          onChange={setFilter}
-          options={[["all", <>All <span className="text-fg-4 tnum">{all.length}</span></>], ...statuses.map((s) => [s, <>{sentence(s)} <span className="text-fg-4 tnum">{count(s)}</span></>] as [string, JSX.Element])]}
-        />
-      </div>
-      {caps.error && <Notice tone="bad" title="Could not load capacity" onRetry={caps.reload}>{caps.error}</Notice>}
+      <SectionHeader description="Everyone's apps, the ones that need someone first." />
+      {all.length > 0 && (
+        <Toolbar>
+          <Segmented label="Which apps" value={show} onChange={setShow}
+            options={[["all", <>All <span className="text-fg-4 tnum">{all.length}</span></>], ["attention", <>Need attention <span className="text-fg-4 tnum">{all.filter(attention).length}</span></>]]} />
+          <SearchBox value={q} onChange={setQ} label="Find an app or owner" />
+        </Toolbar>
+      )}
+      {deps.error && <Notice tone="bad" title="Could not load the apps" onRetry={deps.reload}>{deps.error}</Notice>}
       <Card>
-        {caps.loading ? (
-          <TableSkeleton rows={4} cols={7} />
-        ) : !list.length ? (
-          <EmptyState icon={<Cpu />} title={filter === "all" ? "No capacity yet" : `Nothing ${filter}`} description={filter === "all" ? "Machines appear here once someone promises one." : "No machine is in this state right now."} />
+        {deps.loading ? <TableSkeleton rows={6} cols={4} /> : !list.length ? (
+          <EmptyState icon={<Layers />} title={!all.length ? "No apps yet" : needle ? "No app matches" : "Every app is fine"}
+            description={!all.length ? "Apps appear here as soon as anyone in this cloud deploys one." : needle ? "Try another name or owner." : "None has failed or waits for room."} />
         ) : (
           <Table>
-            <thead><tr><Th>Machine</Th><Th>Provider</Th><Th>Cloud</Th><Th>Status</Th><Th>Free memory</Th><Th>OS</Th><Th>Last check-in</Th><Th num>Earned</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>App</Th><Th>Status</Th><Th className="hidden @[560px]:table-cell">Running on</Th>{clouds && <Th className="hidden @[820px]:table-cell">Cloud</Th>}{paid && <Th num className="hidden @[700px]:table-cell">Credits</Th>}<OpenTh /></tr></thead>
             <tbody>
-              {list.map((c) => (
-                <Tr key={c.id}>
-                  <Td><Cell2 top={<span className="inline-flex items-center gap-1.5">{unnamed(c) ? <span className="font-normal text-fg-3">No name</span> : c.machine_name || c.name}{c.role === "builder" && <Link to="/admin/builders" className="rounded-full"><Tag>Builder</Tag></Link>}{c.sandbox_trusted && <Link to="/sandboxes" className="rounded-full"><Tag>Sandboxes{c.sandbox_count ? ` · ${c.sandbox_count}` : ""}</Tag></Link>}</span>} sub={c.machine_id || c.id} mono /></Td>
-                  <Td className="text-fg-2">{c.provider || <span className="text-fg-3">Nobody</span>}</Td>
-                  <Td className="text-fg-2">{c.org_name || "Community"}</Td>
-                  <Td>
-                    <div className="flex flex-col items-start gap-1">
-                      <StatusBadge s={c.status} />
-                      {c.detail && <span className="max-w-56 truncate text-xs text-fg-3" title={c.detail}>{c.detail}</span>}
-                    </div>
-                  </Td>
-                  <Td>{c.role === "builder" ? <span className="text-fg-3">Runs no apps</span> : <CapacityMemory c={c} />}</Td>
-                  <Td className="text-fg-2">{c.os || "—"}</Td>
-                  <Td className="whitespace-nowrap text-fg-3">{ago(c.last_seen)}</Td>
-                  <Td num>{credits(c.earned)}</Td>
-                  <Td className="text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      {c.machine_id && c.status !== "offline" && (
-                        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${c.machine_name}`} onClick={() => remove(c)}><Trash2 /></Button>
-                      )}
-                    </div>
-                  </Td>
-                </Tr>
-              ))}
+              {list.map((d) => {
+                const open = () => nav(`/deploy/${d.name}`);
+                return (
+                  <Tr key={d.name} onClick={open}>
+                    <Td><RowName onOpen={open} sub={d.owner}>{d.name}</RowName></Td>
+                    <Td>
+                      <div className="flex flex-col items-start gap-1">
+                        <StatusBadge s={d.status} />
+                        {attention(d) && d.detail && <span className="max-w-36 truncate text-xs text-fg-3 @[560px]:max-w-72" title={d.detail}>{d.detail}</span>}
+                      </div>
+                    </Td>
+                    <Td className="hidden @[560px]:table-cell"><RunningOn copies={d.copies.filter(liveCopy)} /></Td>
+                    {clouds && <Td className="hidden text-fg-2 @[820px]:table-cell">{d.org_name || "Community"}</Td>}
+                    {paid && <Td num className="hidden @[700px]:table-cell">{d.org_name ? <span className="text-fg-4">-</span> : credits(d.credits)}</Td>}
+                    <OpenTd />
+                  </Tr>
+                );
+              })}
             </tbody>
           </Table>
         )}
@@ -498,43 +553,42 @@ export function AdminCapacity() {
   );
 }
 
-export function AdminDeployments() {
-  const deps = usePoll(() => api<Deployment[]>("/api/v1/deployments?all=1"), 4000);
-  return (
-    <>
-      <PageHeader title="Deployments" description="Every app in this cloud, with its copies and where they run." />
-      {deps.error && <Notice tone="bad" title="Could not load deployments" onRetry={deps.reload}>{deps.error}</Notice>}
-      <Card>
-        {deps.loading ? <TableSkeleton rows={4} cols={6} /> : deps.data && !deps.data.length ? <EmptyState icon={<Layers />} title="No apps yet" description="Apps appear here as soon as anyone in this cloud deploys one." /> : <DeploymentTable deps={deps.data ?? []} owner />}
-      </Card>
-    </>
-  );
-}
-
+// AdminLeases: who used whose machine, for how long, and what it cost.
 export function AdminLeases() {
   const leases = usePoll(() => api<Lease[]>("/api/v1/leases"), 10000);
+  const [show, setShow] = useState<"all" | "open" | "ended">("all");
+  const [q, setQ] = useState("");
+  const all = leases.data ?? [];
+  const needle = q.trim().toLowerCase();
+  const list = all.filter((l) => (show === "all" || !l.end === (show === "open")) && (!needle || `${l.app} ${l.consumer} ${l.machine} ${l.provider} ${l.org ?? ""}`.toLowerCase().includes(needle)));
   return (
     <>
-      <PageHeader title="Leases" description="Who used which machine's CPU and memory, from when to when, and what it cost." />
+      <SectionHeader description="Who used whose machine, from when to when, and what it cost." />
+      {all.length > 0 && (
+        <Toolbar>
+          <Segmented label="Which leases" value={show} onChange={setShow} options={[["all", "All"], ["open", "Running"], ["ended", "Ended"]]} />
+          <SearchBox value={q} onChange={setQ} label="Find a lease" />
+        </Toolbar>
+      )}
       {leases.error && <Notice tone="bad" title="Could not load leases" onRetry={leases.reload}>{leases.error}</Notice>}
       <Card>
         {leases.loading ? (
-          <TableSkeleton rows={4} cols={8} />
-        ) : leases.data && !leases.data.length ? (
-          <EmptyState icon={<Receipt />} title="No leases yet" description="A lease starts when an app's copy runs on a machine." />
+          <TableSkeleton rows={6} cols={4} />
+        ) : !list.length ? (
+          <EmptyState icon={<Receipt />} title={all.length ? "No lease matches" : "No leases yet"} description={all.length ? "Try another name, or show all of them." : "A lease starts when an app's copy runs on a machine."} />
         ) : (
           <Table>
-            <thead><tr><Th>App</Th><Th>Role</Th><Th>Machine</Th><Th>Consumer</Th><Th>Provider</Th><Th>Cloud</Th><Th>Size</Th><Th>From</Th><Th>To</Th><Th num>Credits</Th></tr></thead>
+            <thead><tr><Th>App</Th><Th className="hidden @[560px]:table-cell">Machine</Th><Th className="hidden @[760px]:table-cell">Size</Th><Th>When</Th><Th num>Credits</Th></tr></thead>
             <tbody>
-              {(leases.data ?? []).map((l) => (
+              {list.map((l) => (
                 <Tr key={l.id}>
-                  <Td className="font-medium">{l.app}</Td><Td><StatusBadge s={l.role} /></Td><Td>{l.machine}</Td>
-                  <Td className="text-fg-2">{l.consumer}</Td><Td className="text-fg-2">{l.provider}</Td>
-                  <Td className="text-fg-2">{l.org || "Community"}</Td>
-                  <Td className="whitespace-nowrap text-fg-2 tnum">{cores(l.cpu_milli)} core · {mem(l.mem_mb)}</Td>
-                  <Td className="whitespace-nowrap text-fg-3" title={when(l.start)}>{stamp(l.start)}</Td>
-                  <Td className="whitespace-nowrap text-fg-3">{l.end ? <span title={when(l.end)}>{stamp(l.end)}</span> : <StatusBadge s="running" label="Open" />}</Td>
-                  <Td num>{credits(l.credits)}</Td>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-2">{l.app}{l.role === "standby" && <Tag>Standby</Tag>}</span>} sub={<><span className="hidden @[560px]:inline">{l.consumer}</span><span className="@[560px]:hidden">on {l.machine}</span></>} /></Td>
+                  <Td className="hidden @[560px]:table-cell"><Cell2 top={<span className="font-normal">{l.machine}</span>} sub={l.provider} /></Td>
+                  <Td className="hidden whitespace-nowrap text-fg-2 @[760px]:table-cell">{cores(l.cpu_milli)} core, {mem(l.mem_mb)}</Td>
+                  <Td className="@[560px]:whitespace-nowrap">
+                    <span className="flex flex-col gap-0.5"><span className="text-fg-2" title={when(l.start)}>{stamp(l.start)}</span><span className="text-xs text-fg-3">{l.end ? <span title={when(l.end)}>to {stamp(l.end)}</span> : "still running"}</span></span>
+                  </Td>
+                  <Td num>{l.org ? <span className="text-fg-4" title={`Nobody pays inside ${l.org}`}>-</span> : credits(l.credits)}</Td>
                 </Tr>
               ))}
             </tbody>
@@ -551,87 +605,125 @@ export function AdminFailovers() {
   const avg = done.length ? done.reduce((a, f) => a + (f.seconds ?? 0), 0) / done.length : 0;
   return (
     <>
-      <PageHeader title="Failovers" description="When a serving copy was lost, how the app came back, and how long it took." />
-      <Stats>
-        <Stat label="Failovers" value={fos.data?.length ?? "—"} loading={fos.loading} />
-        <Stat label="Average time back to serving" value={done.length ? secs(avg) : "—"} loading={fos.loading} />
-        <Stat label="Fastest" value={done.length ? secs(Math.min(...done.map((f) => f.seconds ?? 0))) : "—"} loading={fos.loading} />
-      </Stats>
+      <SectionHeader description={done.length ? `Apps that lost their machine. On average they served again after ${secs(avg)}.` : "Apps that lost their machine, and how long until they served again."} />
       {fos.error && <Notice tone="bad" title="Could not load failovers" onRetry={fos.reload}>{fos.error}</Notice>}
-      {fos.loading ? <Card><TableSkeleton rows={3} cols={6} /></Card> : <FailoverTable fos={fos.data ?? []} />}
+      {fos.loading ? <Card><TableSkeleton rows={5} cols={5} /></Card> : <FailoverTable fos={fos.data ?? []} />}
     </>
   );
 }
 
+const roleOf = (u: UserRow) => (u.org_id ? orgRoleName(u) : sentence(u.role));
+
+// AdminUsers: who is here, in which cloud, and when they last signed in. What
+// can be changed about a person, and where they sign in from, is in their panel.
 export function AdminUsers() {
   const users = usePoll(() => api<UserRow[]>("/api/v1/admin/users"), 15000);
-  const { me } = useSession();
-  const [log, setLog] = useState<LogScope | null>(null);
-  const [giving, setGiving] = useState<UserRow | null>(null);
-  const set = async (u: UserRow, body: Record<string, unknown>, done: string) => {
-    try {
-      await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u.id, ...body } });
-      toast.success(done);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-    users.reload();
-  };
+  const { cloud } = useSession();
+  const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState("");
+  const all = users.data ?? [];
+  const needle = q.trim().toLowerCase();
+  const list = all.filter((u) => !needle || `${u.name} ${u.email} ${u.org_name ?? "community"}`.toLowerCase().includes(needle));
   return (
     <>
-      <PageHeader title="People" description="Everyone in this cloud, their role and credits, and where they sign in from." />
+      <SectionHeader description="Open a person to change their role, give credits or see where they signed in." />
+      {all.length > 0 && (
+        <Toolbar>
+          <SearchBox value={q} onChange={setQ} label="Find a person" />
+          <span className="text-sm text-fg-3">{all.length} {all.length === 1 ? "person" : "people"}</span>
+        </Toolbar>
+      )}
       {users.error && <Notice tone="bad" title="Could not load people" onRetry={users.reload}>{users.error}</Notice>}
       <Card>
         {users.loading ? (
-          <TableSkeleton rows={4} cols={9} />
-        ) : !(users.data ?? []).length ? (
-          <EmptyState icon={<Users />} title="Nobody here yet" />
+          <TableSkeleton rows={6} cols={4} />
+        ) : !list.length ? (
+          <EmptyState icon={<Users />} title={all.length ? "Nobody matches" : "Nobody here yet"} description={all.length ? "Try another name or email." : undefined} />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Role</Th><Th>Platform admin</Th><Th num>Balance</Th><Th>Joined</Th><Th>Signed up from</Th><Th>Last sign-in</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th className="hidden @[520px]:table-cell">Role</Th>{cloud === "all" && <Th className="hidden @[820px]:table-cell">Cloud</Th>}<Th num className="hidden @[680px]:table-cell">Credits</Th><Th num>Last sign-in</Th><OpenTh /></tr></thead>
             <tbody>
-              {(users.data ?? []).map((u) => (
-                <Tr key={u.id}>
-                  <Td><PersonCell name={u.name} email={u.email} /></Td>
-                  <Td className="text-fg-2">{u.org_name || "Community"}</Td>
-                  <Td>
-                    {u.org_id ? (
-                      <span className="text-fg-2">Organization {u.org_role}</span>
-                    ) : (
-                      <Select size="sm" label={`${u.name}'s role`} value={u.role} className="w-32"
-                        options={[{ value: "consumer", label: "Consumer" }, { value: "provider", label: "Provider" }]}
-                        onChange={(v) => set(u, { role: v }, `${u.name} is now a ${v}`)} />
-                    )}
-                  </Td>
-                  <Td>
-                    <Switch checked={u.is_admin} disabled={u.id === me?.user.id} aria-label={`${u.name} is a platform admin`}
-                      onCheckedChange={(on) => set(u, { admin: on }, on ? `${u.name} is now a platform admin` : `${u.name} is no longer a platform admin`)} />
-                  </Td>
-                  <Td num>{credits(u.credits.balance)}</Td>
-                  <Td className="whitespace-nowrap text-fg-3">{day(u.created)}</Td>
-                  <Td><IPLink ip={u.signup_ip} onOpen={setLog} /></Td>
-                  <Td className="whitespace-nowrap">
-                    {u.last_signin ? <Cell2 top={<IPLink ip={u.last_ip} onOpen={setLog} none="address unknown" />} sub={ago(u.last_signin)} /> : <span className="text-fg-3">—</span>}
-                  </Td>
-                  <Td className="whitespace-nowrap text-right">
-                    <span className="inline-flex gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setLog({ user: u })}>
-                        <ShieldCheck /> Security log
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={() => setGiving(u)}><Plus />Credits</Button>
-                    </span>
-                  </Td>
-                </Tr>
-              ))}
+              {list.map((u) => {
+                const open = () => setOpenId(u.id);
+                return (
+                  <Tr key={u.id} onClick={open}>
+                    <Td><RowName onOpen={open} sub={u.email}>{u.name}</RowName></Td>
+                    <Td className="hidden text-fg-2 @[520px]:table-cell"><span className="flex items-center gap-2">{roleOf(u)}{u.is_admin && <Tag>Platform admin</Tag>}</span></Td>
+                    {cloud === "all" && <Td className="hidden text-fg-2 @[820px]:table-cell">{u.org_name || "Community"}</Td>}
+                    <Td num className="hidden @[680px]:table-cell">{u.org_id && !u.credits.balance ? <span className="text-fg-4">-</span> : credits(u.credits.balance)}</Td>
+                    <Td num className="text-fg-3">{u.last_signin ? ago(u.last_signin) : "never"}</Td>
+                    <OpenTd />
+                  </Tr>
+                );
+              })}
             </tbody>
           </Table>
         )}
       </Card>
-      <SecurityLog scope={log} onScope={setLog} />
-      <GiveCredits user={giving} onClose={() => setGiving(null)} onDone={users.reload} />
+      <PersonPanel u={all.find((u) => u.id === openId)} onClose={() => setOpenId("")} onChanged={users.reload} />
     </>
   );
 }
+
+function PersonPanel({ u: shown, onClose, onChanged }: { u?: UserRow; onClose: () => void; onChanged: () => void }) {
+  const u = useLast(shown);
+  const { me } = useSession();
+  const [log, setLog] = useState<LogScope | null>(null);
+  const [giving, setGiving] = useState<UserRow | null>(null);
+  const set = async (body: Record<string, unknown>, done: string) => {
+    try {
+      await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u!.id, ...body } });
+      toast.success(done);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    onChanged();
+  };
+  return (
+    <>
+      <Panel open={!!shown} onOpenChange={(o) => !o && onClose()} title={u?.name} description={u?.email}>
+        {u && (
+          <>
+            <Facts title="Access" items={[["Cloud", u.org_name || "Community cloud"], ...(u.org_id ? [["Role", roleOf(u)] as [string, ReactNode]] : [])]}>
+              {!u.org_id && (
+                <div className="flex items-center justify-between gap-6 text-sm">
+                  <span className="text-fg-3">Role</span>
+                  <Select size="sm" label={`${u.name}'s role`} value={u.role} className="w-36"
+                    options={[{ value: "consumer", label: "Consumer" }, { value: "provider", label: "Provider" }]}
+                    onChange={(v) => set({ role: v }, `${u.name} is now a ${v}`)} />
+                </div>
+              )}
+              <div className="flex items-start justify-between gap-6 border-t border-border pt-4 text-sm">
+                <span className="flex flex-col gap-0.5"><span className="text-fg">Platform admin</span><span className="text-fg-3">{u.id === me?.user.id ? "This is you: another admin can change it." : "Sees and changes everything here, Labs included."}</span></span>
+                <Switch checked={u.is_admin} disabled={u.id === me?.user.id} aria-label={`${u.name} is a platform admin`}
+                  onCheckedChange={(on) => set({ admin: on }, on ? `${u.name} is now a platform admin` : `${u.name} is no longer a platform admin`)} />
+              </div>
+            </Facts>
+            <Facts title="Credits">
+              <div className="flex items-center justify-between gap-4">
+                <Figure className="text-[26px] leading-8 text-fg">{credits(u.credits.balance)}</Figure>
+                <Button size="sm" variant="secondary" onClick={() => setGiving(u)}><Coins />Give or take</Button>
+              </div>
+            </Facts>
+            <Facts title="Sign-ins" items={[
+              ["Joined", <Seen at={day(u.created)} ip={u.signup_ip} onOpen={setLog} />],
+              ["Last sign-in", u.last_signin ? <Seen at={ago(u.last_signin)} ip={u.last_ip} onOpen={setLog} /> : "Never"],
+            ]}>
+              <Button size="sm" variant="secondary" className="w-fit" onClick={() => setLog({ user: u })}><ShieldCheck />Security log</Button>
+            </Facts>
+          </>
+        )}
+      </Panel>
+      <SecurityLog scope={log} onScope={setLog} />
+      <GiveCredits user={giving} onClose={() => setGiving(null)} onDone={onChanged} />
+    </>
+  );
+}
+
+// Seen: when, and the address it was from, which opens everything done from it.
+const Seen = ({ at, ip, onOpen }: { at: string; ip?: string; onOpen: (s: LogScope) => void }) => (
+  <span className="flex flex-col items-end gap-0.5">{at}{ip && <span className="text-xs text-fg-3">from <IPLink ip={ip} onOpen={onOpen} /></span>}</span>
+);
 
 // GiveCredits: the admin gives a person credits, or takes some back with a
 // negative amount, saying why; the person sees the reason in their history
@@ -685,6 +777,65 @@ function GiveCredits({ user, onClose, onDone }: { user: UserRow | null; onClose:
 
 type PayAction = "confirm" | "cancel" | "refund";
 
+// Shown once the table is wide enough for a column each.
+const wide = "hidden @[720px]:table-cell";
+
+// AdminRequests: what people asked for with the front page's form, the new ones
+// first, each with the address to answer to.
+export function AdminRequests() {
+  const [show, setShow] = useState<"new" | "all">("new");
+  const asks = usePoll(() => api<UseCaseRequest[]>(`/api/v1/admin/use-cases?state=${show}`), 15000, [show]);
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState("");
+  const list = asks.data ?? [];
+  const change = async (x: UseCaseRequest, say: string, method: string, body?: unknown) => {
+    setBusy(x.id);
+    try {
+      await api(`/api/v1/admin/use-cases/${x.id}`, { method, body });
+      toast.success(say);
+      asks.reload();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy("");
+  };
+  const remove = async (x: UseCaseRequest) => {
+    if (await confirm({ title: "Delete this request?", description: <>The request and {x.email} go for good.</>, confirmLabel: "Delete request", destructive: true })) await change(x, "Deleted", "DELETE");
+  };
+  return (
+    <>
+      <SectionHeader description="Use cases people asked for on the front page." />
+      <Segmented label="Show" value={show} onChange={setShow} options={[["new", "New"], ["all", "All"]]} />
+      {asks.error && <Notice tone="bad" title="Could not load the requests" onRetry={asks.reload}>{asks.error}</Notice>}
+      <Card>
+        {asks.loading ? <TableSkeleton rows={3} cols={2} /> : !list.length ? (!asks.error &&
+          <EmptyState icon={<Inbox />} title={show === "new" ? "Nothing new" : "No requests yet"} description="When someone fills in the form under Use cases, it shows here with their email." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {list.map((x) => (
+              <li key={x.id} className="flex flex-col gap-3 px-5 py-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <a href={`mailto:${x.email}`} className="link min-w-0 break-all text-base font-medium">{x.email}</a>
+                  {x.member && <Tag>Member</Tag>}
+                  {x.state === "done" && <Tag>Done</Tag>}
+                  <span className="ml-auto text-sm text-fg-3" title={when(x.created)}>{ago(x.created)}</span>
+                </div>
+                <p className={cn("max-w-[75ch] whitespace-pre-line text-base leading-6 [overflow-wrap:anywhere]", x.state === "done" ? "text-fg-3" : "text-fg")}>{x.need}</p>
+                <div className="flex flex-wrap gap-2">
+                  {x.state === "new"
+                    ? <Button size="sm" variant="secondary" disabled={busy === x.id} onClick={() => change(x, "Marked done", "PUT", { state: "done" })}><Check />Mark done</Button>
+                    : <Button size="sm" variant="secondary" disabled={busy === x.id} onClick={() => change(x, "New again", "PUT", { state: "new" })}>Mark new</Button>}
+                  <Button size="sm" variant="ghost" disabled={busy === x.id} onClick={() => remove(x)}><Trash2 />Delete</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </>
+  );
+}
+
 // AdminPayments: credits people bought (decision 0052). A bank transfer waits
 // here until the money shows in the account: confirming adds the credits and
 // emails a receipt. Money that came after a payment expired or was cancelled
@@ -697,42 +848,45 @@ export function AdminPayments() {
   const list = pays.data ?? [];
   return (
     <>
-      <PageHeader title="Payments" description="Credits people bought. A bank transfer waits here until you see the money in the account with its reference; confirming adds the credits and emails a receipt." />
+      <SectionHeader description="Confirm a transfer once its reference shows in the bank account. That adds the credits." />
       <Segmented label="Show" value={show} onChange={setShow} options={[["waiting", "Waiting"], ["all", "All"]]} />
       {pays.error && <Notice tone="bad" title="Could not load payments" onRetry={pays.reload}>{pays.error}</Notice>}
       <Card>
         {pays.loading ? (
-          <TableSkeleton rows={4} cols={7} />
+          <TableSkeleton rows={4} cols={4} />
         ) : !list.length ? (
           <EmptyState icon={<Banknote />} title={show === "waiting" ? "Nothing waiting" : "No payments yet"}
             description="A payment appears here when someone picks a pack on their Credits page. You get an email when they say they've sent the money." />
         ) : (
           <Table>
-            <thead><tr><Th>When</Th><Th>Who</Th><Th num>Credits</Th><Th>Amount</Th><Th>Reference</Th><Th>State</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>Who</Th><Th className={wide}>Amount</Th><Th className={wide}>Reference</Th><Th className={wide}>State</Th><Th className={wide}><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
-              {list.map((p) => (
-                <Tr key={p.id}>
-                  <Td className="whitespace-nowrap text-fg-3" title={when(p.created)}>{stamp(p.created)}</Td>
-                  <Td><PersonCell name={p.name || p.email || "?"} email={p.email ?? ""} /></Td>
-                  <Td num>{credits(p.credits)}</Td>
-                  <Td className="whitespace-nowrap"><Cell2 top={p.amount} sub={payMethodName(p.method)} /></Td>
-                  <Td><Cell2 top={<span className="font-mono text-[12px]">{p.reference}</span>} sub={p.their_ref ? `Their id: ${p.their_ref}` : undefined} /></Td>
-                  <Td>
-                    <Cell2 top={<StatusBadge s={p.state} label={paymentStateName[p.state]} />}
-                      sub={p.receipt ? `${p.receipt}${p.note ? ` · ${p.note}` : ""}` : p.state === "waiting" && p.claimed ? `Sent ${ago(p.claimed)}` : p.note || undefined} />
-                  </Td>
-                  <Td className="whitespace-nowrap text-right">
-                    {p.state === "paid" ? (
-                      <Button variant="secondary" size="sm" onClick={() => setAct({ p, action: "refund" })}>Refund</Button>
-                    ) : p.state !== "refunded" ? (
-                      <span className="inline-flex gap-2">
-                        <Button size="sm" onClick={() => setAct({ p, action: "confirm" })}><Check />Confirm</Button>
-                        {p.state === "waiting" && <Button variant="ghost" size="sm" onClick={() => setAct({ p, action: "cancel" })}>Cancel</Button>}
-                      </span>
-                    ) : null}
-                  </Td>
-                </Tr>
-              ))}
+              {list.map((p) => {
+                const amount = <Cell2 top={p.amount} sub={`${credits(p.credits)} credits, ${payMethodName(p.method).toLowerCase()}`} />;
+                const reference = <Cell2 top={<span className="font-mono text-xs">{p.reference}</span>} sub={p.their_ref ? <>Their id <span className="font-mono">{p.their_ref}</span></> : undefined} />;
+                const state = <Cell2 top={<StatusBadge s={p.state} label={paymentStateName[p.state]} />}
+                  sub={p.receipt ? `${p.receipt}${p.note ? `, ${p.note}` : ""}` : p.state === "waiting" ? (p.claimed ? `Money sent ${ago(p.claimed)}` : `Asked ${ago(p.created)}`) : p.note || undefined} />;
+                const actions = p.state === "paid" ? (
+                  <Button variant="secondary" size="sm" onClick={() => setAct({ p, action: "refund" })}>Refund</Button>
+                ) : p.state !== "refunded" ? (
+                  <span className="inline-flex gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setAct({ p, action: "confirm" })}><Check />Confirm</Button>
+                    {p.state === "waiting" && <Button variant="ghost" size="sm" onClick={() => setAct({ p, action: "cancel" })}>Cancel</Button>}
+                  </span>
+                ) : null;
+                return (
+                  <Tr key={p.id}>
+                    <Td>
+                      <Cell2 top={p.name || p.email || "?"} sub={p.name ? p.email : undefined} />
+                      <div className="mt-3 flex flex-col items-start gap-3 @[720px]:hidden">{amount}{reference}{state}{actions}</div>
+                    </Td>
+                    <Td className={cn("whitespace-nowrap", wide)}>{amount}</Td>
+                    <Td className={wide}>{reference}</Td>
+                    <Td className={wide} title={`Started ${when(p.created)}`}>{state}</Td>
+                    <Td className={cn("whitespace-nowrap text-right", wide)}>{actions}</Td>
+                  </Tr>
+                );
+              })}
             </tbody>
           </Table>
         )}
@@ -833,10 +987,10 @@ function eventName(r: SecurityRow) {
 }
 
 // IPLink: an address that opens everything done from it.
-function IPLink({ ip, onOpen, none = "—" }: { ip?: string; onOpen: (s: LogScope) => void; none?: string }) {
+function IPLink({ ip, onOpen, none = "-" }: { ip?: string; onOpen: (s: LogScope) => void; none?: string }) {
   if (!ip) return <span className="font-normal text-fg-3">{none}</span>;
   return (
-    <button type="button" className="font-mono text-[12.5px] text-link underline-offset-4 hover:underline" onClick={() => onOpen({ ip })}
+    <button type="button" className="font-mono text-xs text-link underline-offset-4 hover:underline" onClick={() => onOpen({ ip })}
       title={`Everything from ${ip}`}>
       {ip}
     </button>
@@ -869,8 +1023,8 @@ function SecurityLog({ scope, onScope }: { scope: LogScope | null; onScope: (s: 
                   <Td>
                     <Cell2 top={<span className={r.kind === "signin_failed" ? "text-bad-fg" : undefined}>{eventName(r)}</span>} sub={r.detail} />
                   </Td>
-                  <Td>{byIP ? <span className="font-mono text-[12.5px]">{r.ip || "—"}</span> : <IPLink ip={r.ip} onOpen={onScope} />}</Td>
-                  <Td className="text-fg-2" title={r.user_agent}>{r.browser || (r.client === "cli" ? "CLI" : "—")}</Td>
+                  <Td>{byIP ? <span className="font-mono text-xs">{r.ip || "-"}</span> : <IPLink ip={r.ip} onOpen={onScope} />}</Td>
+                  <Td className="text-fg-2" title={r.user_agent}>{r.browser || (r.client === "cli" ? "CLI" : "-")}</Td>
                 </Tr>
               ))}
             </tbody>
@@ -882,30 +1036,33 @@ function SecurityLog({ scope, onScope }: { scope: LogScope | null; onScope: (s: 
 }
 
 // AdminOrgs: every organization. They are created at sign-up by whoever runs
-// them; picking one shows its cloud.
+// them; opening one narrows the whole dashboard to its cloud.
 export function AdminOrgs() {
   const orgs = usePoll(() => api<Org[]>("/api/v1/orgs"), 15000);
   const { switchCloud } = useSession();
+  const nav = useNavigate();
   return (
     <>
-      <PageHeader title="Organizations" description="Each organization has its own cloud: its servers run only its members' apps. People create one when they sign up." />
+      <SectionHeader description="Each has a cloud of its own. Open one to look at only that cloud." />
       {orgs.error && <Notice tone="bad" title="Could not load organizations" onRetry={orgs.reload}>{orgs.error}</Notice>}
       <Card>
         {orgs.loading ? (
-          <TableSkeleton rows={3} cols={4} />
+          <TableSkeleton rows={3} cols={3} />
         ) : orgs.data && !orgs.data.length ? (
           <EmptyState icon={<Building2 />} title="No organizations yet" description="An organization appears here when someone picks New organization at sign-up." />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th num>People</Th><Th num>Servers</Th><Th>Id</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th num>People</Th><Th num>Servers</Th><OpenTh /></tr></thead>
             <tbody>
-              {(orgs.data ?? []).map((o) => (
-                <Tr key={o.id}>
-                  <Td className="font-medium">{o.name}</Td><Td num>{o.members}</Td><Td num>{o.machines}</Td>
-                  <Td className="font-mono text-[12px] text-fg-3">{o.id}</Td>
-                  <Td className="text-right"><Button variant="secondary" size="sm" onClick={() => switchCloud(o.id)}>View its cloud<ArrowRight /></Button></Td>
-                </Tr>
-              ))}
+              {(orgs.data ?? []).map((o) => {
+                const open = () => { switchCloud(o.id); nav("/admin"); };
+                return (
+                  <Tr key={o.id} onClick={open} title={o.id}>
+                    <Td><RowName onOpen={open}>{o.name}</RowName></Td><Td num>{o.members}</Td><Td num>{o.machines}</Td>
+                    <OpenTd />
+                  </Tr>
+                );
+              })}
             </tbody>
           </Table>
         )}

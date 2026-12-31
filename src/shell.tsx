@@ -21,11 +21,12 @@ import {
   Slash,
   Sun,
 } from "lucide-react";
-import { useContext, useEffect, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CommandPalette, Kbd, useCommandPalette } from "./components/command";
+import { Backdrop } from "./components/dither-field";
 import { Logo } from "./components/logo";
-import { createItems, navGroups, pageNames, type NavItem } from "./components/nav";
+import { createItems, navGroups, pageNames, sectionOf, type NavItem } from "./components/nav";
 import { Button } from "./components/ui/button";
 import { Sheet } from "./components/ui/dialog";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, MenuSeparator, MenuTrigger } from "./components/ui/menu";
@@ -34,7 +35,7 @@ import { credits } from "./format";
 import { runway } from "./lib/credits";
 import { ThemeCtx } from "./lib/theme-ctx";
 import type { ThemePref } from "./lib/theme";
-import { cn, gradientFor } from "./lib/utils";
+import { cn } from "./lib/utils";
 import { cloudName, inOrg, orgRoleName, useSession } from "./session";
 
 export { Logo };
@@ -54,7 +55,8 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => setOpen(false), [loc.pathname]);
   if (!me) return null;
   return (
-    <div className="flex min-h-full">
+    <div className="relative isolate flex min-h-full">
+      <Backdrop calm view={loc.pathname} />
       <aside className={cn("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-border bg-sidebar lg:flex", narrow ? "w-[60px]" : "w-[248px]")}>
         <Sidebar narrow={narrow} onNarrow={setNarrow} onSearch={() => palette.setOpen(true)} />
       </aside>
@@ -135,7 +137,7 @@ function CreditsPill() {
       <Link
         to="/credits"
         className={cn(
-          "press hidden h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm font-medium tnum sm:flex",
+          "press hidden h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium tnum sm:flex",
           r.low ? "border-warn/40 bg-warn-soft text-warn-fg" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
         )}
       >
@@ -150,7 +152,7 @@ function CreditsPill() {
 function AppFooter() {
   return (
     <footer className="border-t border-border px-4 py-4 text-xs text-fg-3 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center gap-x-5 gap-y-2">
+      <div data-quiet className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center gap-x-5 gap-y-2">
         <Link to="/" className="hover:text-fg">Meshly</Link>
         <Link to="/terms" className="hover:text-fg">Terms</Link>
         <Link to="/privacy" className="hover:text-fg">Privacy</Link>
@@ -167,20 +169,19 @@ function Breadcrumbs() {
   const { me, cloud, orgs } = useSession();
   const { pathname } = useLocation();
   const u = me!.user;
-  const items = navGroups(u).flatMap(([, it]) => it);
-  // The sidebar entry this page sits under: the longest one that starts it.
-  const section = items
-    .filter((it) => (it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + "/")))
-    .sort((a, b) => b.to.length - a.to.length)[0] as NavItem | undefined;
-  const rest = section ? pathname.slice(section.to.length).replace(/^\//, "") : "";
-  const leaf = pageNames[pathname] ?? (rest ? decodeURIComponent(rest.split("/")[0]) : pageNames[pathname]);
+  const at = sectionOf(navGroups(u), pathname);
+  const section = at?.item;
+  const rest = at ? pathname.slice(at.page.to.length).replace(/^\//, "") : "";
+  // Past the section: one of its tabs, or the thing you have open.
+  const tab = at && at.page.to !== at.item.to ? at.page.label : undefined;
+  const leaf = pageNames[pathname] ?? (rest ? decodeURIComponent(rest.split("/")[0]) : tab);
   const scope = u.is_admin ? cloudName(cloud, orgs) : u.org_name || "Community cloud";
   const ScopeIcon = u.is_admin ? cloudIcon(cloud) : inOrg(u) ? Building2 : Globe;
   const sep = <Slash className="size-3.5 shrink-0 -rotate-[20deg] text-border-strong" aria-hidden />;
   return (
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
       <span className="hidden min-w-0 items-center gap-2 text-fg-2 sm:flex">
-        <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-gradient-to-br from-surface-3 to-surface-2 ring-1 ring-border">
+        <span className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-surface-2 ring-1 ring-border">
           <ScopeIcon className="size-3 text-fg-2" aria-hidden />
         </span>
         <span className="truncate font-medium">{scope}</span>
@@ -254,13 +255,17 @@ function NewMenu() {
   );
 }
 
-// Sidebar: the account switcher, Quick search, and the pages. Folded
+// Sidebar: the account switcher, search, and the pages. Folded
 // ("narrow") it keeps only icons, each named in a tooltip.
 function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onNarrow?: (v: boolean) => void; onSearch: () => void }) {
   const { me } = useSession();
   const groups = navGroups(me!.user);
   const { pathname } = useLocation();
   const [closed, toggle] = useClosedGroups();
+  const current = sectionOf(groups, pathname)?.item;
+  // The list can be longer than the window: keep the page you are on in view.
+  const list = useRef<HTMLElement>(null);
+  useEffect(() => { list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" }); }, [pathname]);
   return (
     <div className="flex h-full flex-col">
       <div className={cn("flex h-14 shrink-0 items-center border-b border-border", narrow ? "justify-center" : "px-3")}>
@@ -268,8 +273,8 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
       </div>
       <div className={cn("pt-3", narrow ? "flex justify-center" : "px-3")}>
         {narrow ? (
-          <Tooltip content="Quick search ⌘K" side="right">
-            <Button variant="ghost" size="icon-sm" onClick={onSearch} aria-label="Quick search">
+          <Tooltip content="Search ⌘K" side="right">
+            <Button variant="ghost" size="icon-sm" onClick={onSearch} aria-label="Search">
               <Search />
             </Button>
           </Tooltip>
@@ -279,15 +284,15 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
             className="press flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface pl-2.5 pr-1.5 text-sm text-fg-3 shadow-xs hover:border-border-strong hover:text-fg-2"
           >
             <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Quick search…</span>
+            <span className="flex-1 text-left">Search</span>
             <span className="flex gap-0.5"><Kbd>⌘</Kbd><Kbd>K</Kbd></span>
           </button>
         )}
       </div>
-      <nav aria-label="Main" className={cn("flex-1 overflow-y-auto pb-4", narrow ? "px-2.5" : "px-3")}>
+      <nav ref={list} aria-label="Main" className={cn("flex-1 overflow-y-auto pb-4", narrow ? "px-2.5" : "px-3")}>
         {groups.map(([title, items], gi) => {
           // The group you are in stays open, so the page you are on is always in view.
-          const here = items.some((it) => pathname === it.to || pathname.startsWith(it.to + "/"));
+          const here = items.some((it) => it.to === current?.to);
           const open = narrow || here || !closed.has(title);
           return (
             <div key={title + gi} className={cn(narrow ? "mt-3 border-t border-border pt-3 first:mt-0 first:border-0" : "pt-5")}>
@@ -306,7 +311,7 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
                 <ul className="flex flex-col gap-0.5">
                   {items.map((it) => (
                     <li key={it.to}>
-                      <NavRow item={it} narrow={narrow} />
+                      <NavRow item={it} narrow={narrow} active={it.to === current?.to} />
                     </li>
                   ))}
                 </ul>
@@ -333,27 +338,21 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
   );
 }
 
-function NavRow({ item: it, narrow }: { item: NavItem; narrow: boolean }) {
+function NavRow({ item: it, narrow, active }: { item: NavItem; narrow: boolean; active: boolean }) {
   const link = (
-    <NavLink
+    <Link
       to={it.to}
-      end={it.end}
+      aria-current={active ? "page" : undefined}
       aria-label={narrow ? it.label : undefined}
-      className={({ isActive }) =>
-        cn(
-          "group flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors duration-100 pointer-coarse:h-11",
-          narrow ? "w-9 justify-center" : "px-2.5",
-          isActive ? "bg-surface-3/80 font-medium text-fg" : "text-fg-2 hover:bg-surface-3/50 hover:text-fg",
-        )
-      }
-    >
-      {({ isActive }) => (
-        <>
-          <it.icon className={cn("size-4 shrink-0", isActive ? "text-fg" : "text-fg-3 group-hover:text-fg-2")} strokeWidth={isActive ? 2.1 : 1.8} aria-hidden />
-          {!narrow && it.label}
-        </>
+      className={cn(
+        "group flex h-8 items-center gap-2.5 rounded-md text-sm transition-colors duration-100 pointer-coarse:h-11",
+        narrow ? "w-8 justify-center" : "px-2",
+        active ? "bg-surface-3/80 font-medium text-fg" : "text-fg-2 hover:bg-surface-3/50 hover:text-fg",
       )}
-    </NavLink>
+    >
+      <it.icon className={cn("size-4 shrink-0", active ? "text-fg" : "text-fg-3 group-hover:text-fg-2")} strokeWidth={active ? 2.1 : 1.8} aria-hidden />
+      {!narrow && it.label}
+    </Link>
   );
   return narrow ? <Tooltip content={it.label} side="right">{link}</Tooltip> : link;
 }
@@ -518,7 +517,7 @@ function AccountMenu() {
     <Menu>
       <MenuTrigger asChild>
         <button className="press flex size-8 items-center justify-center rounded-full ring-offset-2 ring-offset-bg hover:ring-2 hover:ring-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong" aria-label="Your account">
-          <span className="flex size-8 items-center justify-center rounded-full text-[11px] font-semibold text-white" style={{ background: gradientFor(u.email || u.name) }} aria-hidden>
+          <span className="flex size-8 items-center justify-center rounded-full bg-surface-3 text-[11px] font-medium text-fg-2" aria-hidden>
             {initials(u.name)}
           </span>
         </button>

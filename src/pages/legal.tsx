@@ -1,5 +1,6 @@
 import { ReactNode, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { Backdrop } from "../components/dither-field";
 import { Wordmark } from "../components/logo";
 
 // The privacy policy and the terms: public pages, in plain words, that say
@@ -19,13 +20,14 @@ function LegalLayout({ title, intro, children }: { title: string; intro: ReactNo
     };
   }, [title]);
   return (
-    <div className="min-h-full bg-bg">
+    <div className="relative isolate min-h-full bg-bg">
+      <Backdrop />
       <header className="flex h-16 items-center px-6">
         <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
           <Wordmark className="h-6" />
         </Link>
       </header>
-      <main className="mx-auto w-full max-w-[72ch] px-4 pb-20 pt-6 sm:pt-10">
+      <main data-quiet className="mx-auto w-full max-w-[72ch] px-4 pb-20 pt-6 sm:pt-10">
         <h1 className="font-display text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{title}</h1>
         <p className="mt-2 text-sm text-fg-3">Last updated {updated}</p>
         <div className="mt-6 text-base leading-relaxed text-fg-2">{intro}</div>

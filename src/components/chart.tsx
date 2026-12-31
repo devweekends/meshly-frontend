@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ditherDown } from "./dots";
 import { cn } from "../lib/utils";
 
 export interface Series {
@@ -148,6 +149,8 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
   const hx = at == null ? 0 : x(at);
   const tipLeft = hx > w - 200;
 
+  // The shade under a line starts at the line's own peak, so a low line has one too.
+  const shades = drawn.map((s) => { const from = y(Math.max(0, ...s.pts.map((p) => p[1]))); return { from, rows: Math.ceil((y(0) - from) / 5) + 1 }; });
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       <div
@@ -167,10 +170,9 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
                 <rect x={L} y={0} width={pw} height={T + ph + 1} />
               </clipPath>
               {drawn.map((s, k) => (
-                <linearGradient key={s.label} id={`${clip}-g${k}`} x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor={s.color} stopOpacity={s.fill ? 0.2 : 0.12} />
-                  <stop offset="100%" stopColor={s.color} stopOpacity={0} />
-                </linearGradient>
+                <pattern key={s.label} id={`${clip}-g${k}`} x={L} y={shades[k].from} width={40} height={shades[k].rows * 5} patternUnits="userSpaceOnUse">
+                  <path d={ditherDown(shades[k].rows)} transform="translate(2.5 2.5) scale(5)" stroke={s.color} strokeWidth={0.5} strokeLinecap="round" opacity={s.fill ? 0.75 : 0.45} />
+                </pattern>
               ))}
             </defs>
             {[0, 0.5, 1].map((f) => {
@@ -186,7 +188,7 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
             <text x={L + pw / 2} y={H - 6} textAnchor="middle" className="fill-fg-3 text-[11px]">{ago(window / 2)}</text>
             <text x={w - R} y={H - 6} textAnchor="end" className="fill-fg-3 text-[11px]">Now</text>
             <g clipPath={`url(#${clip})`}>
-              {/* Every solid line fades down to the axis; dashed ones (limits) stay lines. */}
+              {/* Under every solid line, a dither down to the axis; dashed ones (limits) stay lines. */}
               {drawn.map((s, k) =>
                 s.segs.map((seg, i) =>
                   !s.dashed && seg.length > 1 ? <path key={`${s.label}-a${i}`} d={area(seg)} fill={`url(#${clip}-g${k})`} /> : null,

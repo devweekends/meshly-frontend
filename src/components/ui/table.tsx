@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from "react";
-import { cn, gradientFor } from "../../lib/utils";
+import { cn } from "../../lib/utils";
 
 // Tables: hairline rows, quiet headers, numbers right-aligned in tabular figures.
 // The scroller is a size container, so columns can drop by the table's own
@@ -14,11 +14,11 @@ export function Table({ className, children }: { className?: string; children: R
 }
 
 export function Th({ className, num, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { num?: boolean }) {
-  return <th className={cn("h-10 whitespace-nowrap border-b border-border bg-surface-2/40 px-4 text-left text-xs font-medium text-fg-3 first:pl-5 last:pr-5", num && "text-right", className)} {...props} />;
+  return <th className={cn("h-10 whitespace-nowrap border-b border-border bg-surface-2/40 px-2.5 text-left text-xs font-medium text-fg-3 first:pl-5 last:pr-5 @[480px]:px-4 @[480px]:first:pl-5 @[480px]:last:pr-5", num && "text-right", className)} {...props} />;
 }
 
 export function Td({ className, num, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { num?: boolean }) {
-  return <td className={cn("border-b border-border px-4 py-3 align-middle text-fg first:pl-5 last:pr-5 [tr:last-child>&]:border-b-0", num && "tnum whitespace-nowrap text-right", className)} {...props} />;
+  return <td className={cn("border-b border-border px-2.5 py-3 align-middle text-fg first:pl-5 last:pr-5 @[480px]:px-4 @[480px]:first:pl-5 @[480px]:last:pr-5 [tr:last-child>&]:border-b-0", num && "tnum whitespace-nowrap text-right", className)} {...props} />;
 }
 
 export function Tr({ className, onClick, ...props }: HTMLAttributes<HTMLTableRowElement>) {
@@ -30,7 +30,7 @@ export function Cell2({ top, sub, mono }: { top: ReactNode; sub?: ReactNode; mon
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="truncate font-medium text-fg">{top}</span>
-      {sub && <span className={cn("truncate text-xs text-fg-3", mono && "font-mono text-[11.5px]")}>{sub}</span>}
+      {sub && <span className={cn("truncate text-xs text-fg-3", mono && "font-mono text-xs")}>{sub}</span>}
     </div>
   );
 }
@@ -41,7 +41,7 @@ export function PersonCell({ name, email, extra }: { name: ReactNode; email: str
   const initials = label.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full text-[10.5px] font-semibold text-white ring-1 ring-black/5" style={{ background: gradientFor(email) }} aria-hidden>
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-[11px] font-medium text-fg-2" aria-hidden>
         {initials}
       </span>
       <Cell2 top={<>{name}{extra}</>} sub={email} />

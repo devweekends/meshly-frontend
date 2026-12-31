@@ -7,6 +7,7 @@ import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
+import { Figure } from "../components/dots";
 import { EmptyState, Notice, Skeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
@@ -56,7 +57,7 @@ function defaultName(project: string, app: DetectedApp, apps: DetectedApp[]) {
 function Ticked({ text }: { text: string }) {
   return (
     <>
-      {text.split("`").map((part, i) => (i % 2 ? <code key={i} className="font-mono text-[12px] text-fg-2">{part}</code> : part))}
+      {text.split("`").map((part, i) => (i % 2 ? <code key={i} className="font-mono text-xs text-fg-2">{part}</code> : part))}
     </>
   );
 }
@@ -65,7 +66,7 @@ function FolderRow({ name, mono }: { name: string; mono?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2 text-sm text-fg-2">
       <Folder className="size-4 shrink-0 text-fg-3" aria-hidden />
-      <span className={mono ? "truncate font-mono text-[13px]" : "truncate"}>{name}</span>
+      <span className={mono ? "truncate font-mono text-sm" : "truncate"}>{name}</span>
     </div>
   );
 }
@@ -77,7 +78,7 @@ function Findings({ items }: { items: Finding[] }) {
       {items.map((w, i) => (
         <Notice key={i} tone="warn">
           <Ticked text={w.message} />
-          {w.file && <span className="ml-1 font-mono text-[12px] text-fg-3 [overflow-wrap:anywhere]">{w.file}</span>}
+          {w.file && <span className="ml-1 font-mono text-xs text-fg-3 [overflow-wrap:anywhere]">{w.file}</span>}
         </Notice>
       ))}
     </div>
@@ -104,7 +105,7 @@ function AddVariable({ taken, onAdd }: { taken: (name: string) => boolean; onAdd
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Input aria-label="Name of the new variable" autoFocus value={name} placeholder="NAME" className="min-w-0 flex-1 basis-40 font-mono text-[13px]" spellCheck={false} autoComplete="off"
+        <Input aria-label="Name of the new variable" autoFocus value={name} placeholder="NAME" className="min-w-0 flex-1 basis-40 font-mono text-sm" spellCheck={false} autoComplete="off"
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") add();
@@ -140,11 +141,11 @@ function VariableRow({ v, value, secret, hint, focus, onValue, onSecret, onPaste
   return (
     <div className="grid items-start gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] sm:gap-3">
       <div className="min-w-0 pt-1">
-        <div className="font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">{v.name}</div>
+        <div className="font-mono text-xs text-fg [overflow-wrap:anywhere]">{v.name}</div>
         {hint && <div className="mt-0.5 text-xs text-fg-3">{hint}</div>}
       </div>
       <Input aria-label={`${v.name} value`} type={secret ? "password" : "text"} value={value} placeholder={v.optional ? "Optional" : "value"} autoFocus={focus}
-        className="font-mono text-[13px]" spellCheck={false} autoComplete={secret ? "new-password" : "off"}
+        className="font-mono text-sm" spellCheck={false} autoComplete={secret ? "new-password" : "off"}
         onPaste={(e) => onPaste(e.clipboardData.getData("text")) && e.preventDefault()}
         onChange={(e) => onValue(e.target.value)} />
       <label className="flex h-9 items-center gap-2 text-xs text-fg-3">
@@ -213,7 +214,7 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
             </div>
             <div className="flex min-w-0 items-center gap-1.5 text-sm text-fg-3">
               <Globe className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate font-mono text-[12.5px]">{address.replace(/^https?:\/\//, "")}</span>
+              <span className="truncate font-mono text-xs">{address.replace(/^https?:\/\//, "")}</span>
             </div>
           </div>
         </div>
@@ -232,12 +233,12 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
         {([
           ["Build", app.builder === "dockerfile" ? "From its Dockerfile" : app.build || "No build step"],
           ["Start", app.builder === "dockerfile" ? "From its Dockerfile" : app.static ? `Serves ${app.output} as a static site` : app.start || "Worked out when it builds"],
-          ["Runs on", [app.runtime, app.package_manager].filter(Boolean).join(" · ") || "—"],
+          ["Runs on", [app.runtime, app.package_manager].filter(Boolean).join(" · ") || "-"],
           ["Port", edit.port === 8080 ? "$PORT (8080)" : String(edit.port)],
         ] as [string, string][]).map(([k, v]) => (
           <div key={k} className="flex min-w-0 gap-2">
             <dt className="w-16 shrink-0 text-fg-3">{k}</dt>
-            <dd className="min-w-0 font-mono text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{v}</dd>
+            <dd className="min-w-0 font-mono text-xs text-fg-2 [overflow-wrap:anywhere]">{v}</dd>
           </div>
         ))}
       </dl>
@@ -249,7 +250,7 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
               <Tag>{n.name}</Tag>
               <span className="text-fg-3">
                 {n.optional ? "Can use one if you have it" : "Needs one"}, and we can't create it yet.
-                {n.variable ? <> Put its address in <code className="font-mono text-[12px] text-fg-2">{n.variable}</code>.</> : " Bring your own."}
+                {n.variable ? <> Put its address in <code className="font-mono text-xs text-fg-2">{n.variable}</code>.</> : " Bring your own."}
               </span>
             </div>
           ))}
@@ -294,11 +295,11 @@ function AppCard({ app, edit, onEdit, name, address, several, sizes, addresses, 
             {app.builder !== "dockerfile" && (
               <>
                 <Field label="Build command" htmlFor={`build-${app.folder}`} optional hint="Only to replace the one above.">
-                  <Input id={`build-${app.folder}`} value={edit.build} placeholder={app.build} className="font-mono text-[13px]" spellCheck={false} autoComplete="off"
+                  <Input id={`build-${app.folder}`} value={edit.build} placeholder={app.build} className="font-mono text-sm" spellCheck={false} autoComplete="off"
                     onChange={(e) => onEdit({ build: e.target.value })} />
                 </Field>
                 <Field label="Start command" htmlFor={`start-${app.folder}`} optional hint="Only to replace the one above.">
-                  <Input id={`start-${app.folder}`} value={edit.start} placeholder={app.start} className="font-mono text-[13px]" spellCheck={false} autoComplete="off"
+                  <Input id={`start-${app.folder}`} value={edit.start} placeholder={app.start} className="font-mono text-sm" spellCheck={false} autoComplete="off"
                     onChange={(e) => onEdit({ start: e.target.value })} />
                 </Field>
               </>
@@ -658,10 +659,10 @@ export function ImportRepo() {
                   : connected === false
                     ? "A public GitHub repository, or a private one once you connect GitHub above."
                     : "A public GitHub repository, or a private one you let us read."} We read its files to find the apps in it; nothing is built or run yet.`}>
-                <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus={!me?.github} autoComplete="off" spellCheck={false} />
+                <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-sm" autoFocus={!me?.github} autoComplete="off" spellCheck={false} />
               </Field>
               <Field label="Branch" htmlFor="branch" optional hint="Empty: the repository's default branch.">
-                <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="max-w-60 font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="max-w-60 font-mono text-sm" autoComplete="off" spellCheck={false} />
               </Field>
               {lookErr && <Notice tone="bad">{lookErr}</Notice>}
               {looking && (
@@ -697,7 +698,7 @@ export function ImportRepo() {
                     <span className="[overflow-wrap:anywhere]">{found.owner}/{found.name}</span>
                   </a>
                   {found.private && <Tag><Lock className="mr-1 inline size-3" aria-hidden />Private</Tag>}
-                  <span className="flex items-center gap-1.5 font-mono text-[12.5px] text-fg-3">
+                  <span className="flex items-center gap-1.5 font-mono text-xs text-fg-3">
                     <GitBranch className="size-3.5" aria-hidden />{found.branch} · {found.commit.slice(0, 7)}
                   </span>
                   <Button variant="link" size="sm" className="ml-auto" onClick={() => { setFound(null); setParams({}, { replace: true }); }}>Change</Button>
@@ -769,7 +770,7 @@ export function ImportRepo() {
                 {included.map((a) => (
                   <li key={a.folder} className="flex flex-col">
                     <span className="flex items-center justify-between gap-2 font-medium text-fg">{a.name || nameOf(a)}<Tag>{edits[a.folder].size}</Tag></span>
-                    <span className="font-mono text-[12px] text-fg-3 [overflow-wrap:anywhere]">{addressOf(a).replace(/^https?:\/\//, "")}</span>
+                    <span className="font-mono text-xs text-fg-3 [overflow-wrap:anywhere]">{addressOf(a).replace(/^https?:\/\//, "")}</span>
                   </li>
                 ))}
                 {included.length === 0 && <li className="text-fg-3">No apps included.</li>}
@@ -781,7 +782,7 @@ export function ImportRepo() {
                   <>
                     <div className="text-sm text-fg-3">Estimated cost</div>
                     <div className="mt-1 flex items-baseline gap-1.5">
-                      <span className="font-display text-3xl font-semibold tracking-[-0.04em]">{cost}</span>
+                      <Figure className="text-4xl">{cost}</Figure>
                       <span className="text-sm text-fg-3">credits / hour</span>
                     </div>
                   </>

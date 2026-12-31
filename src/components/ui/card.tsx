@@ -10,7 +10,7 @@ export function CardHeader({ title, description, actions, className }: { title: 
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-4", className)}>
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="text-md font-semibold tracking-[-0.011em] text-fg">{title}</h2>
+        <h2 className="text-md font-medium text-fg">{title}</h2>
         {description && <p className="max-w-[68ch] text-sm text-fg-3">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}

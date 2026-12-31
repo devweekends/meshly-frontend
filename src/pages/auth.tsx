@@ -1,9 +1,11 @@
 import { ArrowLeft, Building2, Check, Globe, Laptop, MailCheck, Rocket } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { peekNext, rememberNext } from "../lib/next";
+import { peekNext, peekOrg, rememberNext, rememberOrg } from "../lib/next";
 import { api, OrgRole, PendingSignin, Provider } from "../api";
 import { Wordmark } from "../components/logo";
+import { DitherField } from "../components/dither-field";
+import { DotMeter } from "../components/dots";
 import { ProviderButtons, ProviderLogo, providerName, signinNotes, startURL, useProviders } from "../components/signin";
 import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
@@ -12,11 +14,12 @@ import { Field, Input, PasswordInput } from "../components/ui/input";
 import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
-// AuthLayout: the brand in the corner, one form in the middle.
+// AuthLayout: the brand in the corner, one form in the middle, and the Meshly
+// mark in dithered dots behind it. The form lets the mark show through.
 function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   return (
-    <div className="relative flex min-h-full flex-col overflow-hidden">
-      <div aria-hidden className="hero-grid absolute inset-0 -z-10" />
+    <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-bg">
+      <DitherField logo className="pointer-events-none absolute -z-10" />
       <header className="flex h-16 items-center px-6">
         <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
           <Wordmark className="h-6" />
@@ -24,8 +27,8 @@ function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNo
       </header>
       <main className="flex flex-1 items-start justify-center px-4 pb-16 pt-[min(12vh,96px)]">
         <div className="flex w-full max-w-[420px] flex-col gap-6">
-          <div className="rise flex flex-col gap-7 rounded-2xl border border-border bg-surface p-6 shadow-lg sm:p-8">{children}</div>
-          <p className="text-center text-sm text-fg-3">{footer}</p>
+          <div data-quiet="0.85" className="rise flex flex-col gap-7 rounded-2xl border border-border-strong bg-surface/70 p-6 sm:p-8 [&_.text-fg-3]:text-fg-2">{children}</div>
+          <p data-quiet="0.1" className="mx-auto w-fit rounded-full bg-bg px-4 py-1.5 text-center text-sm text-fg-2">{footer}</p>
         </div>
       </main>
     </div>
@@ -164,6 +167,8 @@ export function Login() {
 // thing, whether you deploy or provide; a new organization makes you its
 // admin. An invite link (/signup?invite=…) skips the choice: you join that
 // organization as a member (bringing servers) or a consumer, whichever link it is.
+// /signup?org=… comes from "Create an organization": that choice and the name are
+// filled in already.
 //
 // With Google or GitHub, the button leaves at step 1 and comes back as
 // /signup?with=…: the provider vouched for the email, so step 1 only shows whom
@@ -181,11 +186,16 @@ export function Signup() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [cloud, setCloud] = useState<"community" | "create">("community");
+  const asked = params.get("org");
+  const [wanted] = useState(() => asked ?? (params.has("with") ? peekOrg() : null));
+  const [cloud, setCloud] = useState<"community" | "create">(wanted === null ? "community" : "create");
   const [role, setRole] = useState<"consumer" | "provider">("consumer");
-  const [orgName, setOrgName] = useState("");
+  const [orgName, setOrgName] = useState(wanted ?? "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (asked !== null) rememberOrg(asked);
+  }, [asked]);
   useEffect(() => {
     if (!invite) return;
     api<{ org_name: string; org_role: OrgRole }>(`/api/v1/invites/${encodeURIComponent(invite)}`)
@@ -246,7 +256,7 @@ export function Signup() {
       ? { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a member: join your servers to its pool with your own key, and deploy apps on it at no cost.` }
       : { title: `Join ${inviteOrg || "your organization"}`, sub: `You were invited to ${inviteOrg || "an organization"} as a consumer: deploy apps on its own servers, at no cost.` }
     : step === 1
-      ? { title: "Create your account", sub: "Deploy apps with a public URL, or share a machine's spare capacity." }
+      ? { title: "Create your account", sub: cloud === "create" ? `Then you create ${orgName.trim() || "your organization"} and become its admin.` : "Deploy apps with a public URL, or share a machine's spare capacity." }
       : step === 2
         ? { title: "Choose your cloud", sub: "Where your apps run, and who you share capacity with." }
         : { title: "How will you use it?", sub: "This sets where you start. You can do both later." };
@@ -258,7 +268,7 @@ export function Signup() {
           <div className="flex flex-col gap-2.5" aria-label={`Step ${step} of ${steps.length}: ${steps[step - 1]}`}>
             <div className="flex gap-1.5" aria-hidden>
               {steps.map((s, i) => (
-                <span key={s} className={cn("h-1 flex-1 rounded-full", i < step ? "bg-accent" : "bg-surface-3")} />
+                <span key={s} className="min-w-0 flex-1"><DotMeter value={i < step ? 1 : 0} /></span>
               ))}
             </div>
             <span className="text-xs text-fg-3 tnum">Step {step} of {steps.length} · {steps[step - 1]}</span>
@@ -312,7 +322,7 @@ export function Signup() {
             </ChoiceCards>
             {cloud === "create" && (
               <Field label="Organization name" htmlFor="org">
-                <Input id="org" value={orgName} onChange={(e) => setOrgName(e.target.value)} autoComplete="organization" autoFocus />
+                <Input id="org" value={orgName} maxLength={60} onChange={(e) => setOrgName(e.target.value)} autoComplete="organization" autoFocus />
               </Field>
             )}
             <p className="text-sm text-fg-3">Joining an organization that exists? Ask its admin for the invite link.</p>
@@ -593,7 +603,7 @@ export function DesktopSignin() {
       <div className="flex flex-col items-start gap-4">
         <IconTile><Laptop /></IconTile>
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl font-bold tracking-tight">Sign in to the Meshly app</h1>
+          <h1 className="text-2xl font-medium tracking-tight">Sign in to the Meshly app</h1>
           <p className="text-sm text-fg-3">
             {ok ? <>You're signed in as <span className="font-medium text-fg-2">{me?.user.email}</span>. The Meshly app on this computer will use this account.</>
               : "This link is missing parts. Press Continue with Google (or GitHub) in the Meshly app again."}

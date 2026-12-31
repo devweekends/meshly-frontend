@@ -52,13 +52,15 @@ export function ChoiceCard({ value, title, description, icon, meta, disabled }: 
   );
 }
 
-// Segmented: a compact single choice, such as a chart's time window.
-export function Segmented<T extends string>({ value, onChange, options, label, className }: {
+// Segmented: a compact single choice, such as a chart's time window. Large, it
+// switches what a whole page is about, and the choice is in blue.
+export function Segmented<T extends string>({ value, onChange, options, label, className, large }: {
   value: T;
   onChange: (v: T) => void;
   options: [T, ReactNode][];
   label: string;
   className?: string;
+  large?: boolean;
 }) {
   return (
     <TG.Root
@@ -66,13 +68,18 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
       value={value}
       onValueChange={(v) => v && onChange(v as T)}
       aria-label={label}
-      className={cn("inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface-2 p-0.5", className)}
+      className={cn("inline-flex w-fit items-center gap-0.5 rounded-full border border-border p-0.5", large ? "bg-surface-2/50" : "bg-surface-2", className)}
     >
       {options.map(([k, l]) => (
         <TG.Item
           key={k}
           value={k}
-          className="h-7 rounded-md px-2.5 text-sm font-medium text-fg-3 outline-none transition-colors duration-100 hover:text-fg focus-visible:shadow-[0_0_0_2px_var(--ring)] data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-xs pointer-coarse:h-10"
+          className={cn(
+            "whitespace-nowrap rounded-full font-medium text-fg-3 outline-none transition-colors duration-100 hover:text-fg focus-visible:shadow-[0_0_0_2px_var(--ring)]",
+            large
+              ? "h-11 px-5 text-base sm:px-6 data-[state=on]:bg-primary data-[state=on]:text-primary-fg"
+              : "h-7 px-3 text-sm data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-xs pointer-coarse:h-10",
+          )}
         >
           {l}
         </TG.Item>

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Builder, JoinInfo } from "../api";
 import { PageHeader, StepList } from "../components/page";
+import { SectionHeader } from "../components/section";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
@@ -69,9 +70,8 @@ export function AdminBuilders() {
   };
   return (
     <>
-      <PageHeader
-        title="Builders"
-        description="Machines that turn apps deployed from GitHub into images. They run no apps, and what they build runs on every machine, so add only machines you trust like the platform itself."
+      <SectionHeader
+        description="Builders turn GitHub apps into images that run on every machine. Add only machines you trust like the platform itself."
         actions={list.data && !builders.length ? undefined : add}
       />
       {me && !me.builds && (
@@ -80,12 +80,12 @@ export function AdminBuilders() {
       {list.error && <Notice tone="bad" title="Could not load the builders" onRetry={list.reload}>{list.error}</Notice>}
       <Card>
         {list.loading ? (
-          <TableSkeleton rows={2} cols={7} />
+          <TableSkeleton rows={2} cols={4} />
         ) : !builders.length ? (
           <EmptyState icon={<Hammer />} title="No builders yet" description="Apps deployed from GitHub wait until a builder joins." action={add} />
         ) : (
           <Table>
-            <thead><tr><Th>Builder</Th><Th>Status</Th><Th>Building now</Th><Th num>Built</Th><Th num>Failed</Th><Th>Last build</Th><Th>Last check-in</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
+            <thead><tr><Th>Builder</Th><Th>Status</Th><Th>Building now</Th><Th num>Builds</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
             <tbody>
               {builders.map((b) => {
                 const st = builderState(b);
@@ -96,14 +96,12 @@ export function AdminBuilders() {
                     <Td>
                       <div className="flex flex-col items-start gap-1">
                         <StatusBadge s={st.s} label={st.label} />
-                        {(b.status === "provisioned" || b.status === "offline") && b.detail && <span className="max-w-56 truncate text-xs text-fg-3" title={b.detail}>{b.detail}</span>}
+                        {b.status === "offline" ? <span className="text-xs text-fg-3" title={b.detail}>since {ago(b.last_seen)}</span>
+                          : b.status === "provisioned" && b.detail && <span className="max-w-56 truncate text-xs text-fg-3" title={b.detail}>{b.detail}</span>}
                       </div>
                     </Td>
-                    <Td>{b.building ? <Cell2 top={b.building.app} sub={`${repoOf(b.building.repo)} · started ${ago(b.building.started)}`} /> : <span className="text-fg-3">—</span>}</Td>
-                    <Td num>{b.built}</Td>
-                    <Td num>{b.failed}</Td>
-                    <Td className="whitespace-nowrap text-fg-3">{b.last_build ? ago(b.last_build) : "—"}</Td>
-                    <Td className="whitespace-nowrap text-fg-3">{ago(b.last_seen)}</Td>
+                    <Td>{b.building ? <Cell2 top={b.building.app} sub={`${repoOf(b.building.repo)} · started ${ago(b.building.started)}`} /> : <span className="text-fg-3">-</span>}</Td>
+                    <Td num title={b.last_build ? `The last one ${ago(b.last_build)}` : undefined}>{b.built}{b.failed > 0 && <span className="text-fg-3">, {b.failed} failed</span>}</Td>
                     <Td className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         <Button variant="ghost" size="sm" onClick={() => newKey(b)}><KeyRound />New key</Button>

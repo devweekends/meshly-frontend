@@ -80,6 +80,18 @@ export interface Pack {
   label: string; // "PKR 1,000"
 }
 
+// UseCaseRequest: what someone asked for with the front page's form (platform
+// admins). member: they were signed in with that address.
+export interface UseCaseRequest {
+  id: string;
+  email: string;
+  need: string;
+  state: "new" | "done";
+  member: boolean;
+  created: number;
+  done?: number;
+}
+
 export type PaymentState = "waiting" | "paid" | "cancelled" | "expired" | "refunded";
 
 export interface Payment {

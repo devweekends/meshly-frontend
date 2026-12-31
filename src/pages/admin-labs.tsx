@@ -1,62 +1,68 @@
-import { Activity, FlaskConical, HeartPulse, KeyRound, Server, Users } from "lucide-react";
+import { Activity, FlaskConical, KeyRound, Server } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { api, LabCheck, LabEvent, LabKey, LabMachine, LabSession, LabsPage } from "../api";
 import { MemoryBar } from "../components/capacity";
-import { PageHeader, Stat, Stats } from "../components/page";
+import { Stat, Stats } from "../components/page";
+import { SectionHeader, Toolbar } from "../components/section";
 import { Button } from "../components/ui/button";
-import { Card, CardHeader } from "../components/ui/card";
+import { Card } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
 import { StatusBadge, Tag } from "../components/ui/status";
-import { Cell2, PersonCell, Table, Td, Th, Tr } from "../components/ui/table";
+import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
+import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, dur, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn } from "../lib/utils";
 
-// The platform admin's Labs page: how many lab sessions run and on which
-// machines, how many learners use them, whether each part a lab needs is
-// working, and the labs log. It reads GET /api/v1/admin/labs every few
-// seconds; the cloud picked in the top bar narrows it, as on every admin page.
-// Its tables take the full width: no side rail.
+type LabTab = "sessions" | "machines" | "health" | "activity" | "platforms";
+const labTabs: LabTab[] = ["sessions", "machines", "health", "activity", "platforms"];
+
+// The platform admin's Labs page: what is broken, three figures, and one
+// subject at a time under them: sessions, machines, health, the log, and the
+// learning platforms that call the Labs API. It reads GET /api/v1/admin/labs
+// every few seconds; the cloud picked in the top bar narrows it, as on every
+// admin page.
 export function AdminLabs() {
   const [log, setLog] = useState<"all" | "problems">("all");
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("tab") as LabTab;
+  const tab = labTabs.includes(asked) ? asked : "sessions";
+  const show = (t: string) => setParams(t === "sessions" ? {} : { tab: t }, { replace: true });
   const page = usePoll(() => api<LabsPage>(`/api/v1/admin/labs${log === "problems" ? "?level=problems" : ""}`), 5000, [log]);
   const p = page.data;
   const c = p?.counts;
-  const toCheck = (p?.checks ?? []).filter((x) => x.status === "warn" || x.status === "bad");
+  const broken = (p?.checks ?? []).filter((x) => x.status === "warn" || x.status === "bad");
   return (
     <>
-      <PageHeader
-        title="Labs"
-        description="Lab sessions, the machines that run them, and whether each part is working. Updated every few seconds."
-        meta={<span>Only platform admins see this page. To give someone access, turn on Platform admin for them under <Link to="/admin/users" className="link">People</Link>. That opens the whole platform to them.</span>}
-      />
+      <SectionHeader description="Lab sessions and the machines that run them." />
       {page.error && <Notice tone="bad" title="Could not load the labs page" onRetry={page.reload}>{page.error}</Notice>}
+      {tab !== "health" && broken.map((x) => (
+        <Notice key={x.id} tone={x.status === "bad" ? "bad" : "warn"} title={`${x.title}: ${checkBadge[x.status][1].toLowerCase()}`}
+          action={<Button size="sm" variant="secondary" onClick={() => show("health")}>See health</Button>}>{x.detail}</Notice>
+      ))}
       <Stats>
-        <Stat icon={<FlaskConical />} label="Sessions running" loading={page.loading} value={c?.ready ?? 0}
-          hint={c && <Parts items={[`${c.starting} starting`, `${c.stopped} stopped`, `${c.terminals_open} ${c.terminals_open === 1 ? "terminal" : "terminals"} open`]} />} />
-        <Stat icon={<Users />} label="Learners now" loading={page.loading} value={c?.learners_now ?? 0}
-          hint={c && <Parts items={[`${c.learners_day} today`, `${c.learners_week} this week`, `${c.learners_all} in all`]} />} />
-        <Stat icon={<Server />} label="Machines online" loading={page.loading} value={c ? `${c.machines_online} of ${c.machines}` : 0}
-          hint={c && <Parts items={[`${c.machines_connected} connected`, `${mem(c.mem_free_mb)} free`, `${c.sharers} ${c.sharers === 1 ? "person shares" : "people share"}`]} />} />
-        <Stat icon={<HeartPulse />} label="Health" loading={page.loading}
-          value={toCheck.length ? `${toCheck.length} to look at` : "All working"}
-          hint={toCheck.length ? <Parts items={toCheck.map((x) => x.title)} /> : "Every check passed or has nothing to judge"} />
+        <Stat label="Sessions running" loading={page.loading} value={c?.ready ?? 0} hint={c && `${c.starting} starting, ${c.stopped} stopped`} />
+        <Stat label="Learners now" loading={page.loading} value={c?.learners_now ?? 0} hint={c && `${c.learners_week} this week`} />
+        <Stat label="Machines online" loading={page.loading} value={c?.machines_online ?? 0} hint={c && `of ${c.machines}, ${mem(c.mem_free_mb)} free`} />
       </Stats>
-      <HealthCard checks={p?.checks ?? []} loading={page.loading} />
-      <SessionsCard sessions={p?.sessions ?? []} loading={page.loading} />
-      <MachinesCard machines={p?.machines ?? []} loading={page.loading} />
-      <KeysCard keys={p?.keys ?? []} loading={page.loading} />
-      <ActivityCard events={p?.events ?? []} loading={page.loading} filter={log} onFilter={setLog} />
+      <Tabs value={tab} onValueChange={show} className="flex flex-col gap-6">
+        <TabList tabs={[
+          ["sessions", "Sessions"],
+          ["machines", "Machines"],
+          ["health", <>Health{broken.length > 0 && <span className="size-1.5 rounded-full bg-bad" role="img" aria-label="needs a look" />}</>],
+          ["activity", "Activity"],
+          ["platforms", "Learning platforms"],
+        ]} />
+        <TabPanel value="sessions"><SessionsCard sessions={p?.sessions ?? []} loading={page.loading} /></TabPanel>
+        <TabPanel value="machines"><MachinesCard machines={p?.machines ?? []} loading={page.loading} /></TabPanel>
+        <TabPanel value="health"><HealthCard checks={p?.checks ?? []} loading={page.loading} /></TabPanel>
+        <TabPanel value="activity"><ActivityCard events={p?.events ?? []} loading={page.loading} filter={log} onFilter={setLog} /></TabPanel>
+        <TabPanel value="platforms"><KeysCard keys={p?.keys ?? []} loading={page.loading} /></TabPanel>
+      </Tabs>
     </>
   );
-}
-
-// Parts: short facts joined by dots; a hint that wraps breaks between them,
-// never inside one.
-function Parts({ items }: { items: string[] }) {
-  return <>{items.map((x, i) => <span key={i}>{i > 0 && " · "}<span className="whitespace-nowrap">{x}</span></span>)}</>;
 }
 
 // Checks: a word beside every colour, so the state never rests on colour alone.
@@ -70,11 +76,10 @@ const checkBadge: Record<LabCheck["status"], [string, string]> = {
 function HealthCard({ checks, loading }: { checks: LabCheck[]; loading: boolean }) {
   return (
     <Card>
-      <CardHeader title="Health" description="Each part a lab needs, from the learning platform's call to the learner's terminal." />
       {loading ? (
         <div className="p-5"><Skeleton className="h-40 w-full" /></div>
       ) : (
-        <ul className="mt-4 divide-y divide-border border-t border-border">
+        <ul className="divide-y divide-border">
           {checks.map((x) => (
             <li key={x.id} className="grid gap-x-4 gap-y-1.5 px-5 py-3 sm:grid-cols-[180px_120px_minmax(0,1fr)] sm:items-center">
               <span className="text-sm font-medium text-fg">{x.title}</span>
@@ -108,16 +113,10 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
   const running = sessions.filter(live);
   const list = show === "live" ? running : sessions;
   return (
-    <Card>
-      <CardHeader
-        title="Sessions"
-        description="Each lab a learner started, and each sandbox, with the machine it runs on."
-        actions={
-          <Segmented label="Which sessions" value={show} onChange={setShow}
-            options={[["live", <>Live <span className="text-fg-4 tnum">{running.length}</span></>], ["recent", <>Recent <span className="text-fg-4 tnum">{sessions.length}</span></>]]} />
-        }
-      />
-      <div className="mt-4">
+    <>
+      <Segmented label="Which sessions" value={show} onChange={setShow}
+        options={[["live", <>Live <span className="text-fg-4 tnum">{running.length}</span></>], ["recent", <>Recent <span className="text-fg-4 tnum">{sessions.length}</span></>]]} />
+      <Card>
         {loading ? (
           <TableSkeleton rows={3} cols={4} />
         ) : !list.length ? (
@@ -129,7 +128,7 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
           )
         ) : (
           <Table>
-            <thead><tr><Th>Lab and learner</Th><Th>State</Th><Th>Machine</Th><Th>Time</Th></tr></thead>
+            <thead><tr><Th>Lab and learner</Th><Th>State</Th><Th className="hidden @[560px]:table-cell">Machine</Th><Th className="hidden @[440px]:table-cell">Time</Th></tr></thead>
             <tbody>
               {list.map((s) => (
                 <Tr key={s.id}>
@@ -145,8 +144,8 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
                       {s.state === "failed" && s.error && <span className="max-w-52 truncate text-xs text-bad-fg" title={s.error}>{s.error}</span>}
                     </div>
                   </Td>
-                  <Td className="whitespace-nowrap text-fg-2">{s.machine || <span className="text-fg-3">{live(s) ? "Waiting for room" : "None"}</span>}</Td>
-                  <Td className="whitespace-nowrap text-fg-3"
+                  <Td className="hidden whitespace-nowrap text-fg-2 @[560px]:table-cell">{s.machine || <span className="text-fg-3">{live(s) ? "Waiting for room" : "None"}</span>}</Td>
+                  <Td className="hidden whitespace-nowrap text-fg-3 @[440px]:table-cell"
                     title={live(s) ? `Started ${when(s.created_at)}` : `Started ${when(s.created_at)}, ended ${when(s.ended_at || s.last_active_at)}`}>
                     {live(s) ? `Ends in ${dur(Math.max(0, s.expires_at - Date.now()))}` : `Ended ${ago(s.ended_at || s.last_active_at)}`}
                   </Td>
@@ -155,8 +154,8 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
             </tbody>
           </Table>
         )}
-      </div>
-    </Card>
+      </Card>
+    </>
   );
 }
 
@@ -165,8 +164,7 @@ const cpu = (arch: string) => (arch === "arm64" ? "Arm" : "x86-64");
 function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: boolean }) {
   return (
     <Card>
-      <CardHeader title="Lab machines" description="Machines whose owners share them with labs. Each lab's machines run inside one of these." />
-      <div className="mt-4">
+      <div>
         {loading ? (
           <TableSkeleton rows={2} cols={5} />
         ) : !machines.length ? (
@@ -185,7 +183,7 @@ function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: 
                       />
                     </div>
                   </Td>
-                  <Td>{m.owner_email ? <PersonCell name={m.owner} email={m.owner_email} /> : <span className="text-fg-2">{m.owner || "Nobody"}</span>}</Td>
+                  <Td className="text-fg-2" title={m.owner_email}>{m.owner || m.owner_email || "Nobody"}</Td>
                   <Td><MachineState m={m} /></Td>
                   <Td num>{m.sessions}</Td>
                   <Td><MemoryBar free={Math.max(0, m.mem_mb - m.used_mb)} total={m.mem_mb} /></Td>
@@ -234,23 +232,20 @@ function Dot({ tone, title, children }: { tone: "ok" | "warn"; title?: string; c
 function KeysCard({ keys, loading }: { keys: LabKey[]; loading: boolean }) {
   return (
     <Card>
-      <CardHeader title="Learning platforms" description="The service keys that call the Labs API, and when each last called." />
-      <div className="mt-4">
+      <div>
         {loading ? (
           <TableSkeleton rows={1} cols={4} />
         ) : !keys.length ? (
           <EmptyState icon={<KeyRound />} title="No service key yet" description="An operator makes one with the admin token: POST /v1/lab-keys." />
         ) : (
           <Table>
-            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Key</Th><Th>Last call</Th><Th>Made</Th></tr></thead>
+            <thead><tr><Th>Name</Th><Th>Cloud</Th><Th>Last call</Th></tr></thead>
             <tbody>
               {keys.map((k) => (
                 <Tr key={k.prefix}>
-                  <Td className="font-medium">{k.name}</Td>
+                  <Td title={`Made ${stamp(k.created_at)}`}><Cell2 top={k.name} sub={k.prefix} mono /></Td>
                   <Td className="text-fg-2">{k.org || "Community"}</Td>
-                  <Td className="font-mono text-[12px] text-fg-3">{k.prefix}</Td>
                   <Td className="whitespace-nowrap text-fg-2" title={when(k.last_used_at)}>{k.last_used_at ? ago(k.last_used_at) : <span className="text-fg-3">Never</span>}</Td>
-                  <Td className="whitespace-nowrap text-fg-3">{stamp(k.created_at)}</Td>
                 </Tr>
               ))}
             </tbody>
@@ -261,8 +256,7 @@ function KeysCard({ keys, loading }: { keys: LabKey[]; loading: boolean }) {
   );
 }
 
-const levelBadge: Record<LabEvent["level"], [string, string]> = {
-  info: ["off", "Info"],
+const levelBadge: Record<Exclude<LabEvent["level"], "info">, [string, string]> = {
   warn: ["pending", "Warning"],
   error: ["failed", "Error"],
 };
@@ -284,13 +278,12 @@ function ActivityCard({ events, loading, filter, onFilter }: {
   // instant while the filtered list loads.
   const shown = filter === "problems" ? events.filter((e) => e.level !== "info") : events;
   return (
-    <Card>
-      <CardHeader
-        title="Activity"
-        description="What happened to sessions, machines, terminals and API calls, newest first. Kept for two weeks."
-        actions={<Segmented label="Which lines" value={filter} onChange={onFilter} options={[["all", "All"], ["problems", "Problems"]]} />}
-      />
-      <div className="mt-4">
+    <>
+      <Toolbar>
+        <Segmented label="Which lines" value={filter} onChange={onFilter} options={[["all", "All"], ["problems", "Problems"]]} />
+        <span className="text-sm text-fg-3">Newest first, kept for two weeks</span>
+      </Toolbar>
+      <Card>
         {loading ? (
           <TableSkeleton rows={5} cols={4} />
         ) : !shown.length ? (
@@ -299,21 +292,20 @@ function ActivityCard({ events, loading, filter, onFilter }: {
             description={filter === "problems" ? "No warning or error in the last two weeks." : "Lines appear when a lab starts or ends, a lab machine comes or goes, or the Labs API refuses a call."} />
         ) : (
           <Table>
-            <thead><tr><Th>Time</Th><Th>Level</Th><Th>What happened</Th><Th>About</Th></tr></thead>
+            <thead><tr><Th>Time</Th><Th>What happened</Th><Th>About</Th></tr></thead>
             <tbody>
               {shown.map((e) => (
                 <Tr key={e.id}>
                   <Td className="whitespace-nowrap text-fg-3 tnum" title={when(e.at)}>{clock(e.at)}</Td>
-                  <Td><StatusBadge s={levelBadge[e.level][0]} label={levelBadge[e.level][1]} /></Td>
-                  <Td className="min-w-64 text-fg [overflow-wrap:anywhere]">{e.what}</Td>
+                  <Td className="min-w-64 text-fg [overflow-wrap:anywhere]">{e.level !== "info" && <StatusBadge s={levelBadge[e.level][0]} label={levelBadge[e.level][1]} className="mr-2.5" />}{e.what}</Td>
                   <Td className="min-w-40"><About e={e} /></Td>
                 </Tr>
               ))}
             </tbody>
           </Table>
         )}
-      </div>
-    </Card>
+      </Card>
+    </>
   );
 }
 

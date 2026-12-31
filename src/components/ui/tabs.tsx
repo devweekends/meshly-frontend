@@ -13,7 +13,7 @@ export const TabPanel = ({ value, children, className }: { value: string; childr
 // and browsers then drew a vertical scrollbar beside the tabs.
 export function TabList({ tabs, className }: { tabs: [string, ReactNode][]; className?: string }) {
   return (
-    <T.List className={cn("-mb-px flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border", className)}>
+    <T.List data-quiet className={cn("-mb-px flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border", className)}>
       {tabs.map(([k, label]) => (
         <T.Trigger
           key={k}

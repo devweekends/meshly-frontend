@@ -155,7 +155,7 @@ export function VPSHome() {
                           {v.public_ip && !v.firewall_on && <Tooltip content="Its firewall is off: every port is open"><ShieldAlert className="size-3.5 text-warn-fg" aria-label="Firewall off" /></Tooltip>}
                         </span>
                       </Td>
-                      <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                      <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">-</span>}</Td>
                       {paid && <Td num>{credits(v.credits)}</Td>}
                       <Td className="text-right">
                         <StateMenu compact v={v} busy={busy} onPower={(a) => power(v.name, a)} onConnect={() => nav(`/vps/${v.name}?connect=1`)} />
@@ -198,7 +198,7 @@ export function VPSNew() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the VPS's hostname.");
+    if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return setErr("Name: 1 to 30 lowercase letters, digits or dashes, starting with a letter. It becomes the VPS's hostname.");
     if (community && !understood) return setErr("Please read what a community VPS can and can't promise, and tick the box.");
     setErr("");
     setBusy(true);
@@ -262,12 +262,12 @@ export function VPSNew() {
                 <Field label="Setup script" optional htmlFor="new-setup"
                   hint="Runs once, as root, when it first starts: install what your programs need. Its output: /var/log/meshly-setup.log.">
                   <Textarea id="new-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4} spellCheck={false}
-                    placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"} className="font-mono text-[12.5px]" />
+                    placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"} className="font-mono text-xs" />
                 </Field>
                 <Field label="Startup command" optional htmlFor="new-startup"
                   hint="Kept running: started after the setup script, at every boot and after a move, and again whenever it stops.">
                   <Textarea id="new-startup" value={startup} onChange={(e) => setStartup(e.target.value)} rows={2} spellCheck={false}
-                    placeholder="cd /root/app && npm install && npm start" className="font-mono text-[12.5px]" />
+                    placeholder="cd /root/app && npm install && npm start" className="font-mono text-xs" />
                 </Field>
               </div>
             </details>
@@ -278,12 +278,12 @@ export function VPSNew() {
                 <span className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Loading…</span>
               ) : keys.data?.length ? (
                 <p className="text-sm text-fg-2">
-                  Your {keys.data.length} key{keys.data.length > 1 ? "s" : ""} will log in as root with <code className="font-mono text-[12.5px]">meshly ssh</code>.{" "}
+                  Your {keys.data.length} key{keys.data.length > 1 ? "s" : ""} will log in as root with <code className="font-mono text-xs">meshly ssh</code>.{" "}
                   <Link to="/vps/keys" className="text-link hover:underline">Manage keys</Link>
                 </p>
               ) : (
                 <Notice tone="info" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
-                  No SSH keys yet. The terminal on its page works without one; for <code className="font-mono text-[12.5px]">ssh</code>, add your public key, now or later.
+                  No SSH keys yet. The terminal on its page works without one; for <code className="font-mono text-xs">ssh</code>, add your public key, now or later.
                 </Notice>
               )}
             </div>
@@ -591,7 +591,7 @@ export function VPSPage() {
       )}
       {v && v.status === "running" && (v.boot.failed_units?.length ?? 0) > 0 && (
         <Notice tone="warn" title={v.boot.failed_units!.length === 1 ? "A service failed after it started" : "Some services failed after it started"}>
-          {v.boot.failed_units!.join(", ")}. In its terminal, <code className="font-mono text-[12.5px]">systemctl status {v.boot.failed_units![0]}</code> says why.
+          {v.boot.failed_units!.join(", ")}. In its terminal, <code className="font-mono text-xs">systemctl status {v.boot.failed_units![0]}</code> says why.
         </Notice>
       )}
       {v?.copies.throttled && v.status === "running" && (
@@ -602,11 +602,11 @@ export function VPSPage() {
         </Notice>
       )}
       <Stats>
-        <Stat label="Status" loading={!v} value={v ? statusLabel[v.status] : "—"} hint={v?.status === "running" && v.started ? `since ${stamp(v.started)}` : v && !on ? "switched off" : undefined} />
-        <Stat label="Size" loading={!v} value={v ? `${cores(v.cpu_milli)} vCPU` : "—"} hint={v ? `${mem(v.mem_mb)} memory · ${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
-        <Stat label="Machine" loading={!v} value={v?.machine ?? "—"} hint={v?.machine ? (v.machine_status === "online" ? "online" : `${v.machine_status || "unknown"} · last heard ${ago(v.seen)}`) : "not placed yet"} />
+        <Stat label="Status" loading={!v} value={v ? statusLabel[v.status] : "-"} hint={v?.status === "running" && v.started ? `since ${stamp(v.started)}` : v && !on ? "switched off" : undefined} />
+        <Stat label="Size" loading={!v} value={v ? `${cores(v.cpu_milli)} vCPU` : "-"} hint={v ? `${mem(v.mem_mb)} memory · ${v.units} unit${v.units > 1 ? "s" : ""}` : undefined} />
+        <Stat label="Machine" loading={!v} value={v?.machine ?? "-"} hint={v?.machine ? (v.machine_status === "online" ? "online" : `${v.machine_status || "unknown"} · last heard ${ago(v.seen)}`) : "not placed yet"} />
         {v?.copies.on && <SavedStat v={v} on={on} />}
-        {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "—"} hint="per minute while it runs" />}
+        {paid && <Stat label="Credits spent" loading={!v} value={v ? credits(v.credits) : "-"} hint="per minute while it runs" />}
       </Stats>
       <Tabs value={tab} onValueChange={setTab}>
         <TabList tabs={[["details", "Details"], ["terminal", "Terminal"], ["monitoring", "Monitoring"], ["networking", "Networking"], ["security", "Security"],
@@ -870,13 +870,13 @@ function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
         ) : mode === "systemd" ? (
           <p className="text-sm text-fg-2">
             It starts with <strong>systemd</strong>, like any Linux server: services you enable with{" "}
-            <code className="font-mono text-[12.5px]">systemctl enable --now NAME</code> start by themselves at every boot.
+            <code className="font-mono text-xs">systemctl enable --now NAME</code> start by themselves at every boot.
           </p>
         ) : mode === "basic" ? (
           <div className="flex flex-col gap-3 text-sm text-fg-2">
             <p>
-              It starts without systemd: Meshly's own small init runs <code className="font-mono text-[12.5px]">/etc/rc.local</code>, cron and the
-              startup command below. Turn systemd on to use <code className="font-mono text-[12.5px]">systemctl enable</code> as on any server.
+              It starts without systemd: Meshly's own small init runs <code className="font-mono text-xs">/etc/rc.local</code>, cron and the
+              startup command below. Turn systemd on to use <code className="font-mono text-xs">systemctl enable</code> as on any server.
             </p>
             {canTurnOn ? (
               <div><Button variant="secondary" onClick={turnOn} disabled={!!busy}>{busy === "systemd" ? "Turning on…" : "Turn on systemd"}</Button></div>
@@ -892,7 +892,7 @@ function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
           hint="Runs once, as root: the first time it starts after you set or change it, before the startup command. Use it to install what your programs need. It doesn't run again after a reboot or a move. Its output: /var/log/meshly-setup.log.">
           <Textarea id="vps-setup" value={setup} onChange={(e) => setSetup(e.target.value)} rows={4}
             placeholder={"apt-get update\napt-get install -y nodejs npm git\ngit clone https://github.com/you/app /root/app"}
-            spellCheck={false} className="font-mono text-[12.5px]" />
+            spellCheck={false} className="font-mono text-xs" />
         </Field>
         {savedSetup && !setupChanged && <SetupState v={v} />}
         {savedSetup && oldMachine && (
@@ -901,7 +901,7 @@ function BootCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
         <Field label="Startup command" optional htmlFor="vps-startup"
           hint="Kept running: started at every boot and after a move, and again 3 seconds after it stops. It runs as root, in /root, with a login shell. Its output: journalctl -u meshly-startup with systemd, /var/log/meshly-startup.log without.">
           <Textarea id="vps-startup" value={cmd} onChange={(e) => setCmd(e.target.value)} rows={2} placeholder="cd /root/app && npm start"
-            spellCheck={false} className="font-mono text-[12.5px]" />
+            spellCheck={false} className="font-mono text-xs" />
         </Field>
         <div className="flex justify-end">
           <Button onClick={save} disabled={!!busy || (!cmdChanged && !setupChanged)}>{busy === "save" ? "Saving…" : "Save"}</Button>
@@ -955,7 +955,7 @@ function WhoCanOpen({ v, port, dev, allow, onChanged }: { v: VPS; port: number; 
   if (!editing)
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span className="text-fg-3">{allow.length ? <>Only these can open it: <span className="font-mono text-[12.5px] text-fg-2">{allow.join(", ")}</span></> : "Anyone can open it."}</span>
+        <span className="text-fg-3">{allow.length ? <>Only these can open it: <span className="font-mono text-xs text-fg-2">{allow.join(", ")}</span></> : "Anyone can open it."}</span>
         <Button size="sm" variant="ghost" onClick={() => { setText(allow.join("\n")); setEditing(true); }}>Who can open it</Button>
       </div>
     );
@@ -963,7 +963,7 @@ function WhoCanOpen({ v, port, dev, allow, onChanged }: { v: VPS; port: number; 
     <div className="flex flex-col gap-2">
       <Field label="Only these addresses" htmlFor={`allow-${port}`}
         hint="One per line: an address (203.0.113.7) or a range (203.0.113.0/24). Anyone else sees that the site is private. Leave it empty for anyone.">
-        <Textarea id={`allow-${port}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} spellCheck={false} className="font-mono text-[12.5px]" />
+        <Textarea id={`allow-${port}`} value={text} onChange={(e) => setText(e.target.value)} rows={3} spellCheck={false} className="font-mono text-xs" />
       </Field>
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="flex justify-end gap-2">
@@ -1432,7 +1432,7 @@ function Ports({ v, onChanged }: { v: VPS; onChanged: () => void }) {
       </Card>
       <p className="max-w-3xl text-sm text-fg-3">
         Visits go through Meshly to its machine, so no address of the machine shows and no port opens on it. Uploads up to 100 MB, and each
-        request within 100 seconds. For anything else, such as a database, use <code className="font-mono text-[12.5px]">ssh -L</code> (see Connect).
+        request within 100 seconds. For anything else, such as a database, use <code className="font-mono text-xs">ssh -L</code> (see Connect).
       </p>
     </>
   );
@@ -1524,7 +1524,7 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
       )}
       {on && !n.machine_can && v.machine && (
         <Notice tone="warn" title="Its machine can't make the tunnel yet">
-          {v.machine} needs Meshly's newest agent and WireGuard's tools (<code className="font-mono text-[12.5px]">apt install wireguard-tools</code>). It connects once they're there.
+          {v.machine} needs Meshly's newest agent and WireGuard's tools (<code className="font-mono text-xs">apt install wireguard-tools</code>). It connects once they're there.
         </Notice>
       )}
       {on && n.error && n.machine_can && <Notice tone="warn" title="Its tunnel isn't up">{n.error}</Notice>}
@@ -1540,7 +1540,7 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
         <CardBody className="flex flex-col gap-4 p-5 pt-3">
           {on && (
             <dl className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3">
-              {fact("Its private address", n.address ? <span className="font-mono">{n.address}</span> : "—")}
+              {fact("Its private address", n.address ? <span className="font-mono">{n.address}</span> : "-")}
               {fact("Tunnel", <span className="flex flex-col items-start gap-0.5">{state}{n.handshake ? <span className="text-xs text-fg-3">last heard {ago(n.handshake)}</span> : null}</span>)}
               {fact("Its internet leaves from", n.mode === "egress" && n.egress_ip
                 ? <span><span className="font-mono">{n.egress_ip}</span><span className="block text-xs text-fg-3">{n.public_ip ? "its own address" : `Meshly's${n.gateway ? `, ${n.gateway}` : ""}`}</span></span>
@@ -1572,14 +1572,14 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
                   {n.peers!.map((p) => (
                     <Tr key={p.private_ip}>
                       <Td className="font-medium">{p.name}</Td>
-                      <Td className="font-mono text-[13px]">{p.private_ip}</Td>
+                      <Td className="font-mono text-sm">{p.private_ip}</Td>
                     </Tr>
                   ))}
                 </tbody>
               </Table>
             )}
             <p className="text-sm text-fg-3">
-              Inside it, <code className="font-mono text-[12.5px]">/run/meshly/metadata.json</code> lists them too, so a program can find them.
+              Inside it, <code className="font-mono text-xs">/run/meshly/metadata.json</code> lists them too, so a program can find them.
             </p>
           </CardBody>
         </Card>
@@ -1722,7 +1722,7 @@ export function SSHKeysPage() {
               {keys.data.map((k) => (
                 <Tr key={k.id}>
                   <Td><Cell2 top={k.name} sub={k.type} /></Td>
-                  <Td className="font-mono text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{k.fingerprint}</Td>
+                  <Td className="font-mono text-xs text-fg-2 [overflow-wrap:anywhere]">{k.fingerprint}</Td>
                   <Td className="whitespace-nowrap text-fg-2" title={when(k.created)}>{stamp(k.created)}</Td>
                   <Td><Button variant="ghost" size="icon-sm" onClick={() => remove(k)} aria-label={`Remove ${k.name}`}><Trash2 /></Button></Td>
                 </Tr>
@@ -1732,7 +1732,7 @@ export function SSHKeysPage() {
         )}
       </Card>
       <Card className="max-w-3xl">
-        <CardHeader title="Add a key" description={<>Paste the contents of your public key file, such as <code className="font-mono text-[12.5px]">~/.ssh/id_ed25519.pub</code>. Don't have one? Make one with <code className="font-mono text-[12.5px]">ssh-keygen -t ed25519</code>.</>} />
+        <CardHeader title="Add a key" description={<>Paste the contents of your public key file, such as <code className="font-mono text-xs">~/.ssh/id_ed25519.pub</code>. Don't have one? Make one with <code className="font-mono text-xs">ssh-keygen -t ed25519</code>.</>} />
         <CardBody className="p-5 pt-4">
           <form onSubmit={add} noValidate className="flex flex-col gap-4">
             <Field label="Name" optional htmlFor="key-name" hint="Which computer it is on. Empty: the key's own comment.">
@@ -1740,7 +1740,7 @@ export function SSHKeysPage() {
             </Field>
             <Field label="Public key" htmlFor="key-text">
               <Textarea id="key-text" value={key} onChange={(e) => setKey(e.target.value)} rows={3} placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… you@laptop" spellCheck={false}
-                className="font-mono text-[12.5px]" />
+                className="font-mono text-xs" />
             </Field>
             {err && <Notice tone="bad">{err}</Notice>}
             <div className="flex justify-end"><Button type="submit" disabled={busy}><Plus />{busy ? "Adding…" : "Add key"}</Button></div>

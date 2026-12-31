@@ -58,10 +58,7 @@ export function StatusBadge({ s, label, className }: { s: string; label?: string
         className,
       )}
     >
-      <span className="relative flex size-1.5">
-        {moving.has(s) && <span className={cn("absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:hidden", dot[t])} />}
-        <span className={cn("relative size-1.5 rounded-full", dot[t])} />
-      </span>
+      <span className={cn("size-1.5 rounded-full", dot[t], moving.has(s) && "dot-pulse")} aria-hidden />
       {label ?? sentence(s)}
     </span>
   );
@@ -70,7 +67,7 @@ export function StatusBadge({ s, label, className }: { s: string; label?: string
 // Tag: a quiet label, such as "deleted" or a machine name.
 export function Tag({ children, className, mono }: { children: ReactNode; className?: string; mono?: boolean }) {
   return (
-    <span className={cn("inline-flex h-5 items-center whitespace-nowrap rounded-sm border border-border bg-surface-2 px-1.5 text-xs text-fg-2", mono && "font-mono text-[11.5px]", className)}>
+    <span className={cn("inline-flex h-5 items-center whitespace-nowrap rounded-sm border border-border bg-surface-2 px-1.5 text-xs text-fg-2", mono && "font-mono text-xs", className)}>
       {children}
     </span>
   );

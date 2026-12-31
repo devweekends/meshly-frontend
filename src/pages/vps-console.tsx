@@ -68,7 +68,7 @@ export function checksOf(v: VPS): { ok: number; items: Check[] } | null {
 
 export function ChecksBadge({ v, short }: { v: VPS; short?: boolean }) {
   const c = checksOf(v);
-  if (!c) return <span className="text-fg-4">—</span>;
+  if (!c) return <span className="text-fg-4">-</span>;
   const s = c.ok === c.items.length ? "online" : c.ok === 0 ? "failed" : "waiting";
   return (
     <Tooltip content={<span className="flex flex-col gap-0.5">{c.items.map((i) => <span key={i.label}>{i.ok ? "Passed" : "Failed"}: {i.why}</span>)}</span>}>
@@ -81,10 +81,10 @@ export function ChecksBadge({ v, short }: { v: VPS; short?: boolean }) {
 
 // Addr: an address in monospace with a copy button (which doesn't open the
 // row it sits in).
-export function Addr({ ip, empty = "—" }: { ip?: string; empty?: ReactNode }) {
+export function Addr({ ip, empty = "-" }: { ip?: string; empty?: ReactNode }) {
   if (!ip) return <span className="text-fg-4">{empty}</span>;
   return (
-    <span className="inline-flex items-center gap-0.5 whitespace-nowrap font-mono text-[13px]">
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap font-mono text-sm">
       {ip}
       <span onClick={(e) => e.stopPropagation()}><InlineCopy text={ip} label={`Copy ${ip}`} /></span>
     </span>
@@ -183,7 +183,7 @@ function GoLink({ onClick, children }: { onClick: () => void; children: ReactNod
   return <button type="button" onClick={onClick} className="text-link hover:underline">{children}</button>;
 }
 
-const bootText = (mode?: string) => (mode === "systemd" ? "systemd" : mode === "rescue" ? "Rescue mode" : mode ? "Meshly's basic init" : "—");
+const bootText = (mode?: string) => (mode === "systemd" ? "systemd" : mode === "rescue" ? "Rescue mode" : mode ? "Meshly's basic init" : "-");
 
 // DetailsPanel: everything about a VPS on one card, as a cloud console's
 // instance summary, and its status checks.
@@ -224,11 +224,11 @@ export function DetailsPanel({ v, go }: { v: VPS; go: (tab: string) => void }) {
             </Fact>
             <Fact label="Boots with">{bootText(v.boot.mode)}</Fact>
             <Fact label="Created"><span title={when(v.created)}>{stamp(v.created)}</span></Fact>
-            <Fact label="Running since">{v.status === "running" && v.started ? <span title={when(v.started)}>{stamp(v.started)}</span> : "—"}</Fact>
+            <Fact label="Running since">{v.status === "running" && v.started ? <span title={when(v.started)}>{stamp(v.started)}</span> : "-"}</Fact>
             <Fact label="Delete protection"><GoLink onClick={() => go("security")}>{v.delete_protection ? "On" : "Off"}</GoLink></Fact>
             {v.owner && <Fact label="Owner">{v.owner}{v.org_name ? ` · ${v.org_name}` : ""}</Fact>}
-            <Fact label="Log in with"><code className="font-mono text-[12.5px]">{v.ssh?.command ?? `meshly ssh ${v.name}`}</code></Fact>
-            {v.ssh?.known_host && <Fact label="Host key"><span className="font-mono text-[12px] text-fg-2">{v.ssh.known_host.split(" ").slice(1, 2).join("")} …{v.ssh.known_host.slice(-12)}</span></Fact>}
+            <Fact label="Log in with"><code className="font-mono text-xs">{v.ssh?.command ?? `meshly ssh ${v.name}`}</code></Fact>
+            {v.ssh?.known_host && <Fact label="Host key"><span className="font-mono text-xs text-fg-2">{v.ssh.known_host.split(" ").slice(1, 2).join("")} …{v.ssh.known_host.slice(-12)}</span></Fact>}
           </dl>
         </CardBody>
       </Card>
@@ -284,7 +284,7 @@ const sshAllowed = (v: VPS) => (v.firewall?.rules ?? []).some((r) => {
   return lo <= 22 && 22 <= hi;
 });
 
-const code = (s: string) => <code className="font-mono text-[12.5px]">{s}</code>;
+const code = (s: string) => <code className="font-mono text-xs">{s}</code>;
 
 // ConnectDialog: every way in, as a cloud console's Connect page.
 export function ConnectDialog({ v, open, onOpenChange, onTerminal, go }: {
@@ -529,12 +529,12 @@ export function FirewallCard({ v, onChanged }: { v: VPS; onChanged: () => void }
                       <Tr key={i}>
                         <Td><Select size="sm" className="w-48 whitespace-nowrap" label={`Rule ${i + 1}: type`} value={k} onChange={(x) => set(i, withKind(r, x))} options={kinds} disabled={busy} /></Td>
                         <Td>
-                          <Input className="h-8 font-mono text-[13px]" aria-label={`Rule ${i + 1}: ports`} aria-invalid={!!errs[i] && errs[i].startsWith("Ports") || undefined}
-                            value={k === "icmp" ? "—" : r.ports ?? ""} disabled={busy || k === "icmp" || !!fixed[k]} placeholder="8000-8100"
+                          <Input className="h-8 font-mono text-sm" aria-label={`Rule ${i + 1}: ports`} aria-invalid={!!errs[i] && errs[i].startsWith("Ports") || undefined}
+                            value={k === "icmp" ? "-" : r.ports ?? ""} disabled={busy || k === "icmp" || !!fixed[k]} placeholder="8000-8100"
                             onChange={(e) => set(i, { ...r, ports: e.target.value })} />
                         </Td>
                         <Td>
-                          <Input className="h-8 font-mono text-[13px]" aria-label={`Rule ${i + 1}: from`} aria-invalid={!!errs[i] && errs[i].startsWith("From") || undefined}
+                          <Input className="h-8 font-mono text-sm" aria-label={`Rule ${i + 1}: from`} aria-invalid={!!errs[i] && errs[i].startsWith("From") || undefined}
                             value={r.from ?? ""} disabled={busy} placeholder="Anywhere" spellCheck={false} autoComplete="off"
                             onChange={(e) => set(i, { ...r, from: e.target.value })} />
                         </Td>

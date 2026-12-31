@@ -2,10 +2,47 @@
 @import "@fontsource-variable/rethink-sans";
 @import "@fontsource-variable/geist-mono";
 
+/* Doto, the dot matrix face, for figures only (assets/fonts/OFL.txt). */
+@font-face {
+  font-family: "Doto Dots";
+  src: url("./assets/fonts/doto-dots.woff2") format("woff2");
+  font-weight: 900;
+  font-display: swap;
+  unicode-range: U+20-24, U+26-7E, U+B7, U+D7, U+2026; /* no %: in dots it reads as an X */
+}
+
+/* For figures with a unit ("92 GB"): only the number is in dots. */
+@font-face {
+  font-family: "Meshly Figures";
+  src: url("./assets/fonts/doto-dots.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+2C, U+2E, U+30-39, U+7E;
+}
+
+/* The same face for digits only, first in the text stack: every number on the
+   site is drawn in dots, and words stay as they are. Its dots are wider and it is
+   a little larger, so a digit is as dark and as tall as the letters around it. Code, addresses and keys
+   keep the mono face: they are read and copied one character at a time. */
+@font-face {
+  font-family: "Meshly Digits";
+  src: url("./assets/fonts/doto-text.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  size-adjust: 120%;
+  unicode-range: U+30-39;
+}
+
 /*
  * Meshly design tokens, in the manner of the Cloudflare dashboard: a white
- * canvas with a light grey sidebar, hairline-bordered white cards, Inter,
- * and Meshly blue for primary buttons, links, focus and selection. Status
+ * canvas with a light grey sidebar, hairline-bordered white cards, Rethink
+ * Sans, and Meshly blue for the main action, links, focus and selection.
+ *
+ * Dots are the motif. One dot is one computer, or one unit of what it has; a
+ * lit dot is in use. Figures, meters, loaders, chart fills, empty states and
+ * backdrops are all drawn with them (components/dots.tsx), and a shade is a
+ * dither: more dots or fewer, never a blur or a glow. The ink surface
+ * (.surface-mesh) shows machines at work and nothing else. Status
  * hues are the chart palette (validated for colour blindness in both modes),
  * so "usable" is the same green in a badge and on a chart line. The theme is
  * set on <html data-theme> before first paint (see index.html); the media
@@ -26,9 +63,16 @@
   --fg-3: #63636b;
   --fg-4: #9a9aa3;
   --brand: #2563eb;
-  --primary: #0b0b0d;
-  --primary-hover: #2a2a2f;
+  --primary: #2563eb;
+  --primary-hover: #1d4fd0;
   --primary-fg: #ffffff;
+  --dot: #d6d8df;
+  --dither-lo: var(--dot);
+  --dither-mid: var(--accent);
+  --mesh: #070b1a;
+  --mesh-line: #1c2440;
+  --mesh-dot: #60a5fa;
+  --mesh-off: #2b3557;
   --inverse: #16161a;
   --inverse-fg: #ffffff;
   --accent: #2563eb;
@@ -78,9 +122,16 @@
   --fg-3: #9b9ba4;
   --fg-4: #6b6b74;
   --brand: #3b82f6;
-  --primary: #f4f4f5;
-  --primary-hover: #dcdce0;
-  --primary-fg: #0b0b0d;
+  --primary: #2563eb;
+  --primary-hover: #3b74f0;
+  --primary-fg: #ffffff;
+  --dot: #34343c;
+  --dither-lo: var(--dot);
+  --dither-mid: var(--accent);
+  --mesh: #080c1b;
+  --mesh-line: #1f2847;
+  --mesh-dot: #60a5fa;
+  --mesh-off: #2b3557;
   --inverse: #ececef;
   --inverse-fg: #111113;
   --accent: #4a86f5;
@@ -131,9 +182,16 @@
   --fg-3: #9b9ba4;
   --fg-4: #6b6b74;
   --brand: #3b82f6;
-  --primary: #f4f4f5;
-  --primary-hover: #dcdce0;
-  --primary-fg: #0b0b0d;
+  --primary: #2563eb;
+  --primary-hover: #3b74f0;
+  --primary-fg: #ffffff;
+  --dot: #34343c;
+  --dither-lo: var(--dot);
+  --dither-mid: var(--accent);
+  --mesh: #080c1b;
+  --mesh-line: #1f2847;
+  --mesh-dot: #60a5fa;
+  --mesh-off: #2b3557;
   --inverse: #ececef;
   --inverse-fg: #111113;
   --accent: #4a86f5;
@@ -185,6 +243,11 @@
   --color-primary-hover: var(--primary-hover);
   --color-primary-fg: var(--primary-fg);
   --color-brand: var(--brand);
+  --color-dot: var(--dot);
+  --color-mesh: var(--mesh);
+  --color-mesh-line: var(--mesh-line);
+  --color-mesh-dot: var(--mesh-dot);
+  --color-mesh-off: var(--mesh-off);
   --color-inverse: var(--inverse);
   --color-inverse-fg: var(--inverse-fg);
   --color-accent: var(--accent);
@@ -218,8 +281,9 @@
 
 @theme {
   /* Rethink Sans for the interface and headlines, Geist Mono for code. */
-  --font-sans: "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Meshly Digits", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Meshly Digits", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-dots: "Doto Dots", "Rethink Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
 
   /* Type scale: 14px UI text, tight headings. */
@@ -242,13 +306,13 @@
   --text-4xl: 36px;
   --text-4xl--line-height: 40px;
 
-  /* Radii: controls 6, cards 8; anything nested uses outer − padding. */
+  /* Radii: controls 8, cards 12; anything nested uses outer - padding. */
   --radius-xs: 3px;
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 8px;
-  --radius-2xl: 12px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -377,6 +441,16 @@
     transform: translateX(-100%);
   }
 }
+@keyframes panel-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes panel-out {
+  to {
+    transform: translateX(100%);
+  }
+}
 @keyframes sheet-out {
   to {
     transform: translateX(-100%);
@@ -414,6 +488,12 @@
 .ui-dialog[data-state="closed"] {
   animation: dialog-out 150ms var(--ease-out);
 }
+.ui-panel[data-state="open"] {
+  animation: panel-in 240ms var(--ease-out);
+}
+.ui-panel[data-state="closed"] {
+  animation: panel-out 160ms var(--ease-out);
+}
 .ui-sheet[data-state="open"] {
   animation: sheet-in 260ms var(--ease-out);
 }
@@ -424,10 +504,9 @@
 /* The command menu opens and closes instantly: it is summoned from the
    keyboard many times a day, and any animation would make it feel slow. */
 
-/* Skeletons breathe on opacity only (compositor, not paint). */
+/* Skeletons are unlit dots that breathe (opacity only: compositor, not paint). */
 .skeleton {
-  background: var(--surface-2);
-  border-radius: var(--radius-sm);
+  background: radial-gradient(circle, var(--dot) 1.4px, transparent 1.9px) 0 0 / 7px 7px;
   animation: pulse-soft 1.6s ease-in-out infinite;
 }
 
@@ -444,11 +523,105 @@
   }
 }
 
-/* A dotted backdrop for empty states and previews. */
-.dots {
-  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
-  background-size: 14px 14px;
+/* --- dots */
+
+/* Figures: key numbers in the dot matrix face. It needs about 18px to read. */
+.figure {
+  font-family: var(--font-dots);
+  font-weight: 900;
+  letter-spacing: -0.06em;
 }
+
+.figure-num {
+  font-family: "Meshly Figures", var(--font-sans);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+/* The dither: a shade made of three kinds of round dots (faint, ring, solid),
+   more of them where it is darker. The tiles are masks, so the colour comes from here. */
+.dither-ring {
+  background: color-mix(in oklab, var(--accent) 40%, var(--dot));
+  mask: url("./assets/dither/ring.svg") center no-repeat;
+}
+.dither-rise {
+  display: block;
+  height: 144px;
+  background: currentColor;
+  mask: url("./assets/dither/rise.svg") center bottom repeat-x;
+}
+/* Machines at work: plain ink. */
+.surface-mesh {
+  background-color: var(--mesh);
+  color: #fff;
+}
+
+/* Meshly blue, with paler blue dots at its head and foot. */
+.surface-brand {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #2563eb;
+  color: #fff;
+}
+.surface-brand::before,
+.surface-brand::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 144px;
+  background: #8fb4ff;
+  mask: url("./assets/dither/rise.svg") center bottom repeat-x;
+}
+.surface-brand::after {
+  inset: 0 0 auto;
+  transform: scaleY(-1);
+}
+
+/* A progress bar: the slider's row of dots (.dot-range), lit up to its value
+   (--v, a percentage). Widths are whole dots, so none is cut in half. */
+.dotbar {
+  display: block;
+  height: 6px;
+  width: 100%;
+  width: round(down, 100%, 8px);
+  background: radial-gradient(circle, var(--border-strong) 2.2px, transparent 2.8px) 0 50% / 8px 8px repeat-x;
+}
+.dotbar > i {
+  display: block;
+  height: 100%;
+  width: var(--v);
+  width: round(up, var(--v), 8px);
+  max-width: 100%;
+  background: radial-gradient(circle, var(--lit, var(--accent)) 2.2px, transparent 2.8px) 0 50% / 8px 8px repeat-x;
+}
+
+/* Dotted joins between steps and machines. */
+.dots-x {
+  height: 4px;
+  background: radial-gradient(circle, var(--line, var(--dot)) 1.6px, transparent 2.1px) 0 50% / 8px 4px repeat-x;
+}
+.dots-y {
+  width: 4px;
+  background: radial-gradient(circle, var(--line, var(--dot)) 1.6px, transparent 2.1px) 50% 0 / 4px 8px repeat-y;
+}
+
+/* A dot at work: loaders, states on their way somewhere, live views. */
+@keyframes dot-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.dot-pulse {
+  animation: dot-pulse 1.2s var(--ease-out) infinite;
+  animation-delay: var(--d, 0ms);
+}
+/* A dot an app passes through on its way to another machine. */
 
 /* Buttons press down a little (feedback, not decoration). */
 .press {
@@ -478,6 +651,12 @@
   .press:not(:disabled):active {
     transform: none;
   }
+  .reveal,
+  .lines > span {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
 }
 
 /* Sonner toasts, in the same tokens. */
@@ -502,16 +681,6 @@
   display: none;
 }
 
-/* A faint grid behind the hero, fading out from the top. */
-.hero-grid {
-  background-image:
-    linear-gradient(to right, var(--border) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
-  background-size: 56px 56px;
-  background-position: center top;
-  mask-image: radial-gradient(ellipse 75% 65% at 50% 0%, #000 30%, transparent 75%);
-}
-
 /* The hero enters once, on first load, in a short stagger. */
 @keyframes rise {
   from {
@@ -524,52 +693,248 @@
   animation-delay: var(--d, 0ms);
 }
 
-/* A product shot fades into the page at its foot. */
-.fade-foot {
-  mask-image: linear-gradient(to bottom, #000 58%, transparent 96%);
+/* Below the first screen, things rise into place when they are first seen. */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 520ms var(--ease-out),
+    transform 520ms var(--ease-out);
+  transition-delay: var(--d, 0ms);
+}
+.reveal[data-seen] {
+  opacity: 1;
+  transform: none;
+}
+/* A session in a terminal: its lines come in one after another. */
+.lines > span {
+  opacity: 0;
+  transition: opacity 160ms linear;
+  transition-delay: calc(var(--n) * 260ms);
+}
+[data-seen] .lines > span {
+  opacity: 1;
 }
 
-/* The reliability demo's copies appear in place. */
-.pop {
-  animation: pop-in 200ms var(--ease-out);
+/* A slider made of dots, lit up to its value (--p). The track is drawn as a
+   line seen through round holes in the card's own colour. */
+.dot-range {
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  cursor: grab;
+  background:
+    radial-gradient(circle, transparent 2.2px, var(--on, var(--surface)) 2.8px) 0 50% / 8px 8px repeat-x,
+    linear-gradient(to right, var(--accent) var(--p, 0%), var(--border-strong) var(--p, 0%)) 50% / 100% 8px no-repeat;
 }
-
-/* The landing network's links drift slowly toward Meshly (marketing only). */
-.net-flow {
-  stroke-dashoffset: 0;
-  animation: net-flow 1.6s linear infinite;
+.dot-range:active {
+  cursor: grabbing;
 }
-@keyframes net-flow {
-  to {
-    stroke-dashoffset: -18;
+@media (pointer: coarse) {
+  .dot-range {
+    height: 44px;
   }
 }
+.dot-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border: 4px solid var(--surface);
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-sm);
+}
+.dot-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 4px solid var(--surface);
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.dot-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* Visits on their way: the dots of a line move along it (--way: -1 for left). */
+.flow {
+  overflow: hidden;
+  background: none;
+}
+.flow::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  animation: flow-x 640ms linear infinite;
+}
+.dots-x.flow::before {
+  inset-block: 0;
+  background: radial-gradient(circle, var(--line, var(--dot)) 1.6px, transparent 2.1px) 0 50% / 8px 4px repeat-x;
+}
+.dots-y.flow::before {
+  inset-inline: 0;
+  background: radial-gradient(circle, var(--line, var(--dot)) 1.6px, transparent 2.1px) 50% 0 / 4px 8px repeat-y;
+  animation-name: flow-y;
+}
+@keyframes flow-x {
+  to {
+    transform: translateX(calc(8px * var(--way, 1)));
+  }
+}
+@keyframes flow-y {
+  to {
+    transform: translateY(8px);
+  }
+}
+
+/* The machines game: a board of faint dots, and a visit on its way to a machine
+   and back. */
+.mesh-board {
+  background: radial-gradient(circle, var(--mesh-line) 1.7px, transparent 2.2px) 50% 50% / 24px 24px;
+}
+/* An app's tile arrives, and what moves in its picture. */
+@keyframes app-pop {
+  from {
+    transform: scale(0.82);
+  }
+}
+.app-pop {
+  animation: app-pop 260ms var(--ease-out);
+}
+@keyframes app-march {
+  0%,
+  24% {
+    transform: translateX(-12px);
+  }
+  25%,
+  49% {
+    transform: translateX(0);
+  }
+  50%,
+  74% {
+    transform: translateX(12px);
+  }
+  75%,
+  100% {
+    transform: translateX(0);
+  }
+}
+.app-march {
+  animation: app-march 2.4s linear infinite;
+}
+@keyframes app-shot {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateY(-62px);
+    opacity: 0;
+  }
+}
+.app-shot {
+  animation: app-shot 1.2s linear infinite;
+}
+@keyframes app-rise {
+  50% {
+    transform: translateY(5px);
+  }
+}
+.app-rise {
+  animation: app-rise 5s ease-in-out infinite;
+}
+.quiet * {
+  animation: none !important;
+}
+@keyframes app-wait {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.app-wait {
+  animation: app-wait 1.6s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
-  .net-flow {
+  .app-pop,
+  .app-march,
+  .app-shot,
+  .app-rise,
+  .app-wait {
     animation: none;
   }
 }
+@keyframes packet {
+  0% {
+    opacity: 0;
+  }
+  12%,
+  88% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy));
+  }
+}
+.packet {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px;
+  border-radius: 999px;
+  background: var(--mesh-dot);
+  pointer-events: none;
+  animation: packet 1300ms linear infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .packet {
+    display: none;
+  }
+}
 
-/* The brand frame: Meshly blue with a field of open dots around a white card,
-   for the one thing to do first on a page (first app, first machine, setup). */
+/* The demo's computers: a stage seen from a little above, and a lid on a hinge. */
+.stage,
+.lid {
+  transform-style: preserve-3d;
+}
+.stage {
+  transform: rotateX(calc(-24deg - var(--py, 0) * 4deg)) rotateY(calc(var(--turn) + var(--px, 0) * 7deg));
+  transition: transform 260ms var(--ease-out);
+}
+.lid {
+  transform-origin: 50% 100%;
+  transition: transform 720ms cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* A segmented control on ink. */
+.on-mesh {
+  border-color: rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.06);
+}
+.on-mesh > button {
+  color: rgb(255 255 255 / 0.7);
+}
+.on-mesh > button[data-state="on"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The first step's frame: Meshly blue and dots around the one thing to do
+   first on a page (first app, first machine, setup). */
 .brand-frame {
-  position: relative;
-  border-radius: 18px;
-  padding: 22px;
-  background-color: var(--accent);
-  background-image: radial-gradient(circle, transparent 2.6px, rgb(255 255 255 / 0.32) 3px, rgb(255 255 255 / 0.32) 4px, transparent 4.4px);
-  background-size: 18px 18px;
-  background-position: 2px 2px;
-  box-shadow: 0 0 0 6px color-mix(in oklab, var(--accent) 12%, transparent);
+  border-radius: 20px;
+  padding: 12px;
 }
 .brand-frame > * {
+  border-radius: 8px;
   border-color: transparent;
-  border-radius: 10px;
+}
+@media (width >= 640px) {
+  .brand-frame {
+    padding: 20px;
+    border-radius: 28px;
+  }
 }
 
-/* Sliders: Meshly blue up to the thumb. */
-.range {
-  width: 100%;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
+

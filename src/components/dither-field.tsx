@@ -1,0 +1,208 @@
+import { useEffect, useRef } from "react";
+import { bayer } from "./dots";
+import { MARK } from "./logo";
+import { cn } from "../lib/utils";
+
+// DitherField: the dots behind a page, edge to edge or in the shape of the
+// Meshly mark. A slow wave passes through them, and its clouds are made of three
+// kinds of round dots: a faint grey one, a blue ring and a solid blue one. The
+// higher the wave, the more solid ones. data-quiet on an element clears the dots
+// behind its words; data-quiet="0.2" keeps a fifth of them. The wave rises a
+// little under the pointer. It rests while it is out of view, and with reduced
+// motion it is a still picture.
+//
+// Backdrop is the one background of the whole site: the same dots, fixed behind
+// every section while the page moves over them. calm is for the dashboard, where
+// people work all day: fainter, and a still picture.
+
+const STEP = 12, TICK_MS = 66, SCROLL_MS = 32, REACH = 150, QUIET = 0, NEAR = 72;
+// How strongly each kind shows.
+const RING = 0.62, SOLID = 0.92;
+
+const clamp = (n: number) => Math.min(1, Math.max(0, n));
+
+// The mark's own box, and whether a point of it is inside the mark.
+const BOX = { x: 1, y: 5, w: 103, h: 87 };
+function inMark() {
+  const g = document.createElement("canvas").getContext("2d")!, path = new Path2D(MARK);
+  return (x: number, y: number) => g.isPointInPath(path, BOX.x + x * BOX.w, BOX.y + y * BOX.h);
+}
+
+// The wave, from 0 to 1, at a point of the page and a time in seconds.
+const wave = (x: number, y: number, t: number) =>
+  0.5 + (Math.sin(x * 0.0042 + t * 0.2) + Math.sin(y * 0.0062 - t * 0.15 + x * 0.0021) + Math.sin((x + y) * 0.0031 + t * 0.11 + 2)) / 6;
+
+// lot: a number from 0 to 1 that belongs to one dot, so its kind looks drawn by
+// hand and not like a pattern.
+const lot = (x: number, y: number) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+
+interface Cell { at: number; x: number; y: number; b: number; r: number; edge: number }
+type Rect = [left: number, top: number, right: number, bottom: number, part: number];
+
+export function Backdrop({ view, calm }: { view?: string; calm?: boolean }) {
+  return <DitherField page view={view} still={calm} className={cn("pointer-events-none fixed -z-10", calm && "opacity-50")} />;
+}
+
+// view is what the page shows: when it changes, the dots look again at where the words are.
+export function DitherField({ view = "", logo = false, page = false, still: calm = false, className }: { view?: string; logo?: boolean; page?: boolean; still?: boolean; className?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const settle = useRef<() => void>(() => {});
+
+  // Two canvases with one pixel for each dot, seen through a mask: round holes
+  // for the filled dots, rings for the others.
+  useEffect(() => {
+    const cv = box.current, host = cv?.parentElement, sheets = [...(cv?.querySelectorAll("canvas") ?? [])], [g, gr] = sheets.map((c) => c.getContext("2d"));
+    if (!cv || !g || !gr || !host) return;
+    const still = calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let words: Rect[] = [], bar: Rect[] = [], quiet = new Float32Array(0), cols = 0, rows = 0, step = STEP, left = 0, top = 0, moved = false;
+    let cells: Cell[] = [], now = new Float32Array(0), image: ImageData | null = null, rings: ImageData | null = null, grey: number[] = [], blue: number[] = [];
+    let w = 0, h = 0, raf = 0, last = 0, seen = true;
+    let mouse: { x: number; y: number } | null = null, lift = 0;
+
+    const paint = () => {
+      const s = getComputedStyle(cv), x = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      [grey, blue] = ["--dither-lo", "--dither-mid"].map((n) => { x.fillStyle = s.getPropertyValue(n).trim(); x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; });
+    };
+
+    // Where the words are on the page. The header stays, the rest scrolls.
+    const measure = () => {
+      const o = host.getBoundingClientRect(), header = document.querySelector("header"), h0 = header?.getBoundingClientRect();
+      words = [...host.querySelectorAll("[data-quiet]")].filter((el) => !el.closest("[data-off]")).map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left - o.left, r.top - o.top, r.right - o.left, r.bottom - o.top, Number(el.getAttribute("data-quiet")) || QUIET];
+      });
+      bar = header && h0 ? [...header.querySelectorAll("a,button")].map((el) => el.getBoundingClientRect()).filter((r) => r.width).map((r) => [r.left - h0.left, r.top - h0.top, r.right - h0.left, r.bottom - h0.top, QUIET]) : [];
+      // A header that does not stay scrolls away with the words.
+      if (page && header && h0 && getComputedStyle(header).position !== "sticky") { words.push(...bar.map(([l, t, r, b, q]): Rect => [l + h0.left - o.left, t + h0.top - o.top, r + h0.left - o.left, b + h0.top - o.top, q])); bar = []; }
+      hush();
+      last = 0;
+      wake();
+    };
+
+    // How much of the wave shows behind them, for each dot.
+    const hush = () => {
+      quiet.fill(1);
+      const down = page ? host.getBoundingClientRect().top : 0;
+      const put = ([l, t, r, b, part]: Rect, dy: number) => {
+        const x0 = Math.max(0, Math.floor((l - left - NEAR) / step)), x1 = Math.min(cols - 1, Math.ceil((r - left + NEAR) / step));
+        const y0 = Math.max(0, Math.floor((t + dy - top - NEAR) / step)), y1 = Math.min(rows - 1, Math.ceil((b + dy - top + NEAR) / step));
+        for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+          const x = left + (cx + 0.5) * step, y = top + (cy + 0.5) * step, i = cy * cols + cx;
+          const far = Math.hypot(Math.max(l - x, 0, x - r), Math.max(t + dy - y, 0, y - b - dy));
+          quiet[i] = Math.min(quiet[i], part + (1 - part) * clamp(far / NEAR));
+        }
+      };
+      words.forEach((w) => put(w, down));
+      bar.forEach((w) => put(w, 0));
+    };
+
+    const size = () => {
+      const nw = page ? document.documentElement.clientWidth : host.clientWidth, nh = page ? innerHeight : host.clientHeight;
+      if (!nw || !nh) return;
+      if (nw !== w || nh !== h) {
+        w = nw; h = nh;
+        // The mark is as large as the first screen allows, with dots to match.
+        const tall = Math.min(h, innerHeight), bw = logo ? Math.min(w * 0.94, ((tall - 56) * BOX.w) / BOX.h) : w, bh = logo ? (bw * BOX.h) / BOX.w : h;
+        step = logo ? Math.max(6, Math.round(bw / 82)) : STEP; cols = Math.ceil(bw / step); rows = Math.ceil(bh / step);
+        quiet = new Float32Array(cols * rows);
+        left = Math.round((w - cols * step) / 2); top = logo ? Math.round(tall / 2 + 16 - (rows * step) / 2) : 0;
+        const r = step * 0.29, px = (n: number) => `${n.toFixed(2)}px`, tile = `0 0 / ${step}px ${step}px`;
+        const holes = [`radial-gradient(circle, #000 ${px(r - 0.3)}, transparent ${px(r + 0.4)}) ${tile}`, `radial-gradient(circle, transparent ${px(r - 1.5)}, #000 ${px(r - 0.95)}, #000 ${px(r - 0.3)}, transparent ${px(r + 0.4)}) ${tile}`];
+        Object.assign(cv.style, { left: `${left}px`, top: `${top}px`, width: `${cols * step}px`, height: `${rows * step}px` });
+        sheets.forEach((c, i) => { c.width = cols; c.height = rows; Object.assign(c.style, { imageRendering: "pixelated", mask: holes[i], webkitMask: holes[i] }); });
+        image = g.createImageData(cols, rows);
+        rings = gr.createImageData(cols, rows);
+        const inside = logo ? inMark() : null;
+        cells = [];
+        for (let i = 0; i < cols * rows; i++) {
+          const cx = i % cols, cy = Math.floor(i / cols), x = left + (cx + 0.5) * step, y = top + (cy + 0.5) * step;
+          if (inside && !inside((cx + 0.5) / cols, (cy + 0.5) / rows)) continue;
+          const b = bayer(cx, cy);
+          cells.push({ at: i, x, y, b, r: lot(cx, cy), edge: logo || page || clamp((h - y) / 150) > b ? 1 : 0 });
+        }
+        now = new Float32Array(cells.length * 3);
+      }
+      measure();
+    };
+
+    function draw(at: number) {
+      raf = 0;
+      if (!still) wake();
+      if (!image || !rings || (last && at - last < (moved ? SCROLL_MS : TICK_MS))) return;
+      // While the page scrolls, the dots make room for the words at once.
+      const ease = moved ? 0.6 : 0.3;
+      if (moved) { moved = false; hush(); }
+      last = at;
+      lift += ((mouse ? 1 : 0) - lift) * 0.25;
+      const t = still ? 9 : at / 1000, px = image.data, rx = rings.data;
+      cells.forEach((c, i) => {
+        const q = quiet[c.at];
+        let v = wave(c.x, c.y, t), kind = -1; // -1 none, 0 faint, 1 ring, 2 solid
+        if (mouse && lift > 0.02) { const far = Math.hypot(c.x - mouse.x, c.y - mouse.y); if (far < REACH) v += lift * 0.34 * (1 - far / REACH); }
+        if (logo) { const up = clamp((v - 0.3) * 1.5) * (0.35 + 0.65 * q); kind = c.r < up * 0.5 ? 2 : c.r < up * 0.5 + 0.34 ? 1 : 0; }
+        else {
+          const up = clamp((v - 0.45) / 0.4);
+          if (up * 1.35 * q > c.b) kind = c.r < up * 0.36 * q ? 2 : c.r < 0.3 + up * 0.36 ? 1 : 0;
+        }
+        // Three shares, each on its way to where it should be: grey fill, ring, blue fill.
+        const k = i * 3, o = c.at * 4;
+        for (let n = 0; n < 3; n++) { const goal = kind === n ? c.edge : 0; now[k + n] = still ? goal : now[k + n] + (goal - now[k + n]) * ease; }
+        const full = now[k + 2], fill = Math.max(now[k], full);
+        for (let n = 0; n < 3; n++) { px[o + n] = grey[n] + (blue[n] - grey[n]) * (fill ? full / fill : 0); rx[o + n] = blue[n]; }
+        px[o + 3] = 255 * (now[k] * (1 - full) + full * SOLID);
+        rx[o + 3] = 255 * now[k + 1] * RING;
+      });
+      g!.putImageData(image, 0, 0);
+      gr!.putImageData(rings, 0, 0);
+    }
+    const wake = () => { if (!raf && seen) raf = requestAnimationFrame(draw); };
+
+    settle.current = measure;
+    paint();
+    const ro = new ResizeObserver(size);
+    ro.observe(host);
+    host.querySelectorAll("[data-quiet]").forEach((el) => ro.observe(el));
+    const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); });
+    io.observe(host);
+    // Words that slide into place are measured again once they are there.
+    const landed = (e: Event) => { const el = e.target as Element; if (el.matches("[data-quiet]") || el.querySelector("[data-quiet]")) measure(); };
+    host.addEventListener("transitionend", landed); host.addEventListener("animationend", landed);
+    const scroll = () => { moved = true; wake(); };
+    if (page) { addEventListener("scroll", scroll, { passive: true }); addEventListener("resize", size); }
+    const recolor = () => { paint(); last = 0; wake(); };
+    const mo = new MutationObserver(recolor);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    dark.addEventListener("change", recolor);
+    // Once the headline has risen into place and its font is in.
+    const settled = window.setTimeout(measure, 700);
+    document.fonts?.ready.then(() => settle.current());
+
+    const track = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || still) return;
+      const r = page ? { left: 0, top: 0 } : host.getBoundingClientRect();
+      mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const leave = () => { mouse = null; };
+    host.addEventListener("pointermove", track);
+    host.addEventListener("pointerleave", leave);
+    return () => {
+      settle.current = () => {};
+      cancelAnimationFrame(raf);
+      clearTimeout(settled);
+      ro.disconnect();
+      io.disconnect();
+      host.removeEventListener("transitionend", landed); host.removeEventListener("animationend", landed);
+      removeEventListener("scroll", scroll);
+      removeEventListener("resize", size);
+      mo.disconnect();
+      dark.removeEventListener("change", recolor);
+      host.removeEventListener("pointermove", track);
+      host.removeEventListener("pointerleave", leave);
+    };
+  }, [logo, page, calm]);
+
+  useEffect(() => settle.current(), [view]);
+
+  return <div ref={box} className={className} aria-hidden><canvas className="absolute inset-0 size-full" /><canvas className="absolute inset-0 size-full" /></div>;
+}

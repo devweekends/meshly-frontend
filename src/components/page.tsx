@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
+import { Figure } from "./dots";
 import { Skeleton } from "./ui/feedback";
 
 // PageHeader: where you are, what this page is for, and its one main action.
@@ -13,7 +14,7 @@ export function PageHeader({ title, description, back, actions, meta }: {
   meta?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-3">
+    <header className="relative flex flex-col gap-3">
       {back && (
         // The top bar carries the full breadcrumb; this is the one-click way back.
         <nav aria-label="Back" className="flex items-center text-sm text-fg-3">
@@ -23,10 +24,10 @@ export function PageHeader({ title, description, back, actions, meta }: {
           </Link>
         </nav>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[24px] font-semibold leading-8 tracking-[-0.02em] text-fg">{title}</h1>
-          {description && <p className="max-w-[80ch] text-base text-fg-3">{description}</p>}
+      <div className="relative flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <div data-quiet className="flex min-w-0 flex-col gap-1.5">
+          <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[24px] font-medium leading-8 tracking-[-0.02em] text-fg">{title}</h1>
+          {description && <p className="max-w-[64ch] text-base text-fg-3 md:max-w-[min(64ch,50vw)]">{description}</p>}
           {meta && <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-3">{meta}</div>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -51,7 +52,7 @@ export function Stat({ label, value, hint, loading, icon }: { label: ReactNode; 
         {icon}
         {label}
       </div>
-      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <div className="truncate font-display text-[24px] font-semibold leading-8 tracking-[-0.02em] text-fg tnum">{value}</div>}
+      {loading ? <Skeleton className="my-1 h-6 w-20" /> : <Figure className="truncate text-[26px] leading-8 text-fg">{value}</Figure>}
       {/* A hint wraps rather than losing its end: "restart after 3 fails" matters. */}
       {hint && <div className="text-xs text-fg-3">{hint}</div>}
     </div>
@@ -78,7 +79,7 @@ export function Section({ title, description, actions, children, className }: { 
     <section className={cn("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-0.5">
-          <h2 className="text-lg font-semibold tracking-[-0.02em]">{title}</h2>
+          <h2 className="text-lg font-medium">{title}</h2>
           {description && <p className="text-sm text-fg-3">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -94,7 +95,7 @@ export function StepList({ steps }: { steps: { title: ReactNode; body?: ReactNod
     <ol className="flex flex-col">
       {steps.map((s, i) => (
         <li key={i} className="relative flex gap-4 pb-7 last:pb-0">
-          {i < steps.length - 1 && <span className="absolute bottom-1 left-3 top-8 w-px bg-border" aria-hidden />}
+          {i < steps.length - 1 && <span className="dots-y absolute bottom-0 left-2.5 top-8" aria-hidden />}
           <span
             className={cn(
               "flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium tnum",
@@ -130,7 +131,7 @@ export function RailCard({ title, more, children, className }: { title: ReactNod
   return (
     <section className={cn("rounded-lg border border-border bg-surface", className)}>
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        <h2 className="text-sm font-medium text-fg">{title}</h2>
         {more && <Link to={more.to} className="link text-sm">{more.label}</Link>}
       </div>
       <div className="px-4 py-3">{children}</div>
@@ -169,7 +170,7 @@ export function RailLinks({ items }: { items: { to: string; label: string; icon:
   );
 }
 
-// BrandFrame: Meshly blue and open dots around the page's first step.
+// BrandFrame: Meshly blue and its dither around the page's first step.
 export function BrandFrame({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("brand-frame", className)}>{children}</div>;
+  return <div className={cn("surface-brand brand-frame", className)}>{children}</div>;
 }

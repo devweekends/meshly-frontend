@@ -11,6 +11,7 @@ import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
+import { DotArt, DotRange, Figure, laptopArt } from "../components/dots";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, InputAffix } from "../components/ui/input";
 import { StatusBadge } from "../components/ui/status";
@@ -18,6 +19,7 @@ import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, dur, mem, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { cn } from "../lib/utils";
+import { fileURL, MESHLY } from "../lib/releases";
 import { runsOrg, useSession } from "../session";
 
 // What a machine can earn when apps fill it: apps pay 1 credit a minute for
@@ -38,10 +40,10 @@ function EarnEstimate({ compact }: { compact?: boolean }) {
   );
   return (
     <div className={cn("flex flex-col gap-4", compact && "gap-3")}>
-      {row("CPU you share", `${c} ${c === 1 ? "core" : "cores"}`, <input type="range" min={1} max={16} step={1} value={c} onChange={(e) => setC(+e.target.value)} className="range" aria-label="Cores to share" />)}
-      {row("Memory you share", `${m} GB`, <input type="range" min={1} max={32} step={1} value={m} onChange={(e) => setM(+e.target.value)} className="range" aria-label="Memory to share, in gigabytes" />)}
+      {row("CPU you share", `${c} ${c === 1 ? "core" : "cores"}`, <DotRange min={1} max={16} value={c} onChange={setC} label="Cores to share" />)}
+      {row("Memory you share", `${m} GB`, <DotRange min={1} max={32} value={m} onChange={setM} label="Memory to share, in gigabytes" />)}
       <div className="rounded-lg bg-accent-soft px-4 py-3">
-        <div className="flex items-baseline gap-1.5"><span className="font-display text-2xl font-semibold tracking-[-0.03em] text-accent-fg tnum">up to {perHour.toLocaleString()}</span><span className="text-sm text-fg-2">credits an hour</span></div>
+        <div className="flex items-baseline gap-1.5"><Figure className="text-3xl text-accent-fg">{perHour.toLocaleString()}</Figure><span className="text-sm text-fg-2">credits an hour, at most</span></div>
         <p className="mt-1 text-xs text-fg-3">When apps fill it. They arrive as the community needs room, so most hours earn less. A warm standby earns a quarter.</p>
       </div>
     </div>
@@ -102,7 +104,7 @@ export function ProvideHome() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <BrandFrame>
             <Card>
-              <EmptyState icon={<Laptop />} title="Share your first machine" description="A Windows laptop or a Mac with the desktop app, or a Linux server with one command. It takes about five minutes." action={add} />
+              <EmptyState art={<DotArt rows={laptopArt} className="h-24" />} title="Share your first machine" description="A Windows laptop or a Mac with the desktop app, or a Linux server with one command. It takes about five minutes." action={add} />
             </Card>
           </BrandFrame>
           <Card>
@@ -202,13 +204,13 @@ export function AddMachine() {
                     body: me?.downloads["Meshly.zip"] ? (
                       <>
                         <p>Download Meshly, unzip it, and open <b className="font-medium text-fg">Meshly.exe</b> from the unzipped folder.</p>
-                        <div><Button asChild variant="secondary"><a href="/download/Meshly.zip" download><Download />Download Meshly for Windows</a></Button></div>
+                        <div><Button asChild variant="secondary"><a href={me.public_url === MESHLY ? fileURL("Meshly.zip") : "/download/Meshly.zip"} download><Download />Download Meshly for Windows</a></Button></div>
                       </>
                     ) : (
                       <p>Ask your admin for the desktop app (Meshly.zip), unzip it and open <b className="font-medium text-fg">Meshly.exe</b>.</p>
                     ),
                   },
-                  { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
+                  { title: <>Log in as <span className="font-mono text-sm">{me?.user.email}</span></>, body: <p>Use this account, so the laptop's credits come to you.</p> },
                   { title: "It starts sharing", body: <><p>Meshly promises the laptop's capacity, installs the agent in WSL and joins. The laptop then shows up in <Link to="/provide" className="link">Machines</Link> and moves from promised to usable.</p><WaitForJoin what="laptop" /></> },
                 ]}
               />
@@ -226,11 +228,11 @@ export function AddMachine() {
                       <>
                         <p>In Terminal, run this (without sudo). It puts Meshly in your Applications folder and opens it in your browser. Meshly gets Lima, which runs its Linux VM, by itself: no Homebrew needed.</p>
                         <CopyField prompt text={`curl -fsSL ${me?.public_url ?? ""}/install.sh | sh`} label="Copy install command" />
-                        <p className="text-sm text-fg-3">M1 or later, macOS 13 or later. Read it first if you like: <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.</p>
+                        <p className="text-sm text-fg-3">M1 or later, macOS 13 or later. Read it first if you like: <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-xs">install.sh</a>.</p>
                       </>
                     ),
                   },
-                  { title: <>Log in as <span className="font-mono text-[13px]">{me?.user.email}</span></>, body: <p>Use this account, so the Mac's credits come to you.</p> },
+                  { title: <>Log in as <span className="font-mono text-sm">{me?.user.email}</span></>, body: <p>Use this account, so the Mac's credits come to you.</p> },
                   { title: "It starts sharing", body: <><p>Meshly makes a small Linux VM, installs the agent in it and joins. The VM can't see your files. The Mac then shows up in <Link to="/provide" className="link">Machines</Link>. After a restart, open Meshly and press Start sharing.</p><WaitForJoin what="Mac" /></> },
                 ]}
               />
@@ -247,7 +249,7 @@ export function AddMachine() {
               <p className="text-sm text-fg-3">
                 Linux on {me?.downloads["meshly-linux-arm64"] ? "x86-64 or 64-bit ARM" : "x86-64"} with systemd: Ubuntu, Debian, Linux Mint, Fedora and the like.{" "}
                 {me?.downloads["meshly-linux-arm64"] && "An ARM computer gets only apps whose image has an ARM build. "}Read it first if you like:{" "}
-                <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">install.sh</a>.
+                <a href="/install.sh" target="_blank" rel="noreferrer" className="link font-mono text-xs">install.sh</a>.
               </p>
               <WaitForJoin what="computer" />
             </CardBody>
@@ -500,7 +502,7 @@ export function MachinePage({ server }: { server?: boolean }) {
       {c.update_to && <UpdateNotice c={c} />}
       {c.runtime_error && (
         <Notice tone="bad" title="The container runtime is not working">
-          Podman says: <span className="font-mono text-[12.5px]">{c.runtime_error}</span>. Its apps run on other machines meanwhile. Restarting the machine usually fixes it.
+          Podman says: <span className="font-mono text-xs">{c.runtime_error}</span>. Its apps run on other machines meanwhile. Restarting the machine usually fixes it.
         </Notice>
       )}
       <Card>
@@ -508,7 +510,7 @@ export function MachinePage({ server }: { server?: boolean }) {
         <CardBody><Lifecycle status={c.status} detail={c.detail} /></CardBody>
       </Card>
       <Stats>
-        <Stat label="Memory free" value={taking(c) ? mem(c.free_mem_mb) : "—"} hint={taking(c) ? `of ${mem(c.alloc_mem_mb)} shared` : "Not taking work"} />
+        <Stat label="Memory free" value={taking(c) ? mem(c.free_mem_mb) : "-"} hint={taking(c) ? `of ${mem(c.alloc_mem_mb)} shared` : "Not taking work"} />
         <Stat label="Shared" value={`${cores(c.offer_cpu_milli || c.promised_cpu_milli)} cores · ${mem(c.offer_mem_mb || c.promised_mem_mb)}`} hint={c.hw_cpu_milli ? `of ${cores(c.hw_cpu_milli)} cores · ${mem(c.hw_mem_mb ?? 0)}` : "Promised"} />
         <Stat label="CPU busy now" value={`${Math.round(c.busy_pct)}%`} hint="Owner included" />
         <Stat label="Time in the pool" value={dur(c.pool_ms)} />
