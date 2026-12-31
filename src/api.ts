@@ -668,6 +668,22 @@ export async function sandboxTerminalURL(id: string, cols: number, rows: number)
   return url;
 }
 
+// A file or folder in a running sandbox, as its Files tab lists them.
+export interface SandboxFile {
+  name: string;
+  path: string;
+  type: string; // file, dir or link
+  size: number;
+  mode: string;
+  modified_at: string;
+}
+
+// sandboxFileURL is where the dashboard downloads one of a sandbox's files
+// (signed in: the browser sends the session's cookie).
+export function sandboxFileURL(id: string, path: string) {
+  return withOrg(`/api/v1/sandboxes/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`);
+}
+
 // A sandbox's internet (decision 0049): the websites it may reach (example.com,
 // *.example.com, or * for all), and the last names its machine's filter turned
 // away, newest last.
