@@ -568,6 +568,7 @@ export interface LabCounts {
   machines_connected: number; // online, with the agent's tunnel up
   sharers: number;
   mem_free_mb: number;
+  machines_downloading?: number; // online, but still downloading the labs: no session comes to them yet
 }
 
 export interface LabMachine {
@@ -588,6 +589,17 @@ export interface LabMachine {
   used_mb: number;
   sessions: number;
   sandboxes: boolean;
+  downloads?: LabDownloads; // absent when its agent doesn't download the labs ahead
+}
+
+// How far a lab machine is with the labs' downloads. It takes sessions once
+// ready: it has tried each download once.
+export interface LabDownloads {
+  ready: boolean;
+  have: number;
+  total: number;
+  doing?: string;
+  failed?: { key: string; image: string; error: string }[];
 }
 
 // A learning platform's service key, never the key itself.

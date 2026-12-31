@@ -39,7 +39,7 @@ export function AdminLabs() {
         <Stat icon={<Users />} label="Learners now" loading={page.loading} value={c?.learners_now ?? 0}
           hint={c && <Parts items={[`${c.learners_day} today`, `${c.learners_week} this week`, `${c.learners_all} in all`]} />} />
         <Stat icon={<Server />} label="Machines online" loading={page.loading} value={c ? `${c.machines_online} of ${c.machines}` : 0}
-          hint={c && <Parts items={[`${c.machines_connected} connected`, `${mem(c.mem_free_mb)} free`, `${c.sharers} ${c.sharers === 1 ? "person shares" : "people share"}`]} />} />
+          hint={c && <Parts items={[`${c.machines_connected} connected`, ...(c.machines_downloading ? [`${c.machines_downloading} downloading`] : []), `${mem(c.mem_free_mb)} free`, `${c.sharers} ${c.sharers === 1 ? "person shares" : "people share"}`]} />} />
         <Stat icon={<HeartPulse />} label="Health" loading={page.loading}
           value={toCheck.length ? `${toCheck.length} to look at` : "All working"}
           hint={toCheck.length ? <Parts items={toCheck.map((x) => x.title)} /> : "Every check passed or has nothing to judge"} />
@@ -200,22 +200,36 @@ function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: 
 }
 
 // MachineState: its status, and beneath it what matters most about it now:
-// its error, that it can't run labs or isn't shared, whether the control
-// plane reaches it (the agent's tunnel, which terminals and checks need), or
-// when an offline machine was last seen.
+// its error, that it can't run labs or isn't shared, that it is still
+// downloading the labs (it takes no session until it has), whether the
+// control plane reaches it (the agent's tunnel, which terminals and checks
+// need), or when an offline machine was last seen. Downloads that failed
+// show below: those labs download at their first start there.
 function MachineState({ m }: { m: LabMachine }) {
+  const d = m.downloads;
   let line: ReactNode = null;
   if (m.error) line = <span className="block max-w-48 truncate text-bad-fg" title={m.error}>{m.error}</span>;
   else if (!m.able) line = <span className="text-warn-fg">Can't run labs</span>;
   else if (!m.sharing) line = <span className="text-fg-3">Not shared with labs</span>;
   else if (m.status !== "online") line = <span className="text-fg-3" title={when(m.last_seen)}>Last seen {ago(m.last_seen)}</span>;
+  else if (d && !d.ready) line = (
+    <Dot tone="warn" title={`No lab session comes here until it has the labs.${d.doing ? ` Now: ${d.doing}.` : ""}`}>
+      Downloading labs, {d.have} of {d.total}
+    </Dot>
+  );
   else line = m.connected
     ? <Dot tone="ok" title="The agent's tunnel is up: terminals and checks reach this machine">Connected</Dot>
     : <Dot tone="warn" title="The agent's tunnel is down: terminals and checks can't reach this machine">Not connected</Dot>;
+  const failed = d?.failed ?? [];
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge s={m.status} />
       <span className="whitespace-nowrap text-xs">{line}</span>
+      {failed.length > 0 && m.sharing && (
+        <span className="whitespace-nowrap text-xs text-warn-fg" title={failed.map((f) => `${f.image}: ${f.error}`).join("\n")}>
+          {failed.length === 1 ? "1 download failed" : `${failed.length} downloads failed`}
+        </span>
+      )}
     </div>
   );
 }
