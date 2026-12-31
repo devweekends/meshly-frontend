@@ -160,7 +160,10 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
   );
 }
 
-const cpu = (arch: string) => (arch === "arm64" ? "Arm" : "x86-64");
+// cpu: its CPU type, and PVM when its lab machines run under PVM's
+// virtualization in software (no hardware virtualization there): they start
+// and run slower, so sessions go to the other machines first.
+const cpu = (arch: string, vm?: string) => (arch === "arm64" ? "Arm" : "x86-64") + (vm === "pvm" ? " with PVM" : "");
 
 function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: boolean }) {
   return (
@@ -181,7 +184,7 @@ function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: 
                     <div className="max-w-56">
                       <Cell2
                         top={<span className="inline-flex items-center gap-1.5">{m.name || m.id}{m.sandboxes && <Tag>Sandboxes</Tag>}</span>}
-                        sub={`${m.os || "Unknown OS"} · ${cpu(m.arch)}`}
+                        sub={`${m.os || "Unknown OS"} · ${cpu(m.arch, m.vm)}`}
                       />
                     </div>
                   </Td>
