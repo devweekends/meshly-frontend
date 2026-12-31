@@ -204,7 +204,9 @@ export function DetailsPanel({ v, go }: { v: VPS; go: (tab: string) => void }) {
               {v.private_ip ? <Addr ip={v.private_ip} /> : <GoLink onClick={() => go("networking")}>Off: turn it on</GoLink>}
             </Fact>
             <Fact label="Public address">
-              {v.public_ip ? <Addr ip={v.public_ip} /> : <GoLink onClick={() => go("networking")}>None: get one</GoLink>}
+              {v.public_ip ? <Addr ip={v.public_ip} />
+                : n && !n.ips_offered ? <GoLink onClick={() => go("networking")}>None: reached through Meshly's shared address</GoLink>
+                : <GoLink onClick={() => go("networking")}>None: get one</GoLink>}
             </Fact>
             <Fact label="Its internet leaves from">
               {n?.mode === "egress" && n.egress_ip ? <Addr ip={n.egress_ip} /> : <span className="text-fg-2">its machine's home connection</span>}
@@ -300,6 +302,7 @@ export function ConnectDialog({ v, open, onOpenChange, onTerminal, go }: {
   const keys = v.ssh?.keys ?? 0;
   const clis = cliDownloads.filter(([file]) => me?.downloads?.[file]);
   const peers = v.network?.peers ?? [];
+  const door = v.network?.ssh_door ?? "";
   const noKeys = keys === 0 && (
     <Notice tone="warn" action={<Button size="sm" variant="secondary" asChild><Link to="/vps/keys"><KeyRound />Add a key</Link></Button>}>
       Your account has no SSH keys yet: add your public key first.
@@ -318,7 +321,7 @@ export function ConnectDialog({ v, open, onOpenChange, onTerminal, go }: {
       footer={<Button variant="secondary" onClick={() => onOpenChange(false)}>Close</Button>}>
       <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto pb-1">
         <Segmented label="How to connect" value={way} onChange={setWay} className="flex-wrap self-start"
-          options={[["browser", "Browser"], ["meshly", "meshly ssh"], ["client", "SSH client"], ["public", "Public address"], ["private", "Private network"]]} />
+          options={[["browser", "Browser"], ["meshly", "meshly ssh"], ["client", "SSH client"], ["public", v.public_ip ? "Public address" : "From anywhere"], ["private", "Private network"]]} />
         {way === "browser" && (
           <div className="flex flex-col gap-3 text-sm text-fg-2">
             <p>A root terminal in this page. Nothing to install, and it works whatever its firewall says.</p>
@@ -390,10 +393,29 @@ export function ConnectDialog({ v, open, onOpenChange, onTerminal, go }: {
                 <CopyField prompt text={`ssh root@${v.public_ip}`} />
               </Step>
             </div>
+          ) : door ? (
+            <div className="flex flex-col gap-4">
+              <p className="text-sm text-fg-2">
+                Any SSH client, no meshly needed, through Meshly's SSH door: it needs no address of the VPS's own.
+                The door knows you by your SSH key, and your session runs end to end with the VPS.
+              </p>
+              {noKeys}
+              {sshd}
+              <Step n={sshd ? 2 : 1}>
+                <span>From anywhere:</span>
+                <CopyField prompt text={`ssh -J ${door} root@${v.name}`} />
+                <span className="text-fg-3">Or once, in {code("~/.ssh/config")}, then {code(`ssh ${v.name}`)}, scp and VS Code's Remote-SSH work too:</span>
+                <CopyField text={`Host ${v.name}\n  User root\n  ProxyJump ${door}`} label="Copy the config block" />
+              </Step>
+              <Step n={sshd ? 3 : 2}>
+                <span>Other ports, such as a database or a game server: open them on its Networking tab, at a port of Meshly's shared address.</span>
+                <div><Button size="sm" variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Its ports</Button></div>
+              </Step>
+            </div>
           ) : (
             <div className="flex flex-col gap-3 text-sm text-fg-2">
-              <p>It has no public address of its own, so the internet can't reach it directly. Use meshly ssh or the browser, or give it an address.</p>
-              <div><Button variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Get a public address</Button></div>
+              <p>It has no public address of its own, so the internet can't reach it directly. Use meshly ssh or the browser, or open its ports on Meshly's shared address.</p>
+              <div><Button variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Its network</Button></div>
             </div>
           )
         )}
