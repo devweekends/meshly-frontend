@@ -58,7 +58,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   {opts.typeToConfirm && (
                     <div className="mt-3 flex flex-col gap-1.5">
                       <label htmlFor="confirm-type" className="text-sm text-fg-2">
-                        Type <span className="rounded-xs bg-surface-2 px-1 py-0.5 font-mono text-[12.5px] text-fg">{opts.typeToConfirm}</span> to confirm
+                        Type <span className="rounded-xs bg-surface-2 px-1 py-0.5 font-mono text-xs text-fg">{opts.typeToConfirm}</span> to confirm
                       </label>
                       <Input id="confirm-type" autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
                     </div>

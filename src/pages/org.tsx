@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { api, Capacity, Member, OrgDetail, OrgRole, ServerKey, Usage } from "../api";
 import { CapacityMemory, taking } from "../components/capacity";
 import { PageHeader, Stat, Stats, StepList } from "../components/page";
+import { SectionHeader } from "../components/section";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "../components/ui/card";
+import { Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField, InlineCopy } from "../components/ui/copy";
 import { EmptyState, Notice, Skeleton, TableSkeleton } from "../components/ui/feedback";
@@ -426,7 +428,8 @@ const hours = (h: number) => (h === 0 ? "0" : h < 0.01 ? "< 0.01" : h < 10 ? h.t
 // UsagePage: what apps used, from their leases. An admin sees everyone in
 // their cloud, by person and by app; anyone else (or mine) their own apps.
 export function UsagePage({ mine }: { mine?: boolean }) {
-  const { me } = useSession();
+  const { me, cloud } = useSession();
+  const [by, setBy] = useState<"person" | "app">("person");
   const u = me?.user;
   const everyone = !mine && (u?.is_admin || runsOrg(u));
   const r = usePoll(() => api<Usage[]>("/api/v1/usage" + (mine ? "?mine=1" : "")), 30000);
@@ -434,62 +437,55 @@ export function UsagePage({ mine }: { mine?: boolean }) {
   const sum = (k: "core_hours" | "gb_hours" | "minutes" | "running", of = rows) => of.reduce((a, x) => a + x[k], 0);
   const people = [...new Set(rows.map((x) => x.owner))].map((owner) => {
     const of = rows.filter((x) => x.owner === owner);
-    return { owner, apps: of.length, running: sum("running", of), core: sum("core_hours", of), gb: sum("gb_hours", of), copyHours: sum("minutes", of) / 60 };
+    return { owner, apps: of.length, core: sum("core_hours", of), gb: sum("gb_hours", of), copyHours: sum("minutes", of) / 60 };
   });
+  const about = inOrg(u) ? "Apps in an organization cost no credits: this is the record of what each one used." : everyone ? "How long everyone's apps ran, and what they held meanwhile." : "How long your apps ran, and what they held meanwhile.";
+  const used = <><Th num>Running time</Th><Th num>CPU</Th><Th num className="hidden @[480px]:table-cell">Memory</Th></>;
+  const usedBy = (copyHours: number, core: number, gb: number) => (
+    <><Td num>{hours(copyHours)} <span className="text-fg-3">h</span></Td><Td num>{hours(core)} <span className="text-fg-3">core-h</span></Td><Td num className="hidden @[480px]:table-cell">{hours(gb)} <span className="text-fg-3">GB-h</span></Td></>
+  );
   return (
     <>
-      <PageHeader title={everyone ? "Usage" : "My usage"}
-        description={inOrg(u) ? "Apps in an organization cost no credits: this is the record of what each one used." : "How long your apps ran, and the CPU and memory they held meanwhile."} />
+      <SectionHeader title="My usage" description={about} />
       <Stats>
         <Stat label="Running time" value={hours(sum("minutes") / 60)} hint="hours, every copy added up" loading={r.loading} />
         <Stat label="CPU used" value={hours(sum("core_hours"))} hint="core-hours: 1 core for 1 hour" loading={r.loading} />
         <Stat label="Memory used" value={hours(sum("gb_hours"))} hint="GB-hours: 1 GB for 1 hour" loading={r.loading} />
-        <Stat label="Copies running now" value={sum("running")} loading={r.loading} />
       </Stats>
       {r.error && <Notice tone="bad" title="Could not load usage" onRetry={r.reload}>{r.error}</Notice>}
-      {everyone && people.length > 0 && (
-        <Card>
-          <CardHeader title="By person" />
-          <div className="mt-4">
-            <Table>
-              <thead><tr><Th>Person</Th><Th num>Apps</Th><Th num>Running copies</Th><Th num>Running time (h)</Th><Th num>CPU (core-hours)</Th><Th num>Memory (GB-hours)</Th></tr></thead>
-              <tbody>
-                {people.map((p) => (
-                  <Tr key={p.owner}>
-                    <Td className="font-medium">{p.owner || <span className="font-normal text-fg-3">Removed member</span>}</Td><Td num>{p.apps}</Td><Td num>{p.running}</Td>
-                    <Td num>{hours(p.copyHours)}</Td><Td num>{hours(p.core)}</Td><Td num>{hours(p.gb)}</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        </Card>
-      )}
+      {everyone && rows.length > 0 && <Segmented label="Add it up" value={by} onChange={setBy} options={[["person", "By person"], ["app", "By app"]]} />}
       <Card>
-        <CardHeader title="By app" />
-        <div className="mt-4">
-          {r.loading ? (
-            <TableSkeleton rows={3} cols={6} />
-          ) : !rows.length ? (
-            <EmptyState icon={<Activity />} title="Nothing used yet" description="Usage starts when one of your apps runs." />
-          ) : (
-            <Table>
-              <thead><tr><Th>App</Th>{everyone && <Th>Owner</Th>}{u?.is_admin && <Th>Cloud</Th>}<Th>Size a copy</Th><Th num>Copies</Th><Th num>Running time (h)</Th><Th num>CPU (core-hours)</Th><Th num>Memory (GB-hours)</Th></tr></thead>
-              <tbody>
-                {rows.map((x, i) => (
-                  <Tr key={i}>
-                    <Td><span className="font-medium">{x.app}</span>{x.removed && <Tag className="ml-2">Deleted</Tag>}</Td>
-                    {everyone && <Td className="text-fg-2">{x.owner || <span className="text-fg-3">Removed member</span>}</Td>}
-                    {u?.is_admin && <Td className="text-fg-2">{x.org || "Community"}</Td>}
-                    <Td className="whitespace-nowrap text-fg-2 tnum">{cores(x.cpu_milli)} core · {mem(x.mem_mb)}</Td>
-                    <Td num>{x.running ? <StatusBadge s="running" label={`${x.running} running`} /> : x.copies}</Td>
-                    <Td num>{hours(x.minutes / 60)}</Td><Td num>{hours(x.core_hours)}</Td><Td num>{hours(x.gb_hours)}</Td>
-                  </Tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
-        </div>
+        {r.loading ? (
+          <TableSkeleton rows={3} cols={4} />
+        ) : !rows.length ? (
+          <EmptyState icon={<Activity />} title="Nothing used yet" description={everyone ? "Usage starts when an app runs." : "Usage starts when one of your apps runs."} />
+        ) : everyone && by === "person" ? (
+          <Table>
+            <thead><tr><Th>Person</Th><Th num className="hidden @[560px]:table-cell">Apps</Th>{used}</tr></thead>
+            <tbody>
+              {people.map((p) => (
+                <Tr key={p.owner}>
+                  <Td className="font-medium">{p.owner || <span className="font-normal text-fg-3">Removed member</span>}</Td><Td num className="hidden @[560px]:table-cell">{p.apps}</Td>
+                  {usedBy(p.copyHours, p.core, p.gb)}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        ) : (
+          <Table>
+            <thead><tr><Th>App</Th>{u?.is_admin && everyone && cloud === "all" && <Th className="hidden @[760px]:table-cell">Cloud</Th>}<Th className="hidden @[620px]:table-cell">Copies</Th>{used}</tr></thead>
+            <tbody>
+              {rows.map((x, i) => (
+                <Tr key={i}>
+                  <Td><Cell2 top={<span className="inline-flex items-center gap-2">{x.app}{x.removed && <Tag>Deleted</Tag>}</span>} sub={everyone ? x.owner || "Removed member" : undefined} /></Td>
+                  {u?.is_admin && everyone && cloud === "all" && <Td className="hidden text-fg-2 @[760px]:table-cell">{x.org || "Community"}</Td>}
+                  <Td className="hidden whitespace-nowrap text-fg-2 @[620px]:table-cell"><Cell2 top={<span className="font-normal text-fg-2">{x.running ? `${x.running} running` : `${x.copies} ended`}</span>} sub={`${cores(x.cpu_milli)} core, ${mem(x.mem_mb)} each`} /></Td>
+                  {usedBy(x.minutes / 60, x.core_hours, x.gb_hours)}
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
       </Card>
     </>
   );

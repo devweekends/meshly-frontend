@@ -383,7 +383,7 @@ function Files({ id }: { id: string }) {
             ) : text === null ? (
               <div className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Reading it…</div>
             ) : (
-              <pre className="max-h-[70vh] overflow-auto rounded-md bg-surface-2 p-4 font-mono text-[12.5px] leading-relaxed text-fg">{text}</pre>
+              <pre className="max-h-[70vh] overflow-auto rounded-md bg-surface-2 p-4 font-mono text-xs leading-relaxed text-fg">{text}</pre>
             )}
           </CardBody>
         </Card>

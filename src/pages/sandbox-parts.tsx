@@ -52,12 +52,12 @@ export function restartText(s: Sandbox) {
 export function NetCell({ s }: { s: Sandbox }) {
   const net = s.internet;
   const keys = s.secrets?.length ? (
-    <p className="mt-0.5 text-[12px] text-fg-3" title="Secrets: their websites are reachable, and calls to them carry the key">
+    <p className="mt-0.5 text-xs text-fg-3" title="Secrets: their websites are reachable, and calls to them carry the key">
       <LockKeyhole className="mr-1 inline size-3" />{s.secrets.join(", ")}
     </p>
   ) : null;
   const from = s.outgoing_address ? (
-    <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="A fixed outgoing address: websites see its connections come from its gateway">
+    <p className="mt-0.5 font-mono text-xs text-fg-3" title="A fixed outgoing address: websites see its connections come from its gateway">
       From {s.outgoing_address}
     </p>
   ) : null;
@@ -66,9 +66,9 @@ export function NetCell({ s }: { s: Sandbox }) {
   const blocked = [...(net.blocked ?? [])].reverse();
   return (
     <div className="min-w-0">
-      <span className="font-mono text-[12.5px] text-fg-2" title={net.allow.join("\n")}>{sites}</span>
+      <span className="font-mono text-xs text-fg-2" title={net.allow.join("\n")}>{sites}</span>
       {blocked.length > 0 && (
-        <p className="mt-0.5 text-[12px] text-warn-fg [overflow-wrap:anywhere]" title={`Turned away, newest first:\n${blocked.join("\n")}`}>
+        <p className="mt-0.5 text-xs text-warn-fg [overflow-wrap:anywhere]" title={`Turned away, newest first:\n${blocked.join("\n")}`}>
           Turned away: {blocked.slice(0, 3).join(", ")}{blocked.length > 3 ? ` +${blocked.length - 3}` : ""}
         </p>
       )}
@@ -157,8 +157,8 @@ export function PortsForm({ box, id, max, reload }: { box?: Sandbox; id: string;
       <ul className="mb-4 flex flex-col gap-2">
         {previews.map((p) => (
           <li key={p.port} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
-            <span className="w-14 shrink-0 font-mono text-[12.5px] text-fg-2">:{p.port}</span>
-            <a href={p.url} target="_blank" rel="noreferrer" className="link min-w-0 flex-1 truncate font-mono text-[12.5px]" title={p.url}>{p.url}</a>
+            <span className="w-14 shrink-0 font-mono text-xs text-fg-2">:{p.port}</span>
+            <a href={p.url} target="_blank" rel="noreferrer" className="link min-w-0 flex-1 truncate font-mono text-xs" title={p.url}>{p.url}</a>
             {p.dev && <Tag>dev</Tag>}
             <Button variant="ghost" size="icon-sm" onClick={() => close(p)} aria-label={`Stop sharing port ${p.port}`} title="Stop sharing"><Trash2 /></Button>
           </li>

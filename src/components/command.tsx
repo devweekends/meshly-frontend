@@ -83,7 +83,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     for (const d of things.deps) out.push({ id: `dep:${d.name}`, group: "Deployments", label: d.name, hint: d.status, icon: Boxes, keywords: `${d.image} ${d.source?.repo ?? ""} app`, run: go(`/deploy/${d.name}`) });
     for (const j of things.jobs) out.push({ id: `job:${j.name}`, group: "Jobs", label: j.name, hint: j.schedule || "by hand", icon: CalendarClock, keywords: j.image, run: go(`/jobs/${j.name}`) });
     for (const v of things.vps) out.push({ id: `vps:${v.name}`, group: "VPS", label: v.name, hint: v.state, icon: SquareTerminal, keywords: "server ssh", run: go(`/vps/${v.name}`) });
-    for (const [title, items] of navGroups(me.user)) for (const it of items) out.push({ id: `nav:${it.to}`, group: "Go to", label: it.label, hint: title, icon: it.icon, keywords: title.toLowerCase(), run: go(it.to) });
+    for (const [title, items] of navGroups(me.user))
+      for (const s of items)
+        for (const it of s.tabs ?? [s]) out.push({ id: `nav:${it.to}`, group: "Go to", label: it.label, hint: s.tabs ? `${title}, ${s.label}` : title, icon: it.icon, keywords: `${title} ${s.label} ${it.keywords ?? ""}`.toLowerCase(), run: go(it.to) });
     out.push(
       { id: "theme:light", group: "Preferences", label: "Light theme", icon: Sun, keywords: "theme appearance", run: () => setPref("light") },
       { id: "theme:dark", group: "Preferences", label: "Dark theme", icon: Moon, keywords: "theme appearance", run: () => setPref("dark") },

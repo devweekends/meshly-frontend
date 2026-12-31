@@ -102,7 +102,7 @@ export function DomainList({ calls, what, title = "Custom domains" }: { calls: D
         <CardBody>
           <Notice title="Custom domains are off on this server">
             {me?.user.is_admin && (
-              <>Turn them on with the control plane's <code className="font-mono text-[12.5px]">-domains-target</code> flag (or DOMAINS_TARGET): the name people point their domains at.</>
+              <>Turn them on with the control plane's <code className="font-mono text-xs">-domains-target</code> flag (or DOMAINS_TARGET): the name people point their domains at.</>
             )}
           </Notice>
         </CardBody>
@@ -117,7 +117,7 @@ export function DomainList({ calls, what, title = "Custom domains" }: { calls: D
               <Notice title="Custom domains don't serve visitors here yet">
                 You can add and verify a domain now. It starts serving, with its own certificate, once HTTPS for custom domains is switched on here.
                 {me?.user.is_admin && (
-                  <> Switch it on with the control plane's <code className="font-mono text-[12.5px]">-domains-https</code> flag{what === "app" && <> and <code className="font-mono text-[12.5px]">-piko-proxy</code></>}.</>
+                  <> Switch it on with the control plane's <code className="font-mono text-xs">-domains-https</code> flag{what === "app" && <> and <code className="font-mono text-xs">-piko-proxy</code></>}.</>
                 )}
               </Notice>
             )}
@@ -125,7 +125,7 @@ export function DomainList({ calls, what, title = "Custom domains" }: { calls: D
               <Field label="Domain" htmlFor="domain-host" error={err} hint={`A name you own, such as shop.example.com or example.com. Up to 10 for each ${what === "app" ? "app" : "VPS"}.`}>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input id="domain-host" value={host} onChange={(e) => setHost(e.target.value)} placeholder="shop.example.com" aria-invalid={!!err || undefined}
-                    className="font-mono text-[13px] sm:max-w-sm" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} />
+                    className="font-mono text-sm sm:max-w-sm" inputMode="url" autoCapitalize="none" autoComplete="off" spellCheck={false} />
                   <Button type="submit" loading={adding}><Plus />Add domain</Button>
                 </div>
               </Field>
@@ -184,11 +184,11 @@ function DomainItem({ calls, what, x, https, onChange }: { calls: DomainCalls; w
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             {x.status === "verified" ? (
               <span className="flex min-w-0 items-center gap-0.5">
-                <a href={x.url} target="_blank" rel="noreferrer" className="link font-mono text-[13px] font-medium [overflow-wrap:anywhere]">{x.host}</a>
+                <a href={x.url} target="_blank" rel="noreferrer" className="link font-mono text-sm font-medium [overflow-wrap:anywhere]">{x.host}</a>
                 <InlineCopy text={x.url} label="Copy address" />
               </span>
             ) : (
-              <span className="font-mono text-[13px] font-medium text-fg [overflow-wrap:anywhere]">{x.host}</span>
+              <span className="font-mono text-sm font-medium text-fg [overflow-wrap:anywhere]">{x.host}</span>
             )}
             <StatusBadge s={x.status} label={statusLabel[x.status]} />
           </div>
@@ -283,7 +283,7 @@ function DnsRecords({ x, intro, className }: { x: Domain; intro: ReactNode; clas
         <ul className="divide-y divide-border">
           {rows.map((r) => (
             <li key={r.type + r.value} className={cn("flex flex-col gap-1.5 px-4 py-3", recordGrid)}>
-              <span className="font-mono text-[12px] text-fg-2"><span className="sr-only">Type </span>{r.type}</span>
+              <span className="font-mono text-xs text-fg-2"><span className="sr-only">Type </span>{r.type}</span>
               <Part label="Name"><Copyable text={r.name} label={`Copy ${r.type} name`} /></Part>
               <Part label="Value"><Copyable text={r.value} label={`Copy ${r.type} value`} /></Part>
             </li>
@@ -319,7 +319,7 @@ function Part({ label, children }: { label: string; children: ReactNode }) {
 function Copyable({ text, label }: { text: string; label: string }) {
   return (
     <span className="inline-flex max-w-full items-center gap-0.5 align-middle">
-      <code className="min-w-0 font-mono text-[12px] text-fg [overflow-wrap:anywhere]">{text}</code>
+      <code className="min-w-0 font-mono text-xs text-fg [overflow-wrap:anywhere]">{text}</code>
       <InlineCopy text={text} label={label} />
     </span>
   );

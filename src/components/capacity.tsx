@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import type { Capacity, CapacityStatus } from "../api";
 import { mem } from "../format";
 import { cn } from "../lib/utils";
+import { DotMeter } from "./dots";
 
 // The life of a capacity promise: promised → provisioned → usable → used,
 // and offline when its machine stops checking in.
@@ -22,7 +23,7 @@ export function Lifecycle({ status, detail }: { status: CapacityStatus; detail?:
           const done = i < at, now = i === at;
           return (
             <li key={x.s} className="flex min-w-0 flex-col gap-2" aria-current={now ? "step" : undefined}>
-              <div className={cn("h-1 rounded-full", done || now ? "bg-accent" : "bg-surface-3", offline && "bg-surface-3")} />
+              <DotMeter value={!offline && (done || now) ? 1 : 0} />
               <div className="flex items-center gap-2">
                 <span
                   className={cn(
@@ -59,12 +60,10 @@ export function Lifecycle({ status, detail }: { status: CapacityStatus; detail?:
 // what is taken (by apps, or by the owner's own programs).
 export function MemoryBar({ free, total, className }: { free: number; total: number; className?: string }) {
   const taken = Math.max(0, total - free);
-  const pct = total ? Math.min(100, (100 * taken) / total) : 0;
+  const part = total ? Math.min(1, taken / total) : 0;
   return (
     <div className={cn("flex min-w-32 flex-col gap-1.5", className)} title={`${mem(free)} of ${mem(total)} free`}>
-      <div className="h-1.5 overflow-hidden rounded-full bg-surface-3" role="meter" aria-valuemin={0} aria-valuemax={total} aria-valuenow={taken} aria-label="Memory in use">
-        <div className={cn("h-full rounded-full", pct > 90 ? "bg-warn" : "bg-info")} style={{ width: `${pct}%` }} />
-      </div>
+      <DotMeter value={part} tone={part > 0.9 ? "warn" : "accent"} label="Memory in use" />
       <div className="text-xs text-fg-3 tnum">
         <span className="text-fg-2">{mem(free)}</span> free of {mem(total)}
       </div>

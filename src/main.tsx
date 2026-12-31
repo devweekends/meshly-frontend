@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./index.css";
-import { Logo } from "./components/logo";
+import { DotMark } from "./components/dots";
 import { ConfirmProvider } from "./components/ui/confirm";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { useTheme } from "./lib/theme";
@@ -22,7 +22,7 @@ import { SandboxesPage } from "./pages/sandboxes";
 import { SandboxPage } from "./pages/sandbox";
 import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
 import { CreditsPage } from "./pages/credits";
-import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminPayments, AdminUsers } from "./pages/admin";
+import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminPayments, AdminRequests, AdminUsers } from "./pages/admin";
 import { AdminLabs } from "./pages/admin-labs";
 import { AddBuilder, AdminBuilders } from "./pages/builders";
 import { AdminGateways } from "./pages/gateways";
@@ -75,7 +75,7 @@ function Splash() {
   }, []);
   return (
     <div className="grid h-full place-items-center" aria-busy="true" aria-label="Loading">
-      {show && <Logo className="size-8 animate-pulse" />}
+      {show && <DotMark className="dot-pulse h-9" />}
     </div>
   );
 }
@@ -135,6 +135,7 @@ function App() {
       <Route path="/admin/usage" element={<Guard admin><UsagePage /></Guard>} />
       <Route path="/admin/failovers" element={<Guard admin><AdminFailovers /></Guard>} />
       <Route path="/admin/users" element={<Guard admin><AdminUsers /></Guard>} />
+      <Route path="/admin/requests" element={<Guard admin><AdminRequests /></Guard>} />
       <Route path="/admin/orgs" element={<Guard admin><AdminOrgs /></Guard>} />
       <Route path="*" element={<NotFound />} />
     </Routes>

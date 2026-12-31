@@ -21,6 +21,26 @@ export function peekNext(): string | null {
   }
 }
 
+// The organization someone set out to create (/signup?org=…), kept through
+// Google's and GitHub's pages, which bring back only who they are.
+const ORG = "meshly-new-org";
+
+export function rememberOrg(name: string) {
+  try {
+    sessionStorage.setItem(ORG, name);
+  } catch {
+    // no storage: they choose it again on the next step
+  }
+}
+
+export function peekOrg(): string | null {
+  try {
+    return sessionStorage.getItem(ORG);
+  } catch {
+    return null;
+  }
+}
+
 export function clearNext() {
   try {
     sessionStorage.removeItem(KEY);

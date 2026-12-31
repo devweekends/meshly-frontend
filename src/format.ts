@@ -5,7 +5,8 @@ export const credits = (c: number) => (Math.abs(c) >= 100 ? Math.round(c).toLoca
 export function ago(ms?: number) {
   if (!ms) return "never";
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 60) return `${s}s ago`;
+  if (s < 5) return "just now";
+  if (s < 60) return `${s} s ago`;
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} d ago`;
@@ -24,16 +25,16 @@ export function dur(ms: number) {
 // secs: a duration given in seconds, as people read it ("5.9 s", "10 min", "1 h 19 min").
 export const secs = (s: number) => (s < 60 ? `${s.toFixed(1)} s` : dur(s * 1000));
 
-export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "—");
+export const when = (ms?: number) => (ms ? new Date(ms).toLocaleString() : "-");
 // build is an image digest as people read it: its first 12 hex digits.
 export const build = (digest?: string) => (digest ? digest.replace(/^sha256:/, "").slice(0, 12) : "");
 
 // stamp: a short date and time for tables ("Oct 29, 14:05").
 export const stamp = (ms?: number) =>
-  ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+  ms ? new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "-";
 
 // day: a date without the time ("Oct 29, 2026").
-export const day = (ms?: number) => (ms ? new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "—");
+export const day = (ms?: number) => (ms ? new Date(ms).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "-");
 
 // signed: a credit amount with its sign, so direction never rests on colour.
 export const signed = (c: number) => (c > 0 ? "+" : c < 0 ? "−" : "") + credits(Math.abs(c));

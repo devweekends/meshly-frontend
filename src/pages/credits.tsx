@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { CopyField } from "../components/ui/copy";
+import { Figure } from "../components/dots";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { StatusBadge, Tag } from "../components/ui/status";
@@ -49,7 +50,7 @@ export function CreditsPage() {
       <Card className="grid overflow-hidden sm:grid-cols-[1.4fr_1fr_1fr]">
         <div className="flex flex-col gap-2 p-6">
           <span className="text-sm text-fg-3">Balance</span>
-          {d ? <span className={cn("font-display text-4xl font-semibold tracking-[-0.045em]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</span> : <Skeleton className="h-10 w-32" />}
+          {d ? <Figure className={cn("text-[52px] leading-[48px]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</Figure> : <Skeleton className="h-10 w-32" />}
           <span className="text-sm text-fg-3">
             {!d ? "credits"
               : run.out ? "credits · used up"
@@ -146,7 +147,7 @@ function BuyCredits() {
     <>
       {!d.packs.length || !d.methods.length ? (
         <Card>
-          <CardHeader title="Add credits" description="Buying credits isn't set up on this server yet. Share a machine to earn them, or ask the platform's admin." />
+          <CardHeader title="Add credits" description="Buying credits isn't set up on this server yet. Share a machine to earn them, or ask the platform's admin." className="pb-5" />
         </Card>
       ) : (
         <Card>
@@ -159,7 +160,7 @@ function BuyCredits() {
             {d.packs.map((p) => (
               <button key={p.id} type="button" disabled={!!busy || (how === "bank" && waiting.length >= 3)} onClick={() => buy(p)}
                 className="press flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-4 text-left hover:border-border-strong disabled:opacity-60">
-                <span className="font-display text-2xl font-semibold tracking-[-0.035em]">{credits(p.credits)}</span>
+                <Figure className="text-3xl">{credits(p.credits)}</Figure>
                 <span className="text-sm text-fg-3">credits</span>
                 <span className="mt-2 flex items-center gap-2 text-base font-medium text-fg">{busy === p.id && <Spinner />}{p.label}</span>
               </button>
@@ -182,7 +183,7 @@ function BuyCredits() {
                     <Td className="whitespace-nowrap">{p.amount}</Td>
                     <Td className="text-fg-2">{methodName(p.method)}</Td>
                     <Td><StatusBadge s={p.state} label={paymentStateName[p.state]} /></Td>
-                    <Td className="font-mono text-[12px] text-fg-2">{p.receipt ?? ""}</Td>
+                    <Td className="font-mono text-xs text-fg-2">{p.receipt ?? ""}</Td>
                   </Tr>
                 ))}
               </tbody>
@@ -255,7 +256,7 @@ function Flow({ label, value, sub, icon }: { label: string; value?: number; sub?
   return (
     <div className="flex flex-col justify-end gap-2 border-t border-border p-6 sm:border-l sm:border-t-0">
       <span className="flex items-center gap-1.5 text-sm text-fg-3 [&_svg]:size-4">{icon}{label}</span>
-      {value == null ? <Skeleton className="h-7 w-20" /> : <span className="font-display text-2xl font-semibold tracking-[-0.035em]">{credits(value)}</span>}
+      {value == null ? <Skeleton className="h-7 w-20" /> : <Figure className="text-3xl">{credits(value)}</Figure>}
       {sub && <span className="text-sm text-fg-3">{sub}</span>}
     </div>
   );

@@ -28,7 +28,7 @@ export function CopyField({ text, label = "Copy", className, prompt }: { text: s
   const { copied, copy } = useCopy();
   return (
     <div className={cn("group flex items-start gap-2 rounded-lg border border-border bg-surface-2/70 py-1.5 pl-3.5 pr-1.5", className)}>
-      <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] py-1 font-mono text-[12.5px] leading-5 text-fg">
+      <code className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] py-1 font-mono text-xs leading-5 text-fg">
         {prompt && <span className="select-none text-fg-4">$ </span>}
         {text}
       </code>

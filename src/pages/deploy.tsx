@@ -21,7 +21,9 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { runway } from "../lib/credits";
-import { cn, gradientFor, parseEnv, publicName } from "../lib/utils";
+import { appArt, DotArt, DotMeter, Figure } from "../components/dots";
+import { Handover } from "../components/handover";
+import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 import { Domains } from "./domains";
 
@@ -57,7 +59,7 @@ function machinesWithRoom(p: Pool | null | undefined, spec: { cpu_milli: number;
   return size === "custom" ? undefined : Math.min(p.machines, p.fits[size] ?? 0); // an older server
 }
 
-const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
+export const liveCopy = (c: { state: string }) => ["running", "starting", "assigned"].includes(c.state);
 const modeLabel = (d: Pick<Deployment, "mode" | "replicas">) => (modeText[d.mode]?.[0] ?? d.mode) + (d.mode === "active" ? ` × ${d.replicas}` : "");
 
 // --- overview: the cloud's free capacity and your apps
@@ -150,7 +152,7 @@ export function DeployHome() {
           <BrandFrame>
           <Card>
             <EmptyState
-              icon={<Boxes />}
+              art={<DotArt rows={appArt} className="h-24" />}
               title="Deploy your first app"
               description={me?.builds ? "Deploy a container image or a GitHub repository. It gets a public address as soon as it starts." : "Deploy any container image. It gets a public address as soon as it starts."}
               action={
@@ -221,9 +223,7 @@ function MemBar({ free, total }: { free: number; total: number }) {
   return (
     <span className="flex flex-col gap-1.5 text-xs text-fg-3">
       <span>{Math.round(used)}% of {mem(total)} in use</span>
-      <span className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
-        <span className="block h-full rounded-full bg-accent" style={{ width: `${used}%` }} />
-      </span>
+      <DotMeter value={used / 100} />
     </span>
   );
 }
@@ -246,12 +246,11 @@ function CardGridSkeleton({ list }: { list?: boolean }) {
   );
 }
 
-// AppAvatar: an app's first letter on its own gradient.
+// AppAvatar: an app's first letter on a quiet tile.
 export function AppAvatar({ name, className }: { name: string; className?: string }) {
   return (
     <span
-      className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold uppercase text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15),0_1px_2px_rgb(0_0_0/0.15)]", className)}
-      style={{ background: gradientFor(name) }}
+      className={cn("flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-sm font-medium uppercase text-fg-2", className)}
       aria-hidden
     >
       {name.replace(/[^a-z0-9]/gi, "").charAt(0) || "?"}
@@ -304,14 +303,14 @@ function AppCard({ d }: { d: Deployment }) {
           ) : (
             <span className="flex min-w-0 items-center gap-2 text-fg-2">
               <Container className="size-3.5 shrink-0 text-fg-3" aria-hidden />
-              <span className="truncate font-mono text-[12.5px]">{d.image}</span>
+              <span className="truncate font-mono text-xs">{d.image}</span>
             </span>
           )}
           {d.build ? (
             <span className="flex min-w-0 items-center gap-2 text-fg-3">
               <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">
-                <span className="font-mono text-[12px] text-fg-2">{d.build.commit.slice(0, 7)}</span>
+                <span className="font-mono text-xs text-fg-2">{d.build.commit.slice(0, 7)}</span>
                 {d.source?.branch && <> on <span className="text-fg-2">{d.source.branch}</span></>}
                 {" · "}{d.build.status === "building" ? "building now" : d.build.status === "queued" ? "queued" : ago(d.build.finished ?? d.build.created)}
               </span>
@@ -366,7 +365,7 @@ function StarterCards() {
               <ArrowRight className="size-4 text-fg-4 transition-colors group-hover:text-fg-2" aria-hidden />
             </span>
             <span className="text-sm text-fg-3">{x.description}</span>
-            <span className="mt-auto truncate font-mono text-[11.5px] text-fg-4">{x.image.replace("docker.io/", "")}</span>
+            <span className="mt-auto truncate font-mono text-xs text-fg-4">{x.image.replace("docker.io/", "")}</span>
           </Link>
         ))}
       </div>
@@ -392,7 +391,7 @@ function LaunchProgress({ d }: { d: Deployment }) {
           <Button size="sm" variant="ghost" onClick={() => setJustLive(false)}>Dismiss</Button>
         </div>
       }>
-        {d.url ? <>Anyone can open it at <span className="font-mono text-[12.5px]">{d.url.replace(/^https?:\/\//, "")}</span>.</> : "Its first copy started."}
+        {d.url ? <>Anyone can open it at <span className="font-mono text-xs">{d.url.replace(/^https?:\/\//, "")}</span>.</> : "Its first copy started."}
       </Notice>
     );
   const on = ["building", "waiting", "starting", "retrying"].includes(d.status);
@@ -424,10 +423,10 @@ function LaunchProgress({ d }: { d: Deployment }) {
                   done && "border-accent bg-accent text-primary-fg",
                   current && (d.status === "retrying" ? "border-warn text-warn-fg" : "border-accent text-accent"),
                   !done && !current && "border-border-strong text-fg-4")}>
-                  {done ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> : current ? <span className="size-2 animate-pulse rounded-full bg-current motion-reduce:animate-none" aria-hidden /> : i + 1}
+                  {done ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> : current ? <span className="dot-pulse size-2 rounded-full bg-current" aria-hidden /> : i + 1}
                 </span>
                 <span className={cn("truncate text-sm", current ? "font-medium text-fg" : done ? "text-fg-2" : "text-fg-3")}>{label}</span>
-                {i < steps.length - 1 && <span className={cn("h-px min-w-4 flex-1", done ? "bg-accent" : "bg-border")} aria-hidden />}
+                {i < steps.length - 1 && <span className="dots-x min-w-4 flex-1" style={{ ["--line" as string]: done ? "var(--accent)" : "var(--dot)" }} aria-hidden />}
               </li>
             );
           })}
@@ -438,11 +437,10 @@ function LaunchProgress({ d }: { d: Deployment }) {
   );
 }
 
-export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: boolean }) {
+export function DeploymentTable({ deps }: { deps: Deployment[] }) {
   const nav = useNavigate();
-  const { me, cloud } = useSession();
+  const { me } = useSession();
   const paid = !inOrg(me?.user); // nobody pays inside an organization
-  const showCloud = !!me?.user.is_admin && cloud === "all"; // one cloud: the column would repeat itself
   return (
     <Table>
       <thead>
@@ -452,8 +450,6 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
           <Th className="hidden @[920px]:table-cell">Reliability</Th>
           <Th>Size</Th>
           <Th className="hidden @[560px]:table-cell">Running on</Th>
-          {owner && <Th className="hidden @[700px]:table-cell">Owner</Th>}
-          {showCloud && <Th className="hidden @[820px]:table-cell">Cloud</Th>}
           {paid && <Th num>Credits</Th>}
         </tr>
       </thead>
@@ -474,8 +470,6 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
               <Td className="hidden whitespace-nowrap text-fg-2 @[920px]:table-cell">{modeLabel(d)}</Td>
               <Td><Cell2 top={<span className="capitalize">{d.size || "custom"}</span>} sub={`${cores(d.cpu_milli)} core · ${mem(d.mem_mb)}`} /></Td>
               <Td className="hidden @[560px]:table-cell"><RunningOn copies={copies} /></Td>
-              {owner && <Td className="hidden text-fg-2 @[700px]:table-cell">{d.owner}</Td>}
-              {showCloud && <Td className="hidden text-fg-2 @[820px]:table-cell">{d.org_name || "Community"}</Td>}
               {paid && <Td num>{credits(d.credits)}</Td>}
             </Tr>
           );
@@ -487,8 +481,8 @@ export function DeploymentTable({ deps, owner }: { deps: Deployment[]; owner?: b
 
 // RunningOn: the first machine an app runs on, and how many more, so every
 // row stays one line tall. The rest are in the tooltip.
-function RunningOn({ copies }: { copies: Deployment["copies"] }) {
-  if (!copies.length) return <span className="text-fg-4">—</span>;
+export function RunningOn({ copies }: { copies: Deployment["copies"] }) {
+  if (!copies.length) return <span className="text-fg-4">-</span>;
   const [first, ...rest] = copies;
   const tag = (c: Deployment["copies"][number]) => (
     <Tag className="gap-1.5">
@@ -601,23 +595,23 @@ function SecretsEditor({ rows, onChange, toOrg, cloudName, egress, children }: {
             </div>
           )}
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Input aria-label={`Secret ${i + 1} name`} placeholder="NAME" className="font-mono text-[13px] sm:flex-[2]" value={r.name} spellCheck={false} autoComplete="off"
+            <Input aria-label={`Secret ${i + 1} name`} placeholder="NAME" className="font-mono text-sm sm:flex-[2]" value={r.name} spellCheck={false} autoComplete="off"
               onChange={(e) => set(i, { name: e.target.value })} />
-            <Input aria-label={`Secret ${i + 1} value`} type="password" placeholder="value" className="font-mono text-[13px] sm:flex-[3]" value={r.value} spellCheck={false} autoComplete="new-password"
+            <Input aria-label={`Secret ${i + 1} value`} type="password" placeholder="value" className="font-mono text-sm sm:flex-[3]" value={r.value} spellCheck={false} autoComplete="new-password"
               onChange={(e) => set(i, { value: e.target.value })} />
           </div>
           {r.api && (
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="API host" htmlFor={`secret-host-${i}`} hint="The only place this key is ever sent." className="sm:col-span-3">
-                <Input id={`secret-host-${i}`} placeholder="api.openai.com" className="font-mono text-[13px]" value={r.host} spellCheck={false} autoComplete="off"
+                <Input id={`secret-host-${i}`} placeholder="api.openai.com" className="font-mono text-sm" value={r.host} spellCheck={false} autoComplete="off"
                   onChange={(e) => set(i, { host: e.target.value })} />
               </Field>
               <Field label="Address variable" optional htmlFor={`secret-urlenv-${i}`} hint="Set to the API's address, for SDKs that read one." className="sm:col-span-2">
-                <Input id={`secret-urlenv-${i}`} placeholder="OPENAI_BASE_URL" className="font-mono text-[13px]" value={r.urlEnv} spellCheck={false} autoComplete="off"
+                <Input id={`secret-urlenv-${i}`} placeholder="OPENAI_BASE_URL" className="font-mono text-sm" value={r.urlEnv} spellCheck={false} autoComplete="off"
                   onChange={(e) => set(i, { urlEnv: e.target.value })} />
               </Field>
               <Field label="Path" optional htmlFor={`secret-urlpath-${i}`}>
-                <Input id={`secret-urlpath-${i}`} placeholder="/v1" className="font-mono text-[13px]" value={r.urlPath} spellCheck={false} autoComplete="off"
+                <Input id={`secret-urlpath-${i}`} placeholder="/v1" className="font-mono text-sm" value={r.urlPath} spellCheck={false} autoComplete="off"
                   onChange={(e) => set(i, { urlPath: e.target.value })} />
               </Field>
             </div>
@@ -843,7 +837,7 @@ export function DeployNew() {
 
   const validate = (s: number) => {
     if (s === 1) {
-      if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1–30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
+      if (!/^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$/.test(name)) return "Name: 1 to 30 lowercase letters, digits or dashes, starting with a letter. It becomes the app's address.";
       if (github && !/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(\.git)?\/?$/.test(repo.trim())) return "Enter a GitHub repository, e.g. https://github.com/you/app";
       if (!github && !image.trim()) return "Enter an image, e.g. docker.io/library/nginx:1.27";
       if (cantRun) return "Pick an image built for x86 (amd64): this one can't run on our machines.";
@@ -958,14 +952,14 @@ export function DeployNew() {
                     <>
                       {imported && <Notice>Found by reading the repository: {imported.framework}{imported.folder ? `, in ${imported.folder}/` : ""}. Change anything that looks wrong.</Notice>}
                       <Field label="Repository" htmlFor="repo" hint="A GitHub repository: public, or private once you have connected GitHub on the import page. Its Dockerfile is used if it has one; otherwise the language and framework are worked out for you.">
-                        <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
+                        <Input id="repo" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="https://github.com/you/app" className="font-mono text-sm" autoFocus autoComplete="off" spellCheck={false} />
                       </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Branch" htmlFor="branch" hint="Empty: the repository's default branch.">
-                          <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                          <Input id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className="font-mono text-sm" autoComplete="off" spellCheck={false} />
                         </Field>
                         <Field label="Folder" htmlFor="folder" hint="Only when the app is in a subfolder.">
-                          <Input id="folder" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="apps/web" className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                          <Input id="folder" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="apps/web" className="font-mono text-sm" autoComplete="off" spellCheck={false} />
                         </Field>
                       </div>
                       <details className="rounded-lg border border-border px-4 py-3" open={!!(buildCmd || startCmd)}>
@@ -973,10 +967,10 @@ export function DeployNew() {
                         <p className="mt-2 text-sm text-fg-3">Only when the ones worked out are wrong. A Dockerfile has its own.</p>
                         <div className="mt-3 grid gap-4 sm:grid-cols-2">
                           <Field label="Build command" htmlFor="build-cmd">
-                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder={imported ? imported.build : "npm run build"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="build-cmd" value={buildCmd} onChange={(e) => setBuildCmd(e.target.value)} placeholder={imported ? imported.build : "npm run build"} className="font-mono text-sm" autoComplete="off" spellCheck={false} />
                           </Field>
                           <Field label="Start command" htmlFor="start-cmd">
-                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder={imported ? imported.start : "node dist/main.js"} className="font-mono text-[13px]" autoComplete="off" spellCheck={false} />
+                            <Input id="start-cmd" value={startCmd} onChange={(e) => setStartCmd(e.target.value)} placeholder={imported ? imported.start : "node dist/main.js"} className="font-mono text-sm" autoComplete="off" spellCheck={false} />
                           </Field>
                         </div>
                       </details>
@@ -984,7 +978,7 @@ export function DeployNew() {
                   ) : (
                     <>
                       <Field label="Container image" htmlFor="image" hint="Any public image built for x86 (amd64), e.g. docker.io/library/nginx:1.27 or ghcr.io/you/api:v2">
-                        <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-[13px]" autoFocus autoComplete="off" spellCheck={false} />
+                        <Input id="image" value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/traefik/whoami:v1.10" className="font-mono text-sm" autoFocus autoComplete="off" spellCheck={false} />
                       </Field>
                       {!image.trim() && (
                         <div className="-mt-3 flex flex-wrap items-center gap-2 text-sm text-fg-3">
@@ -998,7 +992,7 @@ export function DeployNew() {
                       {inspected?.image === wanted && !inspected.checked && inspected.note && <Notice>{inspected.note}</Notice>}
                     </>
                   )}
-                  <Field label="Name" htmlFor="name" hint={<>{!nameTyped.current && name ? "Filled in from the " + (github ? "repository" : "image") + ". " : ""}Becomes the address: <span className="font-mono text-[12.5px] text-fg-2">{url}</span></>}>
+                  <Field label="Name" htmlFor="name" hint={<>{!nameTyped.current && name ? "Filled in from the " + (github ? "repository" : "image") + ". " : ""}Becomes the address: <span className="font-mono text-xs text-fg-2">{url}</span></>}>
                     <Input id="name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="my-api" autoComplete="off" spellCheck={false} />
                   </Field>
                   <Field label="Port" htmlFor="port" hint={portHint}>
@@ -1090,10 +1084,10 @@ export function DeployNew() {
                   <div className="flex flex-col gap-2">
                     {env.map(([k, v], i) => (
                       <div className="flex items-center gap-2" key={i}>
-                        <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-[13px]" value={k} spellCheck={false} autoComplete="off"
+                        <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-sm" value={k} spellCheck={false} autoComplete="off"
                           onPaste={(e) => pasteEnv(i, e.clipboardData.getData("text")) && e.preventDefault()}
                           onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
-                        <Input aria-label={`Variable ${i + 1} value`} placeholder="value" className="flex-[3] font-mono text-[13px]" value={v} spellCheck={false} autoComplete="off"
+                        <Input aria-label={`Variable ${i + 1} value`} placeholder="value" className="flex-[3] font-mono text-sm" value={v} spellCheck={false} autoComplete="off"
                           onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
                         <Button variant="ghost" size="icon" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label={`Remove variable ${i + 1}`}>
                           <X />
@@ -1116,21 +1110,21 @@ export function DeployNew() {
                 <Details
                   items={[
                     ["Name", name],
-                    ["Address", <span className="font-mono text-[12.5px]">{url}</span>],
+                    ["Address", <span className="font-mono text-xs">{url}</span>],
                     (github
-                      ? ["Source", <span className="font-mono text-[12.5px] [overflow-wrap:anywhere]">{[repo.trim(), branch.trim(), folder.trim()].filter(Boolean).join(" · ")}</span>]
-                      : ["Image", <span className="font-mono text-[12.5px]">{image}</span>]) as [string, ReactNode],
-                    ...(github && (buildCmd || startCmd) ? [["Commands", <span className="font-mono text-[12.5px]">{[buildCmd && `build: ${buildCmd}`, startCmd && `start: ${startCmd}`].filter(Boolean).join(" · ")}</span>] as [string, ReactNode]] : []),
+                      ? ["Source", <span className="font-mono text-xs [overflow-wrap:anywhere]">{[repo.trim(), branch.trim(), folder.trim()].filter(Boolean).join(" · ")}</span>]
+                      : ["Image", <span className="font-mono text-xs">{image}</span>]) as [string, ReactNode],
+                    ...(github && (buildCmd || startCmd) ? [["Commands", <span className="font-mono text-xs">{[buildCmd && `build: ${buildCmd}`, startCmd && `start: ${startCmd}`].filter(Boolean).join(" · ")}</span>] as [string, ReactNode]] : []),
                     ["Port", appPort],
                     ["Size", sizeLabel],
                     ["Reliability", modeLabel({ mode, replicas })],
                     ["Health check", healthLabel(health, appPort)],
-                    ["Environment", Object.keys(envObj).length ? <span className="font-mono text-[12.5px]">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
+                    ["Environment", Object.keys(envObj).length ? <span className="font-mono text-xs">{Object.keys(envObj).join(", ")}</span> : <span className="text-fg-3">None</span>],
                     ["Secrets", usedSecrets.length ? (
                       <div className="flex flex-col gap-1">
                         {usedSecrets.map((r) => (
                           <div key={r.name} className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[12.5px]">{r.name.trim()}</span>
+                            <span className="font-mono text-xs">{r.name.trim()}</span>
                             <Tag>{toOrg ? secretWhere.container : r.api ? secretWhere["control-plane"] : secretWhere.visible}</Tag>
                           </div>
                         ))}
@@ -1168,8 +1162,8 @@ export function DeployNew() {
           <CardHeader title="Summary" />
           <CardBody className="flex flex-col gap-4 pt-4">
             <dl className="flex flex-col gap-3 text-sm">
-              <SummaryRow stack k="Address" v={<span className="font-mono text-[12px] [overflow-wrap:anywhere]">{url.replace(/^https?:\/\//, "")}</span>} />
-              <SummaryRow stack k={github ? "Source" : "Image"} v={(github ? repo : image) ? <span className="font-mono text-[12px] [overflow-wrap:anywhere]">{github ? repo : image}</span> : <span className="text-fg-4">Not set</span>} />
+              <SummaryRow stack k="Address" v={<span className="font-mono text-xs [overflow-wrap:anywhere]">{url.replace(/^https?:\/\//, "")}</span>} />
+              <SummaryRow stack k={github ? "Source" : "Image"} v={(github ? repo : image) ? <span className="font-mono text-xs [overflow-wrap:anywhere]">{github ? repo : image}</span> : <span className="text-fg-4">Not set</span>} />
               <SummaryRow k="Size" v={sizeLabel} />
               <SummaryRow k="Reliability" v={modeLabel({ mode, replicas })} />
               <SummaryRow k="Variables" v={Object.keys(envObj).length || <span className="text-fg-4">None</span>} />
@@ -1182,7 +1176,7 @@ export function DeployNew() {
                 <>
                   <div className="text-sm text-fg-3">Estimated cost</div>
                   <div className="mt-1 flex items-baseline gap-1.5">
-                    <span className="font-display text-3xl font-semibold tracking-[-0.04em]">{cost}</span>
+                    <Figure className="text-4xl">{cost}</Figure>
                     <span className="text-sm text-fg-3">credits / hour</span>
                   </div>
                   <p className="mt-2 text-xs text-fg-3">
@@ -1242,7 +1236,7 @@ function PortCheck({ d, onChanged }: { d: Deployment; onChanged: () => void }) {
     return (
       <Notice tone="warn" title={`The app listens on port ${d.port} only inside its container`}>
         It is bound to 127.0.0.1, so nothing from outside the container reaches it and visitors get 502 Bad Gateway. Make it listen on 0.0.0.0
-        (for example <span className="font-mono text-[12.5px]">--host 0.0.0.0</span>, or <span className="font-mono text-[12.5px]">HOST=0.0.0.0</span>), then redeploy.
+        (for example <span className="font-mono text-xs">--host 0.0.0.0</span>, or <span className="font-mono text-xs">HOST=0.0.0.0</span>), then redeploy.
       </Notice>
     );
   if (!outside.length) return null;
@@ -1308,16 +1302,16 @@ export function DeploymentPage() {
           <>
             {d.url && (
               <span className="flex items-center gap-0.5">
-                <a href={d.url} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">{d.url.replace(/^https?:\/\//, "")}</a>
+                <a href={d.url} target="_blank" rel="noreferrer" className="link font-mono text-xs">{d.url.replace(/^https?:\/\//, "")}</a>
                 <InlineCopy text={d.url} label="Copy address" />
               </span>
             )}
             {d.source ? (
-              <a href={d.source.repo} target="_blank" rel="noreferrer" className="link font-mono text-[12.5px]">
+              <a href={d.source.repo} target="_blank" rel="noreferrer" className="link font-mono text-xs">
                 {d.source.repo.replace("https://github.com/", "")}{d.source.branch && ` · ${d.source.branch}`}{d.source.folder && ` · ${d.source.folder}`}
                 {d.source.private && " · private"}
               </a>
-            ) : <span className="font-mono text-[12.5px]">{d.image}</span>}
+            ) : <span className="font-mono text-xs">{d.image}</span>}
             <span>Created {ago(d.created)}</span>
           </>
         }
@@ -1379,7 +1373,7 @@ function healthProblem(h: HealthCheck) {
 const healthBody = (h: HealthCheck) => ({ ...h, path: h.type === "http" ? h.path : undefined });
 
 function healthLabel(h: HealthCheck | undefined, port?: number | string) {
-  if (!h) return "—";
+  if (!h) return "-";
   const what = h.type === "http" ? `GET ${h.path}` : `TCP port ${port ?? ""}`.trim();
   return `${what} · every ${h.interval_s} s · restart after ${h.failures} failures`;
 }
@@ -1403,7 +1397,7 @@ function HealthEditor({ value: h, onChange, port }: { value: HealthCheck; onChan
         options={[["tcp", `TCP: port ${port} accepts connections`], ["http", "HTTP: a path answers 2xx or 3xx"]]} />
       {h.type === "http" && (
         <Field label="Path" htmlFor="hc-path" hint="Requested on the app's port, e.g. /healthz. Any 2xx or 3xx passes; 4xx, 5xx or no answer fails.">
-          <Input id="hc-path" value={h.path ?? ""} onChange={(e) => set({ path: e.target.value })} className="max-w-72 font-mono text-[13px]" spellCheck={false} autoComplete="off" />
+          <Input id="hc-path" value={h.path ?? ""} onChange={(e) => set({ path: e.target.value })} className="max-w-72 font-mono text-sm" spellCheck={false} autoComplete="off" />
         </Field>
       )}
       <div className="grid gap-4 rounded-lg border border-border bg-surface-2/50 p-4 sm:grid-cols-2">
@@ -1418,7 +1412,7 @@ function HealthEditor({ value: h, onChange, port }: { value: HealthCheck; onChan
 
 // CopyHealth: what the agent's checks say about one copy, with the last failure.
 function CopyHealth({ c }: { c: Deployment["copies"][number] }) {
-  if (!c.health) return <span className="text-fg-4">—</span>;
+  if (!c.health) return <span className="text-fg-4">-</span>;
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge s={c.health} />
@@ -1466,16 +1460,16 @@ function Overview({ d }: { d: Deployment }) {
                 <tbody>
                   {rows.map((c, i) => (
                     <Tr key={c.id} className={cn(i === current.length && current.length > 0 && "border-t-2 border-border")}>
-                      <Td className="font-mono text-[12px] text-fg-2">{c.id}</Td>
+                      <Td className="whitespace-nowrap font-mono text-xs text-fg-2">{c.id}</Td>
                       <Td>{liveCopy(c) ? <StatusBadge s={c.role} /> : <span className="text-xs text-fg-4">was {c.role}</span>}</Td>
-                      <Td className="font-medium">{c.machine}</Td>
+                      <Td className="whitespace-nowrap font-medium">{c.machine}</Td>
                       <Td className="hidden md:table-cell">
                         {c.digest ? (
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-fg-2" title={c.digest}>
+                          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-fg-2" title={c.digest}>
                             {build(c.digest)}
                             {d.rollout && c.current && liveCopy(c) && <Tag>new</Tag>}
                           </span>
-                        ) : <span className="text-fg-4">—</span>}
+                        ) : <span className="text-fg-4">-</span>}
                       </Td>
                       <Td>
                         <div className="flex flex-col items-start gap-1">
@@ -1484,8 +1478,8 @@ function Overview({ d }: { d: Deployment }) {
                         </div>
                       </Td>
                       <Td><CopyHealth c={c} /></Td>
-                      <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">—</span>}</Td>
-                      <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "—"}</Td>
+                      <Td className="text-fg-2">{c.tunnel ? <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-ok" aria-hidden />Serving</span> : c.role === "standby" && c.state === "running" ? "Warm, waiting" : <span className="text-fg-4">-</span>}</Td>
+                      <Td className="whitespace-nowrap text-fg-3">{c.started ? ago(c.started) : "-"}</Td>
                     </Tr>
                   ))}
                 </tbody>
@@ -1536,19 +1530,19 @@ function DeploymentRail({ d }: { d: Deployment }) {
               {d.build && (
                 <span className="flex min-w-0 items-center gap-2 text-fg-3">
                   <GitCommitHorizontal className="size-4 shrink-0" aria-hidden />
-                  <span className="truncate"><span className="font-mono text-[12px] text-fg-2">{d.build.commit.slice(0, 7)}</span>{d.source.branch && ` on ${d.source.branch}`}</span>
+                  <span className="truncate"><span className="font-mono text-xs text-fg-2">{d.build.commit.slice(0, 7)}</span>{d.source.branch && ` on ${d.source.branch}`}</span>
                 </span>
               )}
             </>
           ) : (
             <span className="flex min-w-0 items-center gap-2">
               <Container className="size-4 shrink-0 text-fg-3" aria-hidden />
-              <span className="truncate font-mono text-[12.5px] text-fg">{d.image}</span>
+              <span className="truncate font-mono text-xs text-fg">{d.image}</span>
             </span>
           )}
           <span className="flex items-center gap-2 text-fg-3">
             <span className="text-xs">Build</span>
-            {d.digest ? <span className="font-mono text-[12px] text-fg-2" title={d.digest}>{build(d.digest)}</span> : d.build ? <StatusBadge s={d.build.status} /> : <span className="text-xs">image as pulled</span>}
+            {d.digest ? <span className="font-mono text-xs text-fg-2" title={d.digest}>{build(d.digest)}</span> : d.build ? <StatusBadge s={d.build.status} /> : <span className="text-xs">image as pulled</span>}
           </span>
         </div>
       </RailCard>
@@ -1624,7 +1618,7 @@ function Metrics({ d }: { d: Deployment }) {
           <Stats>
             <Stat label="Requests" value={Math.round(total).toLocaleString()} hint={`in the last ${windows.find(([k]) => k === minutes)?.[1]}`} />
             <Stat label="Failed" value={Math.round(failed).toLocaleString()} hint={`${Math.round((failed / total) * 1000) / 10}% of requests: 5xx, or no answer`} />
-            <Stat label="Average answer" value={avg ? ms(avg) : "—"} hint="time to the first line, on its machine" />
+            <Stat label="Average answer" value={avg ? ms(avg) : "-"} hint="time to the first line, on its machine" />
           </Stats>
           <div className="grid gap-6 xl:grid-cols-2">
             <Card>
@@ -1729,10 +1723,7 @@ function LiveLogs({ name }: { name: string }) {
         <Button variant="secondary" onClick={save} disabled={!shown.length}><Download />Download</Button>
       </div>
       <div className="flex items-center gap-2 text-sm text-fg-3">
-        <span className="relative flex size-2" aria-hidden>
-          <span className="absolute inset-0 animate-ping rounded-full bg-ok opacity-60 motion-reduce:hidden" />
-          <span className="relative size-2 rounded-full bg-ok" />
-        </span>
+        <span className="dot-pulse size-2 rounded-full bg-ok" aria-hidden />
         Live while this view is open: each copy's latest lines, new ones every few seconds.
         {chosen === "running" && earlier > 0 && ` ${earlier} earlier ${earlier === 1 ? "copy's" : "copies'"} last lines are in the list above.`}
       </div>
@@ -1765,7 +1756,7 @@ function LogView({ l, find = "" }: { l: LogBlock; find?: string }) {
         <span className="text-sm font-medium">{l.machine}</span>
         {l.role && <StatusBadge s={l.role} />}
         <StatusBadge s={l.state} />
-        <span className="ml-auto font-mono text-[11.5px] text-fg-3">{l.instance}</span>
+        <span className="ml-auto font-mono text-xs text-fg-3">{l.instance}</span>
       </div>
       <pre
         ref={ref}
@@ -1773,7 +1764,7 @@ function LogView({ l, find = "" }: { l: LogBlock; find?: string }) {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
-        className="max-h-[440px] min-h-24 overflow-auto whitespace-pre-wrap break-words bg-surface-2/50 px-4 py-3 font-mono text-[12px] leading-5 text-fg-2"
+        className="max-h-[440px] min-h-24 overflow-auto whitespace-pre-wrap break-words bg-surface-2/50 px-4 py-3 font-mono text-xs leading-5 text-fg-2"
         tabIndex={0}
         aria-label={`Logs from ${l.machine}`}
       >
@@ -1785,7 +1776,7 @@ function LogView({ l, find = "" }: { l: LogBlock; find?: string }) {
 
 // took: how long a build ran, in plain words.
 const took = (b: Build) => {
-  if (!b.started) return "—";
+  if (!b.started) return "-";
   const s = Math.round(((b.finished || Date.now()) - b.started) / 1000);
   return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
 };
@@ -1824,17 +1815,17 @@ function Builds({ d }: { d: Deployment }) {
               <tbody>
                 {bs.map((b) => (
                   <Tr key={b.id} className={cn(b.id === shown && "bg-surface-2/60")}>
-                    <Td className="font-mono text-[12px] text-fg-2">{b.id}</Td>
-                    <Td><a href={`${src.repo}/commit/${b.commit}`} target="_blank" rel="noreferrer" className="link font-mono text-[12px]">{b.commit.slice(0, 7)}</a></Td>
+                    <Td className="font-mono text-xs text-fg-2">{b.id}</Td>
+                    <Td><a href={`${src.repo}/commit/${b.commit}`} target="_blank" rel="noreferrer" className="link font-mono text-xs">{b.commit.slice(0, 7)}</a></Td>
                     <Td>
                       <div className="flex flex-col items-start gap-1">
                         <span className="flex items-center gap-1.5"><StatusBadge s={b.status} />{b.current && <Tag>running</Tag>}</span>
                         {b.error && <span className="max-w-80 text-xs text-bad-fg">{b.error}</span>}
                       </div>
                     </Td>
-                    <Td className="hidden whitespace-nowrap text-fg-3 md:table-cell">{b.started ? ago(b.started) : "—"}</Td>
+                    <Td className="hidden whitespace-nowrap text-fg-3 md:table-cell">{b.started ? ago(b.started) : "-"}</Td>
                     <Td className="hidden whitespace-nowrap text-fg-3 tnum md:table-cell">{took(b)}</Td>
-                    <Td className="hidden whitespace-nowrap text-fg-3 tnum lg:table-cell">{b.size_mb ? `${b.size_mb} MB` : "—"}</Td>
+                    <Td className="hidden whitespace-nowrap text-fg-3 tnum lg:table-cell">{b.size_mb ? `${b.size_mb} MB` : "-"}</Td>
                     <Td>
                       <div className="flex justify-end gap-2">
                         <Button variant="ghost" size="sm" onClick={() => setOpen(b.id)} aria-pressed={b.id === shown}>Log</Button>
@@ -1921,7 +1912,7 @@ function LogHistory({ name, copies: all }: { name: string; copies: Deployment["c
               {q && <> containing “{q}”</>} from {copies} {copies === 1 ? "copy" : "copies"}
               {full && ". Narrow the window or search to see others."}
             </div>
-            <div role="log" tabIndex={0} aria-label="Log history" className="max-h-[560px] overflow-auto bg-surface-2/50 py-2 font-mono text-[12px] leading-5">
+            <div role="log" tabIndex={0} aria-label="Log history" className="max-h-[560px] overflow-auto bg-surface-2/50 py-2 font-mono text-xs leading-5">
               {lines.map((l, i) => (
                 <div key={i} className="grid grid-cols-[auto_1fr] gap-x-3 px-4 hover:bg-surface-2 sm:grid-cols-[auto_8rem_1fr]">
                   <time className="whitespace-nowrap text-fg-3 tabular-nums" dateTime={new Date(l.at).toISOString()} title={when(l.at)}>
@@ -1955,21 +1946,18 @@ export function FailoverTable({ fos }: { fos: Failover[] }) {
   return (
     <Card>
       <Table>
-        <thead><tr><Th>App</Th><Th>From → to</Th><Th>How</Th><Th>Why</Th><Th>When</Th><Th num>Back in</Th></tr></thead>
+        <thead><tr><Th>App</Th><Th>Moved</Th><Th className="hidden @[620px]:table-cell">What happened</Th><Th className="hidden @[480px]:table-cell">When</Th><Th num>Back in</Th></tr></thead>
         <tbody>
           {fos.map((f, i) => (
             <Tr key={i}>
-              <Td className="font-medium">{f.app}{f.app_state === "removed" && <Tag className="ml-2">Deleted</Tag>}</Td>
+              <Td className="whitespace-nowrap font-medium">{f.app}{f.app_state === "removed" && <Tag className="ml-2">Deleted</Tag>}</Td>
               <Td className="whitespace-nowrap">
-                <span className="inline-flex items-center gap-1.5">
-                  {f.from_machine}
-                  <ArrowRight className="size-3.5 text-fg-4" aria-label="to" />
-                  {f.to_machine || <span className="text-fg-4">—</span>}
-                </span>
+                <Handover from={f.from_machine} to={f.to_machine} />
               </Td>
-              <Td className="text-fg-2">{f.how || "Waiting for room"}</Td>
-              <Td className="max-w-72 text-fg-2">{f.reason}</Td>
-              <Td className="whitespace-nowrap text-fg-3" title={when(f.detected_at)}>{ago(f.detected_at)}</Td>
+              <Td className="hidden @[620px]:table-cell">
+                <span className="flex flex-col gap-0.5"><span className="text-fg-2 first-letter:uppercase">{f.reason.replace(/^lost: /, "")}</span><span className="text-xs text-fg-3 first-letter:uppercase">{f.how || "waiting for room"}</span></span>
+              </Td>
+              <Td className="hidden whitespace-nowrap text-fg-3 @[480px]:table-cell" title={when(f.detected_at)}>{ago(f.detected_at)}</Td>
               <Td num>
                 {f.seconds != null && f.serving_at ? secs(f.seconds)
                   : f.app_state === "failed" ? <span className="text-fg-3">Never: the app failed</span>
@@ -2087,10 +2075,10 @@ function ConfigEditor({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
         <fieldset disabled={locked} className="flex flex-col gap-2">
           {env.map(([k, v], i) => (
             <div className="flex items-center gap-2" key={i}>
-              <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-[13px]" value={k} spellCheck={false} autoComplete="off"
+              <Input aria-label={`Variable ${i + 1} name`} placeholder="NAME" className="flex-[2] font-mono text-sm" value={k} spellCheck={false} autoComplete="off"
                 onPaste={(e) => pasteEnv(i, e.clipboardData.getData("text")) && e.preventDefault()}
                 onChange={(e) => setEnv(env.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
-              <Input aria-label={`Variable ${i + 1} value`} type={show ? "text" : "password"} placeholder="value" className="flex-[3] font-mono text-[13px]" value={v} spellCheck={false} autoComplete="off"
+              <Input aria-label={`Variable ${i + 1} value`} type={show ? "text" : "password"} placeholder="value" className="flex-[3] font-mono text-sm" value={v} spellCheck={false} autoComplete="off"
                 onChange={(e) => setEnv(env.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
               <Button variant="ghost" size="icon" onClick={() => setEnv(env.length > 1 ? env.filter((_, j) => j !== i) : [["", ""]])} aria-label={`Remove variable ${i + 1}`}>
                 <X />
@@ -2109,9 +2097,9 @@ function ConfigEditor({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
               return (
                 <div key={x.name} className="flex flex-col gap-2 rounded-lg border border-border bg-surface-2/50 p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className={cn("font-mono text-[12.5px] text-fg", gone && "text-fg-3 line-through")}>{x.name}</span>
+                    <span className={cn("font-mono text-xs text-fg", gone && "text-fg-3 line-through")}>{x.name}</span>
                     <Tag className={x.where === "visible" ? "border-warn/40 text-warn-fg" : undefined}>{secretWhere[x.where]}</Tag>
-                    {x.host && <span className="font-mono text-[12px] text-fg-3">{x.host}</span>}
+                    {x.host && <span className="font-mono text-xs text-fg-3">{x.host}</span>}
                     {x.where === "control-plane" && (
                       <span className="text-xs text-fg-3">{x.uses} {x.uses === 1 ? "call" : "calls"}{x.last_used ? ` · last ${ago(x.last_used)}` : ""}</span>
                     )}
@@ -2120,7 +2108,7 @@ function ConfigEditor({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
                     </Button>
                   </div>
                   {!gone && (
-                    <Input type="password" aria-label={`New value for ${x.name}`} placeholder="Leave empty to keep the current value" className="font-mono text-[13px]"
+                    <Input type="password" aria-label={`New value for ${x.name}`} placeholder="Leave empty to keep the current value" className="font-mono text-sm"
                       value={values[x.name] ?? ""} autoComplete="new-password" onChange={(e) => setValues({ ...values, [x.name]: e.target.value })} />
                   )}
                 </div>
@@ -2183,20 +2171,20 @@ function Settings({ d, onSaved }: { d: Deployment; onSaved: () => void }) {
         <CardBody>
           <Details
             items={[
-              ["Image", <span className="font-mono text-[12.5px]">{d.image}</span>],
+              ["Image", <span className="font-mono text-xs">{d.image}</span>],
               [
                 "Build",
                 d.digest ? (
                   <span className="flex flex-wrap items-center gap-x-2">
                     <span className="flex items-center gap-0.5">
-                      <span className="font-mono text-[12.5px]" title={d.digest}>{build(d.digest)}</span>
+                      <span className="font-mono text-xs" title={d.digest}>{build(d.digest)}</span>
                       <InlineCopy text={d.digest} label="Copy digest" />
                     </span>
                     {d.digest_at ? <span className="text-fg-3">since {when(d.digest_at)}</span> : null}
                   </span>
                 ) : <span className="text-fg-3">Not pinned: machines run the image's tag</span>,
               ],
-              ["Port", d.port ?? "—"],
+              ["Port", d.port ?? "-"],
               ["Cloud", d.org_name || "Community cloud"],
               ["Created", when(d.created)],
             ]}

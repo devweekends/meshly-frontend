@@ -206,7 +206,7 @@ export function SandboxesPage() {
                               <Cell2 top={<span className="group-hover:underline">{b.id}</span>} sub={b.template === "custom" ? b.image : b.template} mono />
                             </Link>
                             {!!b.volumes?.length && (
-                              <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="Volumes: what it writes there is kept for later sandboxes">
+                              <p className="mt-0.5 font-mono text-xs text-fg-3" title="Volumes: what it writes there is kept for later sandboxes">
                                 <HardDrive className="mr-1 inline size-3" />
                                 {b.volumes.map((v) => `${v.name} at ${v.path}`).join(", ")}
                               </p>
@@ -214,7 +214,7 @@ export function SandboxesPage() {
                             {!!b.previews?.length && (running || b.state === "paused" || b.state === "pausing") && (
                               <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
                                 {b.previews.map((p) => (
-                                  <a key={p.port} href={p.url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-0.5 font-mono text-[12px]" title={p.url}>
+                                  <a key={p.port} href={p.url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-0.5 font-mono text-xs" title={p.url}>
                                     :{p.port}<ExternalLink className="size-3" />
                                   </a>
                                 ))}
@@ -227,9 +227,9 @@ export function SandboxesPage() {
                           <Td className="whitespace-nowrap text-fg-2" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</Td>
                           <Td className={b.state === "failed" ? "text-bad-fg" : "text-fg-2"}>
                             <EndCell s={b} />
-                            {restartText(b) && <p className="mt-0.5 text-[12px] text-fg-3" title="Made with on_machine_loss: restart. Its memory is lost; its volumes come back as their newest copy left them.">{restartText(b)}</p>}
+                            {restartText(b) && <p className="mt-0.5 text-xs text-fg-3" title="Made with on_machine_loss: restart. Its memory is lost; its volumes come back as their newest copy left them.">{restartText(b)}</p>}
                           </Td>
-                          <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                          <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">-</span>}</Td>
                           {paid && <Td num>{credits(b.credits ?? 0)}</Td>}
                           <Td>
                             {open && (
@@ -365,7 +365,7 @@ function Secrets({ info }: { info: SandboxInfo }) {
         <>
           {info.secret_machines === 0 && (
             <Notice tone="warn" className="m-4" title="No machine can add secrets yet">
-              A machine that gives sandboxes the internet adds them once its agent is up to date. Until then, a sandbox made with secrets answers 503.
+              A machine that gives sandboxes the internet adds them once its agent is up to date. Until then, a sandbox with secrets can't start, and the API answers 503.
             </Notice>
           )}
           {list.error && <Notice tone="bad" title="Could not load your secrets" onRetry={list.reload} className="m-4">{list.error}</Notice>}
@@ -379,8 +379,8 @@ function Secrets({ info }: { info: SandboxInfo }) {
               <tbody>
                 {secrets.map((k) => (
                   <Tr key={k.name}>
-                    <Td className="font-mono text-[12.5px] font-medium">{k.name}</Td>
-                    <Td className="font-mono text-[12.5px] text-fg-2 [overflow-wrap:anywhere]">{k.hosts.join(", ")}</Td>
+                    <Td className="font-mono text-xs font-medium">{k.name}</Td>
+                    <Td className="font-mono text-xs text-fg-2 [overflow-wrap:anywhere]">{k.hosts.join(", ")}</Td>
                     <Td className="whitespace-nowrap text-fg-2" title={when(Date.parse(k.updated_at))}>{stamp(Date.parse(k.updated_at))}</Td>
                     <Td><Button variant="ghost" size="icon-sm" onClick={() => remove(k)} aria-label={`Delete ${k.name}`}><Trash2 /></Button></Td>
                   </Tr>
@@ -401,7 +401,7 @@ function Secrets({ info }: { info: SandboxInfo }) {
               </Field>
               <Button type="submit" disabled={busy}><Plus />{busy ? "Keeping…" : "Keep secret"}</Button>
             </form>
-            <p className="mt-2 text-[12.5px] text-fg-3">
+            <p className="mt-2 text-sm text-fg-3">
               The same name again changes its key or its websites. A secret's websites are reachable from its sandboxes even when their internet list doesn't name them. At most {info.max_secrets} secrets, {info.max_sandbox_secrets} a sandbox.
             </p>
             {err && <Notice tone="bad" className="mt-3">{err}</Notice>}
@@ -477,7 +477,7 @@ function Volumes({ info }: { info: SandboxInfo }) {
       )}
       {info.volume_machines === 0 && (
         <Notice tone="warn" className="m-4" title="No machine keeps volumes yet">
-          A sandbox machine keeps them once its agent is up to date. Until then, a sandbox made with a volume answers 503.
+          A sandbox machine keeps them once its agent is up to date. Until then, a sandbox with a volume can't start, and the API answers 503.
         </Notice>
       )}
       {list.error && <Notice tone="bad" title="Could not load your volumes" onRetry={list.reload} className="m-4">{list.error}</Notice>}
@@ -491,16 +491,16 @@ function Volumes({ info }: { info: SandboxInfo }) {
           <tbody>
             {volumes.map((v) => (
               <Tr key={v.name}>
-                <Td className="font-mono text-[12.5px] font-medium">{v.name}</Td>
+                <Td className="font-mono text-xs font-medium">{v.name}</Td>
                 <Td className="whitespace-nowrap text-fg-2">{v.size_gb} GB</Td>
                 <Td>
                   <StatusBadge s={v.unavailable ? "host_offline" : v.state === "in_use" ? "running" : v.state === "ready" ? "usable" : "promised"} label={volumeState[v.state]} />
-                  {v.sandbox && <p className="mt-0.5 font-mono text-[12px] text-fg-3">{v.sandbox}</p>}
-                  {v.unavailable && <p className="mt-0.5 text-[12px] text-warn-fg">{v.unavailable}</p>}
+                  {v.sandbox && <p className="mt-0.5 font-mono text-xs text-fg-3">{v.sandbox}</p>}
+                  {v.unavailable && <p className="mt-0.5 text-xs text-warn-fg">{v.unavailable}</p>}
                 </Td>
                 <Td className="whitespace-nowrap text-fg-2" title={when(ms(v.last_used_at))}>
                   {v.last_used_at ? stamp(ms(v.last_used_at)) : <span className="text-fg-4">Never</span>}
-                  {v.copied_at && <p className="mt-0.5 text-[12px] text-fg-3" title={`Its newest copy off its machine: ${when(ms(v.copied_at))}`}>Copied {stamp(ms(v.copied_at))}</p>}
+                  {v.copied_at && <p className="mt-0.5 text-xs text-fg-3" title={`Its newest copy off its machine: ${when(ms(v.copied_at))}`}>Copied {stamp(ms(v.copied_at))}</p>}
                 </Td>
                 <Td>
                   <Button variant="ghost" size="icon-sm" onClick={() => remove(v)} disabled={v.state === "in_use"} aria-label={`Delete ${v.name}`} title={v.state === "in_use" ? "End its sandbox first" : "Delete"}>
@@ -522,7 +522,7 @@ function Volumes({ info }: { info: SandboxInfo }) {
           </Field>
           <Button type="submit" disabled={busy}><Plus />{busy ? "Making…" : "Make volume"}</Button>
         </form>
-        <p className="mt-2 text-[12.5px] text-fg-3">
+        <p className="mt-2 text-sm text-fg-3">
           On a community machine, a volume is billed as storage for its size while you keep it. At most {info.max_volumes} volumes of up to {info.max_volume_gb} GB each, {info.max_volumes_gb} GB together (yours hold {held} GB), {info.max_sandbox_volumes} a sandbox.
         </p>
         {err && <Notice tone="bad" className="mt-3">{err}</Notice>}
@@ -552,9 +552,9 @@ function TemplateState({ t }: { t: YourSandboxTemplate }) {
       ) : (
         <StatusBadge s="failed" label={`Failed · v${l.version}`} />
       )}
-      {l.state === "building" && <span className="text-[12px] text-fg-3">{t.version > 0 ? `v${l.version} building: ` : ""}{step}</span>}
+      {l.state === "building" && <span className="text-xs text-fg-3">{t.version > 0 ? `v${l.version} building: ` : ""}{step}</span>}
       {l.state === "failed" && (
-        <span className="max-w-72 truncate text-[12px] text-bad-fg" title={l.error}>{t.version > 0 ? `v${l.version} failed: ` : ""}{l.error ?? "its build failed"}</span>
+        <span className="max-w-72 truncate text-xs text-bad-fg" title={l.error}>{t.version > 0 ? `v${l.version} failed: ` : ""}{l.error ?? "its build failed"}</span>
       )}
     </div>
   );
@@ -597,12 +597,12 @@ function Templates({ info, list, loading, error, reload }: {
     <Card>
       <CardHeader
         title="Your templates"
-        description={<>Your own templates, made from a Dockerfile. A machine builds each version once, which takes minutes, with the internet for its RUN lines, and saves it booted. Sandboxes then start from it in about a second with <code className="font-mono text-[12.5px]">template: "its-name"</code>. If a new version fails, the one before stays in use.</>}
+        description={<>Your own templates, made from a Dockerfile. A machine builds each version once, which takes minutes, with the internet for its RUN lines, and saves it booted. Sandboxes then start from it in about a second with <code className="font-mono text-xs">template: "its-name"</code>. If a new version fails, the one before stays in use.</>}
         actions={<Button size="sm" onClick={() => setEdit("")} disabled={!canBuild || full} title={full ? `At most ${info.max_templates} templates` : undefined}><Plus />New template</Button>}
       />
       {!canBuild && (
         <Notice tone="warn" className="m-4" title="No machine builds templates from a Dockerfile yet">
-          A machine that runs sandboxes can once its agent is up to date. Until then, making a template answers 503.
+          A machine that runs sandboxes can once its agent is up to date. Until then, no template can be made, and the API answers 503.
         </Notice>
       )}
       {error && <Notice tone="bad" title="Could not load your templates" onRetry={reload} className="m-4">{error}</Notice>}
@@ -617,11 +617,11 @@ function Templates({ info, list, loading, error, reload }: {
             {list.map((t) => (
               <Tr key={t.name}>
                 <Td>
-                  <span className="font-mono text-[12.5px] font-medium">{t.name}</span>
-                  {t.description && <p className="mt-0.5 text-[12px] text-fg-3">{t.description}</p>}
+                  <span className="font-mono text-xs font-medium">{t.name}</span>
+                  {t.description && <p className="mt-0.5 text-xs text-fg-3">{t.description}</p>}
                 </Td>
                 <Td><TemplateState t={t} /></Td>
-                <Td className="font-mono text-[12px] text-fg-2 [overflow-wrap:anywhere]">{t.image}</Td>
+                <Td className="font-mono text-xs text-fg-2 [overflow-wrap:anywhere]">{t.image}</Td>
                 <Td className="whitespace-nowrap text-fg-2 tnum">{mem(t.memory_mb)} · {t.cpus} CPU</Td>
                 <Td className="whitespace-nowrap text-fg-2" title={when(Date.parse(t.updated_at))}>{stamp(Date.parse(t.updated_at))}</Td>
                 <Td>
@@ -723,27 +723,27 @@ function TemplateDialog({ info, name: was, onClose, onBuilding }: { info: Sandbo
           </Field>
         </div>
         <Field label="Dockerfile" htmlFor="tpl-dockerfile">
-          <Textarea id="tpl-dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} rows={8} spellCheck={false} className="font-mono text-[12.5px]" />
+          <Textarea id="tpl-dockerfile" value={dockerfile} onChange={(e) => setDockerfile(e.target.value)} rows={8} spellCheck={false} className="font-mono text-xs" />
         </Field>
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-fg">Files beside it, for COPY and ADD</span>
           {files.map((f, i) => (
             <div key={i} className="flex flex-col gap-1.5 rounded-md border border-border p-2.5">
               <div className="flex items-center gap-2">
-                <Input aria-label="Path" value={f.path} onChange={(e) => setFiles(files.map((g, j) => (j === i ? { ...g, path: e.target.value } : g)))} placeholder="app/main.py" className="font-mono text-[12.5px]" autoComplete="off" />
+                <Input aria-label="Path" value={f.path} onChange={(e) => setFiles(files.map((g, j) => (j === i ? { ...g, path: e.target.value } : g)))} placeholder="app/main.py" className="font-mono text-xs" autoComplete="off" />
                 <Button variant="ghost" size="icon-sm" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.path || "this file"}`}><Trash2 /></Button>
               </div>
-              <Textarea aria-label={`The text of ${f.path || "this file"}`} value={f.text} onChange={(e) => setFiles(files.map((g, j) => (j === i ? { ...g, text: e.target.value } : g)))} rows={4} spellCheck={false} className="font-mono text-[12.5px]" />
+              <Textarea aria-label={`The text of ${f.path || "this file"}`} value={f.text} onChange={(e) => setFiles(files.map((g, j) => (j === i ? { ...g, text: e.target.value } : g)))} rows={4} spellCheck={false} className="font-mono text-xs" />
             </div>
           ))}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => setFiles([...files, { path: "", text: "" }])}><Plus />Add a file</Button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Start" htmlFor="tpl-start" optional hint="Started in the background before it is saved, so each sandbox starts with it running.">
-            <Input id="tpl-start" value={start} onChange={(e) => setStart(e.target.value)} placeholder="python /srv/app.py" className="font-mono text-[12.5px]" autoComplete="off" spellCheck={false} />
+            <Input id="tpl-start" value={start} onChange={(e) => setStart(e.target.value)} placeholder="python /srv/app.py" className="font-mono text-xs" autoComplete="off" spellCheck={false} />
           </Field>
           <Field label="Ready when" htmlFor="tpl-ready" optional hint="Tried each second, up to 2 minutes, until it succeeds.">
-            <Input id="tpl-ready" value={ready} onChange={(e) => setReady(e.target.value)} placeholder="curl -sf localhost:8000" className="font-mono text-[12.5px]" autoComplete="off" spellCheck={false} />
+            <Input id="tpl-ready" value={ready} onChange={(e) => setReady(e.target.value)} placeholder="curl -sf localhost:8000" className="font-mono text-xs" autoComplete="off" spellCheck={false} />
           </Field>
         </div>
         {err && <Notice tone="bad">{err}</Notice>}
@@ -773,14 +773,14 @@ function BuildDialog({ name, onClose }: { name: string; onClose: () => void }) {
           <ul className="flex flex-col gap-1.5">
             {versions.map((v) => (
               <li key={v.version} className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="w-10 font-mono text-[12.5px] text-fg-2">v{v.version}</span>
+                <span className="w-10 font-mono text-xs text-fg-2">v{v.version}</span>
                 <StatusBadge s={v.state === "ready" ? "active" : v.state} label={v.state === "ready" ? "Ready" : undefined} />
-                <span className="text-[12px] text-fg-3">{v.built_at ? `built ${stamp(Date.parse(v.built_at))}` : `made ${stamp(Date.parse(v.created_at))}`}</span>
-                {v.error && <span className="w-full pl-12 text-[12px] text-bad-fg">{v.error}</span>}
+                <span className="text-xs text-fg-3">{v.built_at ? `built ${stamp(Date.parse(v.built_at))}` : `made ${stamp(Date.parse(v.created_at))}`}</span>
+                {v.error && <span className="w-full pl-12 text-xs text-bad-fg">{v.error}</span>}
               </li>
             ))}
           </ul>
-          <pre className="max-h-[45vh] overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-3 font-mono text-[12px] leading-relaxed text-fg-2 [overflow-wrap:anywhere]">
+          <pre className="max-h-[45vh] overflow-auto whitespace-pre-wrap rounded-md border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed text-fg-2 [overflow-wrap:anywhere]">
             {t.data?.log || (t.data?.latest.state === "building" ? "Its build hasn't written anything yet." : "No output kept.")}
           </pre>
         </div>
@@ -848,7 +848,7 @@ function Keys({ keys, loading, error, reload }: { keys?: SandboxKey[] | null; lo
             {keys.map((k) => (
               <Tr key={k.prefix}>
                 <Td className="font-medium">{k.name}</Td>
-                <Td className="font-mono text-[12.5px] text-fg-2">{k.prefix}…</Td>
+                <Td className="font-mono text-xs text-fg-2">{k.prefix}…</Td>
                 <Td className="whitespace-nowrap text-fg-2" title={when(k.created)}>{stamp(k.created)}</Td>
                 <Td className="whitespace-nowrap text-fg-2">{k.last_used ? stamp(k.last_used) : <span className="text-fg-4">Never</span>}</Td>
                 <Td><Button variant="ghost" size="icon-sm" onClick={() => revoke(k)} aria-label={`Delete ${k.name}`}><Trash2 /></Button></Td>
@@ -994,7 +994,7 @@ ${body}${allow.length ? `
     <Card>
       <CardHeader
         title="Start one from your code"
-        description={<>The API is at <code className="font-mono text-[12.5px]">{api}</code>. Commands run as root in <code className="font-mono text-[12.5px]">/work</code>. Pick a template and what it may reach: the code below changes to match.</>}
+        description={<>The API is at <code className="font-mono text-xs">{api}</code>. Commands run as root in <code className="font-mono text-xs">/work</code>. Pick a template and what it may reach: the code below changes to match.</>}
       />
       <CardBody className="p-5 pt-2">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="radiogroup" aria-label="Template">
@@ -1009,10 +1009,10 @@ ${body}${allow.length ? `
             >
               <div className="flex items-center justify-between gap-2">
                 <Tag mono>{t.name}</Tag>
-                <span className="text-[12px] text-fg-3 tnum">{mem(t.memory_mb)} · {t.cpus} CPU</span>
+                <span className="text-xs text-fg-3 tnum">{mem(t.memory_mb)} · {t.cpus} CPU</span>
               </div>
               <p className="mt-2 text-sm text-fg-2">{"kind" in t ? `Yours, version ${t.version}${t.description ? `: ${t.description}` : ""}` : t.description}</p>
-              <p className="mt-1.5 font-mono text-[12px] text-fg-3 [overflow-wrap:anywhere]">{"kind" in t ? `FROM ${t.image}` : t.image}</p>
+              <p className="mt-1.5 font-mono text-xs text-fg-3 [overflow-wrap:anywhere]">{"kind" in t ? `FROM ${t.image}` : t.image}</p>
             </button>
           ))}
         </div>
@@ -1043,7 +1043,7 @@ ${body}${allow.length ? `
               <span className="text-sm">
                 <span className="font-medium text-fg">A fixed outgoing address</span>
                 <span className="block text-fg-3">
-                  Its connections leave from your gateway{info.outgoing_address ? <>, <span className="font-mono text-[12.5px]">{info.outgoing_address}</span>,</> : ""} wherever it runs, for an API that lets in only addresses it knows. If the gateway is down it has no internet.
+                  Its connections leave from your gateway{info.outgoing_address ? <>, <span className="font-mono text-xs">{info.outgoing_address}</span>,</> : ""} wherever it runs, for an API that lets in only addresses it knows. If the gateway is down it has no internet.
                 </span>
               </span>
             </label>
@@ -1056,12 +1056,12 @@ ${body}${allow.length ? `
           )}
           {fix && info.egress_machines === 0 && (
             <Notice tone="warn" title="No machine can send sandboxes out through a gateway yet">
-              A machine that gives sandboxes the internet can once its agent is up to date. Until then, making one with a fixed address answers 503.
+              A machine that gives sandboxes the internet can once its agent is up to date. Until then, one with a fixed address can't start, and the API answers 503.
             </Notice>
           )}
           {net !== "none" && info.internet_machines === 0 && (
             <Notice tone="warn" title="No machine gives sandboxes the internet yet">
-              A machine's owner allows it with <code className="font-mono text-[12.5px]">meshly labs internet on</code>. Until one does, making a sandbox with the internet answers 503; one without it still starts.
+              A machine's owner allows it with <code className="font-mono text-xs">meshly labs internet on</code>. Until one does, making a sandbox with the internet answers 503; one without it still starts.
             </Notice>
           )}
         </div>
@@ -1129,7 +1129,7 @@ function Machines() {
                 <Td><Cell2 top={m.name} sub={`${m.id} · ${m.arch}`} mono /></Td>
                 <Td><StatusBadge s={m.status} /></Td>
                 <Td className="text-fg-2">{mem(m.mem_mb)}</Td>
-                <Td className="text-fg-2">{m.org_name || m.owner || "—"}</Td>
+                <Td className="text-fg-2">{m.org_name || m.owner || "-"}</Td>
                 <Td num>{m.live}</Td>
                 <Td className="text-sm text-fg-2" title="Its owner's choice: meshly labs internet on or off, on the machine">
                   {m.internet ? "Allowed by its owner" : <span className="text-fg-4">Off</span>}

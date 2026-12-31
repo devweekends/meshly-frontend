@@ -2,9 +2,10 @@ import { KeyRound, Network, Plus, Search, Trash2 } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { AddressRecord, api, Gateway, Gateways, GatewayToken } from "../api";
-import { PageHeader, StepList } from "../components/page";
+import { StepList } from "../components/page";
+import { Fold, SectionHeader } from "../components/section";
 import { Button } from "../components/ui/button";
-import { Card, CardBody, CardHeader } from "../components/ui/card";
+import { Card, CardBody } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
 import { Dialog } from "../components/ui/dialog";
@@ -34,17 +35,11 @@ export function AdminGateways() {
   const add = <Button onClick={() => setAdding(true)}><Plus />Add a gateway</Button>;
   return (
     <>
-      <PageHeader
-        title="Gateways"
-        description="Meshly's own servers near its providers. VPSs connect to them for their private network, one fixed internet address wherever they run, and public addresses of their own."
+      <SectionHeader
+        description="Gateways are Meshly's own servers: VPSs reach their private network and the internet through them."
         actions={list.data && !gws.length ? undefined : add}
       />
       {list.error && <Notice tone="bad" title="Could not load the gateways" onRetry={list.reload}>{list.error}</Notice>}
-      {list.data && (
-        <p className="max-w-3xl text-sm text-fg-3">
-          All internet traffic goes through a gateway for {egressText[list.data.egress] ?? list.data.egress} (VPS_EGRESS={list.data.egress} on the control plane).
-        </p>
-      )}
       {list.loading ? (
         <Card><TableSkeleton rows={2} cols={5} /></Card>
       ) : !gws.length ? (
@@ -56,7 +51,14 @@ export function AdminGateways() {
       ) : (
         gws.map((g) => <GatewayCard key={g.id} g={g} egressIPs={gws.map((x) => x.egress_ip ?? "")} onChanged={list.reload} onToken={(t) => setToken({ name: g.name, t })} />)
       )}
-      {gws.length > 0 && <AddressLookup gateways={gws} />}
+      {list.data && gws.length > 0 && (
+        <div className="flex flex-col">
+          <Fold title="Who had an address"><AddressLookup gateways={gws} /></Fold>
+          <Fold title="Whose traffic uses a gateway">
+            <p className="max-w-3xl pb-2 text-sm text-fg-3">All internet traffic goes through a gateway for {egressText[list.data.egress] ?? list.data.egress} (VPS_EGRESS={list.data.egress} on the control plane).</p>
+          </Fold>
+        </div>
+      )}
       <AddGateway open={adding} onClose={() => setAdding(false)} onAdded={(name, t) => { setAdding(false); setToken({ name, t }); list.reload(); }} />
       <Dialog
         open={!!token}
@@ -235,8 +237,8 @@ function GatewayCard({ g, egressIPs, onChanged, onToken }: { g: Gateway; egressI
             {status}
             {g.online && !g.up_to_date && <StatusBadge s="starting" label="Applying a change" />}
           </div>
-          <span className="text-sm text-fg-3">
-            {g.endpoint}{g.egress_ip ? ` · traffic leaves from ${g.egress_ip}` : ""}{g.last_seen ? ` · checked in ${ago(g.last_seen)}` : ""}
+          <span className="text-sm text-fg-3" title={g.egress_ip ? `Traffic leaves from ${g.egress_ip}` : undefined}>
+            <span className="font-mono text-xs">{g.endpoint}</span>{g.last_seen && !g.online ? `, last seen ${ago(g.last_seen)}` : ""}
           </span>
         </div>
         <div className="flex gap-1">
@@ -248,8 +250,8 @@ function GatewayCard({ g, egressIPs, onChanged, onToken }: { g: Gateway; egressI
         {g.error && <Notice tone="warn" title="It reports a problem">{g.error}</Notice>}
         <div className="grid gap-3 sm:grid-cols-3">
           <Cell2 top={`${g.vps} VPS${g.vps === 1 ? "" : "s"}`} sub={`${g.connected} connected now`} />
-          <Cell2 top={`${g.networks} network${g.networks === 1 ? "" : "s"}`} sub="one per person or organization" />
-          <Cell2 top={`${g.ips.filter((a) => !a.vps).length} of ${g.ips.length} free`} sub="public addresses for VPSs" />
+          <Cell2 top={`${g.networks} private network${g.networks === 1 ? "" : "s"}`} sub="one per owner" />
+          <Cell2 top={`${g.ips.filter((a) => !a.vps).length} of ${g.ips.length} free`} sub="public addresses" />
         </div>
         {g.ips.length > 0 && (
           <Table>
@@ -268,8 +270,8 @@ function GatewayCard({ g, egressIPs, onChanged, onToken }: { g: Gateway; egressI
             </tbody>
           </Table>
         )}
-        <form onSubmit={addIP} noValidate className="flex flex-col gap-3 rounded-lg border border-line p-3">
-          <div className="text-sm font-medium">Add a public address bought for it</div>
+        <Fold title="Add a public address" className="-mb-2 border-t border-border pt-2">
+        <form onSubmit={addIP} noValidate className="flex flex-col gap-3 pb-3">
           <p className="text-xs text-fg-3">On AWS: each Elastic IP needs a private IP of its own on the server's network interface. A t3.micro has room for one, a t3.medium 5, a t3.large 11. A region starts with 5 Elastic IPs; ask for more in Service Quotas.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Public address" htmlFor={`ip-${g.id}`}>
@@ -282,6 +284,7 @@ function GatewayCard({ g, egressIPs, onChanged, onToken }: { g: Gateway; egressI
           {err && <Notice tone="bad">{err}</Notice>}
           <div className="flex justify-end"><Button type="submit" variant="secondary" disabled={!!busy || !ip.trim() || used.includes(ip.trim())}><Plus />Add address</Button></div>
         </form>
+        </Fold>
       </CardBody>
     </Card>
   );
@@ -314,8 +317,8 @@ function AddressLookup({ gateways }: { gateways: Gateway[] }) {
   const shared = gateways.find((g) => g.egress_ip && g.egress_ip === asked);
   return (
     <Card className="max-w-4xl">
-      <CardHeader title="Who had an address" description="For an abuse report: a public address, or a private one from a gateway's connection log, at a time or ever." />
-      <CardBody className="flex flex-col gap-4 p-5 pt-3">
+      <CardBody className="flex flex-col gap-4 p-5">
+        <p className="text-sm text-fg-3">For an abuse report: a public address, or a private one from a gateway's connection log, at a time or ever.</p>
         <form onSubmit={look} noValidate className="flex flex-wrap items-end gap-3">
           <Field label="Address" htmlFor="look-ip"><Input id="look-ip" value={ip} onChange={(e) => setIP(e.target.value)} placeholder="203.0.113.20 or 100.64.4.5" className="w-56" autoComplete="off" spellCheck={false} /></Field>
           <Field label="At (your time, optional)" htmlFor="look-at"><Input id="look-at" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className="w-56" /></Field>
@@ -338,7 +341,7 @@ function AddressLookup({ gateways }: { gateways: Gateway[] }) {
               {rows.map((r, i) => (
                 <Tr key={i}>
                   <Td className="font-medium">{r.vps}</Td>
-                  <Td className="text-fg-2">{r.owner || "—"}</Td>
+                  <Td className="text-fg-2">{r.owner || "-"}</Td>
                   <Td>{r.kind === "public" ? "public address" : "private address"}</Td>
                   <Td className="whitespace-nowrap text-fg-2" title={when(r.start)}>{stamp(r.start)}</Td>
                   <Td className="whitespace-nowrap text-fg-2">{r.end ? <span title={when(r.end)}>{stamp(r.end)}</span> : "still theirs"}</Td>
