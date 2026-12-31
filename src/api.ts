@@ -1084,8 +1084,23 @@ export interface VPSNetwork {
   handshake?: number;
   error?: string; // why its machine couldn't make its tunnel
   machine_can: boolean; // its machine's agent can make its tunnel
-  free_ips: number; // public addresses it could take now
+  free_ips: number; // public addresses it could take now (0 when Meshly gives out none)
+  ips_offered?: boolean; // Meshly still gives out public addresses of their own (decision 0071)
+  door?: string; // its gateway's shared address, where its forwarded ports are
+  forwards?: VPSForward[]; // its ports on that address
+  ssh_door?: string; // the SSH door, for ssh -J (decision 0071)
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// One of a VPS's ports on its gateway's shared address (internal/cp/vpsforwards.go,
+// decision 0071): what comes to address (door:port) goes to the VPS's to_port.
+export interface VPSForward {
+  proto: "tcp" | "udp";
+  port: number; // on the gateway's address, picked by Meshly
+  to_port: number; // the VPS's own
+  address: string; // what people connect to
+  note?: string;
+  opened_at: number;
 }
 
 // A VPS's firewall (internal/cp/vpsfirewall.go, decision 0045): a cloud's
