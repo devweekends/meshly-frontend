@@ -80,6 +80,7 @@ function Ask() {
       </Field>
       {wrong.all && <p role="alert" className="text-sm text-bad-fg">{wrong.all}</p>}
       <Button type="submit" className="min-h-11 w-full" disabled={busy}>{busy ? "Sending" : "Send request"}</Button>
+      <p className="-mt-2 text-sm text-fg-3">We use your email only to answer you. <Link to="/privacy" className="link">Privacy policy</Link></p>
     </form>
   );
 }
