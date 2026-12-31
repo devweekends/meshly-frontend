@@ -1,7 +1,8 @@
-import { Bot, ExternalLink, FileText, Globe, Hammer, HardDrive, KeyRound, Layers, LockKeyhole, Pause, Pencil, Play, Plus, Square, SquareTerminal, Trash2, X } from "lucide-react";
-import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Bot, Code2, ExternalLink, FileText, Globe, Hammer, HardDrive, KeyRound, Layers, LockKeyhole, Pause, Pencil, Play, Plus, Search, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxPreview, SandboxSecret, sandboxTerminalURL, SandboxVolume, YourSandboxTemplate } from "../api";
+import { api, Sandbox, SandboxInfo, SandboxKey, SandboxMachine, SandboxSecret, SandboxVolume, YourSandboxTemplate } from "../api";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
@@ -19,6 +20,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { inOrg, useSession } from "../session";
+import { badgeOf, EndCell, ms, NetCell, PreviewsDialog, restartText, stateLabel } from "./sandbox-parts";
 
 // Sandboxes (decision 0046): throw-away Linux microVMs that people's code (an
 // AI agent, a notebook, a grader) starts through the sandbox API with a key
@@ -35,88 +37,55 @@ import { inOrg, useSession } from "../session";
 // machine every minute, and a sandbox can start again elsewhere when its
 // machine dies (0067).
 
-// The terminal, loaded on its own: only people who open one download xterm.js.
-const SandboxTerminal = lazy(() => import("../components/terminal"));
-
-const ms = (iso?: string) => (iso ? Date.parse(iso) : undefined);
-
-const stateLabel: Record<string, string> = { starting: "Starting", running: "Running", pausing: "Pausing", paused: "Paused", ended: "Ended", failed: "Failed" };
-
-// The badge's colour: pausing moves (as starting does), paused rests.
-const badgeOf = (s: Sandbox["state"]) => (s === "ended" ? "done" : s === "pausing" ? "starting" : s);
-
-// What a person sees of a sandbox's end: why, in a few words.
-function endText(s: Sandbox) {
-  if (s.state === "failed") return s.error || "It did not start";
-  if (s.state === "ended") {
-    if (s.end_reason === "timeout") return "Its time was up";
-    if (s.end_reason === "no_credits") return "Credits ran out";
-    if (s.end_reason === "paused_too_long") return "Paused too long";
-    return "Deleted";
-  }
-  if (s.state === "starting") return s.progress?.detail || (s.progress?.step === "resume" ? "Resuming" : "Starting");
-  if (s.state === "pausing") return "Saving its memory and disk";
-  if (s.state === "paused") return `Paused${s.paused_mb ? `, ${mem(s.paused_mb)} saved` : ""} · ends ${stamp(ms(s.expires_at))} unless resumed`;
-  if (s.on_timeout === "pause") return `Pauses ${stamp(ms(s.expires_at))}`;
-  return `Ends ${stamp(ms(s.expires_at))}`;
-}
-
-// A sandbox that starts again if its machine dies (decision 0067), in its row.
-function restartText(s: Sandbox) {
-  if (s.on_machine_loss !== "restart" || s.state === "ended" || s.state === "failed") return null;
-  const again = s.restarts ? ` · started again ${s.restarts === 1 ? "once" : `${s.restarts} times`}` : "";
-  return `Starts again elsewhere if its machine dies${again}`;
-}
-
-// A sandbox's internet, in its row: the websites it may reach, and the last
-// names its machine's filter turned away (so its owner sees what to add).
-function NetCell({ s }: { s: Sandbox }) {
-  const net = s.internet;
-  const keys = s.secrets?.length ? (
-    <p className="mt-0.5 text-[12px] text-fg-3" title="Secrets: their websites are reachable, and calls to them carry the key">
-      <LockKeyhole className="mr-1 inline size-3" />{s.secrets.join(", ")}
-    </p>
-  ) : null;
-  const from = s.outgoing_address ? (
-    <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="A fixed outgoing address: websites see its connections come from its gateway">
-      From {s.outgoing_address}
-    </p>
-  ) : null;
-  if (!net) return keys ?? <span className="text-fg-4">None</span>;
-  const sites = net.allow.includes("*") ? "Every website" : net.allow.length === 1 ? net.allow[0] : `${net.allow[0]} +${net.allow.length - 1}`;
-  const blocked = [...(net.blocked ?? [])].reverse();
-  return (
-    <div className="min-w-0">
-      <span className="font-mono text-[12.5px] text-fg-2" title={net.allow.join("\n")}>{sites}</span>
-      {blocked.length > 0 && (
-        <p className="mt-0.5 text-[12px] text-warn-fg [overflow-wrap:anywhere]" title={`Turned away, newest first:\n${blocked.join("\n")}`}>
-          Turned away: {blocked.slice(0, 3).join(", ")}{blocked.length > 3 ? ` +${blocked.length - 3}` : ""}
-        </p>
-      )}
-      {from}
-      {keys}
-    </div>
-  );
-}
+const TABS = ["sandboxes", "templates", "volumes", "secrets", "keys", "start", "machines"] as const;
+type PageTab = (typeof TABS)[number];
+const FILTERS = [
+  ["all", "All"],
+  ["running", "Running"],
+  ["paused", "Paused"],
+  ["ended", "Ended"],
+] as const;
+type Filter = (typeof FILTERS)[number][0];
+const inFilter = (b: Sandbox, f: Filter) =>
+  f === "all" ||
+  (f === "running" && (b.state === "running" || b.state === "starting")) ||
+  (f === "paused" && (b.state === "paused" || b.state === "pausing")) ||
+  (f === "ended" && (b.state === "ended" || b.state === "failed"));
+// A sandbox matches a search by its id, template, image, key or metadata.
+const matches = (b: Sandbox, q: string) =>
+  !q ||
+  [b.id, b.template, b.image, b.key ?? "", ...Object.entries(b.metadata ?? {}).flatMap(([k, v]) => [k, v, `${k}=${v}`])].some((s) => s.toLowerCase().includes(q));
 
 export function SandboxesPage() {
   const { me } = useSession();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const info = usePoll(() => api<SandboxInfo>("/api/v1/sandbox-info"), 30_000);
   const boxes = usePoll(() => api<Sandbox[]>("/api/v1/sandboxes"), 4000);
   const keys = usePoll(() => api<SandboxKey[]>("/api/v1/sandbox-keys"), 30_000);
   const yours = usePoll(() => api<{ templates: YourSandboxTemplate[] }>("/api/v1/sandbox-templates"), 5000);
   const confirm = useConfirm();
   const paid = !inOrg(me?.user);
-  const live = (boxes.data ?? []).filter((b) => b.state === "starting" || b.state === "running");
-  const paused = (boxes.data ?? []).filter((b) => b.state === "paused" || b.state === "pausing");
+  const admin = !!me?.user.is_admin;
+  const all = boxes.data ?? [];
+  const live = all.filter((b) => b.state === "starting" || b.state === "running");
+  const paused = all.filter((b) => b.state === "paused" || b.state === "pausing");
   const [busy, setBusy] = useState(""); // the sandbox a pause or resume waits on
-  const [term, setTerm] = useState<string | null>(null); // the sandbox whose terminal is open
   const [share, setShare] = useState<string | null>(null); // the sandbox whose shared ports are open
   const canShare = !!info.data?.previews && (info.data?.preview_machines ?? 0) > 0;
-  const termBox = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (term) termBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [term]);
+  const canPause = (info.data?.pause_machines ?? 0) > 0;
+  // The tab, the filter and the search are in the address, so a link (or the
+  // back button) brings them back.
+  const tab: PageTab = (TABS as readonly string[]).includes(params.get("tab") ?? "") && (params.get("tab") !== "machines" || admin) ? (params.get("tab") as PageTab) : "sandboxes";
+  const filter: Filter = (FILTERS.map(([k]) => k) as string[]).includes(params.get("state") ?? "") ? (params.get("state") as Filter) : "all";
+  const q = params.get("q") ?? "";
+  const set = (k: string, v: string, empty: string) => {
+    const next = new URLSearchParams(params);
+    if (v === empty) next.delete(k);
+    else next.set(k, v);
+    setParams(next, { replace: true });
+  };
+  const shown = all.filter((b) => inFilter(b, filter) && matches(b, q.trim().toLowerCase()));
 
   const end = async (b: Sandbox) => {
     const ok = await confirm({
@@ -150,139 +119,184 @@ export function SandboxesPage() {
     }
   };
 
+  const tabs: [string, ReactNode][] = [
+    ["sandboxes", <>Sandboxes{live.length + paused.length > 0 && <Tag>{live.length + paused.length}</Tag>}</>],
+    ["templates", "Templates"],
+    ["volumes", "Volumes"],
+    ["secrets", "Secrets"],
+    ["keys", <>API keys{keys.data?.length ? <Tag>{keys.data.length}</Tag> : null}</>],
+    ["start", "Get started"],
+  ];
+  if (admin) tabs.push(["machines", "Machines"]);
+
   return (
     <>
       <PageHeader
         title="Sandboxes"
         description="Throw-away Linux computers for AI agents and scripts. Your code starts one with the sandbox API, runs commands, moves files in and out, then ends it. Each runs in its own microVM and starts in about a second. It has no internet unless your code lists the websites it may reach."
+        actions={<Button variant="secondary" onClick={() => set("tab", "start", "sandboxes")}><Code2 />Start one from code</Button>}
       />
-      <Stats>
-        <Stat label="Running now" value={live.length} hint={info.data ? `up to ${info.data.max_live} at once` : undefined} loading={boxes.loading} />
-        {paused.length > 0 && <Stat label="Paused" value={paused.length} hint={info.data ? `kept ${info.data.paused_keep_days} days, up to ${info.data.max_paused}` : undefined} />}
-        <Stat label="Keys" value={keys.data?.length ?? 0} loading={keys.loading} />
-        <Stat
-          label="Machines ready"
-          value={info.data?.machines ?? 0}
-          hint={info.data ? `${info.data.internet_machines} of them give the internet` : "that can run yours now"}
-          loading={info.loading}
-        />
-        {paid && <Stat label="Credits, last 24 hours" value={credits((boxes.data ?? []).reduce((n, b) => n + (b.credits ?? 0), 0))} loading={boxes.loading} />}
-      </Stats>
       {info.data && info.data.machines === 0 && (
         <Notice tone="warn" title="No machine runs sandboxes yet">
           The platform's admin turns sandboxes on for machines they trust: a lab machine whose agent is up to date, under Sandboxes, Machines. Until then, making a sandbox answers 503.
         </Notice>
       )}
-      <Card>
-        <CardHeader title="Your sandboxes" description="Those running or paused now, and those that ended in the last 24 hours. A paused one keeps its memory and files on its machine and costs only that storage; resume it to carry on where it was." />
-        {boxes.error && <Notice tone="bad" title="Could not load your sandboxes" onRetry={boxes.reload} className="m-4">{boxes.error}</Notice>}
-        {boxes.loading ? (
-          <TableSkeleton rows={3} cols={7} />
-        ) : !boxes.data?.length ? (
-          <EmptyState icon={<Bot />} title="No sandboxes yet" description="Make a key below, then start one from your code. They show here while they run." />
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <Th>Sandbox</Th>
-                <Th>State</Th>
-                <Th>Size</Th>
-                <Th className="min-w-36">Internet</Th>
-                <Th>Started</Th>
-                <Th className="min-w-48">Ends</Th>
-                <Th>Key</Th>
-                {paid && <Th num>Credits</Th>}
-                <Th className="w-28"><span className="sr-only">Terminal, ports, pause, resume and end</span></Th>
-              </tr>
-            </thead>
-            <tbody>
-              {boxes.data.map((b) => (
-                <Tr key={b.id}>
-                  <Td>
-                    <Cell2 top={b.id} sub={b.template === "custom" ? b.image : b.template} mono />
-                    {!!b.volumes?.length && (
-                      <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="Volumes: what it writes there is kept for later sandboxes">
-                        <HardDrive className="mr-1 inline size-3" />
-                        {b.volumes.map((v) => `${v.name} at ${v.path}`).join(", ")}
-                      </p>
-                    )}
-                    {!!b.previews?.length && (b.state === "running" || b.state === "paused" || b.state === "pausing") && (
-                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
-                        {b.previews.map((p) => (
-                          <a key={p.port} href={p.url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-0.5 font-mono text-[12px]" title={p.url}>
-                            :{p.port}<ExternalLink className="size-3" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </Td>
-                  <Td><StatusBadge s={badgeOf(b.state)} label={stateLabel[b.state]} /></Td>
-                  <Td className="whitespace-nowrap text-fg-2">{mem(b.memory_mb)} · {b.cpus} CPU</Td>
-                  <Td><NetCell s={b} /></Td>
-                  <Td className="whitespace-nowrap text-fg-2" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</Td>
-                  <Td className={b.state === "failed" ? "text-bad-fg" : "text-fg-2"}>
-                    {endText(b)}
-                    {restartText(b) && <p className="mt-0.5 text-[12px] text-fg-3" title="Made with on_machine_loss: restart. Its memory is lost; its volumes come back as their newest copy left them.">{restartText(b)}</p>}
-                  </Td>
-                  <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">—</span>}</Td>
-                  {paid && <Td num>{credits(b.credits ?? 0)}</Td>}
-                  <Td>
-                    <div className="flex items-center justify-end gap-1">
-                      {b.state === "running" && (
-                        <Button variant="ghost" size="icon-sm" onClick={() => setTerm(b.id)} aria-label={`Open a terminal in ${b.id}`} title="Terminal"><SquareTerminal /></Button>
-                      )}
-                      {canShare && (b.state === "running" || b.state === "paused") && (
-                        <Button variant="ghost" size="icon-sm" onClick={() => setShare(b.id)} aria-label={`Share a port of ${b.id}`} title="Share a port: a link to a website in it"><Globe /></Button>
-                      )}
-                      {b.state === "running" && (info.data?.pause_machines ?? 0) > 0 && (
-                        <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, true)} aria-label={`Pause ${b.id}`} title="Pause: keep its memory and files, stop its CPU"><Pause /></Button>
-                      )}
-                      {b.state === "paused" && (
-                        <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, false)} aria-label={`Resume ${b.id}`} title="Resume where it was"><Play /></Button>
-                      )}
-                      {b.state !== "ended" && b.state !== "failed" && (
-                        <Button variant="ghost" size="icon-sm" onClick={() => end(b)} aria-label={`End ${b.id}`} title="End"><Square /></Button>
-                      )}
-                    </div>
-                  </Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </Card>
-      {term && (
-        <div ref={termBox} className="scroll-mt-4">
-          <Card>
-            <CardHeader
-              title={<>Terminal of <span className="font-mono">{term}</span></>}
-              description="A root shell in the sandbox, next to what its code does. Its files are in /work. Closing this ends the shell, not the sandbox."
-              actions={<Button variant="ghost" size="sm" onClick={() => setTerm(null)}><X />Close</Button>}
+      <Tabs value={tab} onValueChange={(t) => set("tab", t, "sandboxes")}>
+        <TabList tabs={tabs} />
+        <TabPanel value="sandboxes" className="pt-4">
+          <Stats>
+            <Stat label="Running now" value={live.length} hint={info.data ? `up to ${info.data.max_live} at once` : undefined} loading={boxes.loading} />
+            <Stat label="Paused" value={paused.length} hint={info.data ? `kept ${info.data.paused_keep_days} days, up to ${info.data.max_paused}` : undefined} loading={boxes.loading} />
+            <Stat
+              label="Machines ready"
+              value={info.data?.machines ?? 0}
+              hint={info.data ? `${info.data.internet_machines} of them give the internet` : "that can run yours now"}
+              loading={info.loading}
             />
-            <CardBody>
-              <Suspense fallback={<div className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Loading the terminal…</div>}>
-                <SandboxTerminal id={term} label={`root@${term}`} open={sandboxTerminalURL} hint="Select to copy · Ctrl+Shift+V to paste · it ends with the sandbox" />
-              </Suspense>
-            </CardBody>
-          </Card>
-        </div>
-      )}
+            {paid && <Stat label="Credits, last 24 hours" value={credits(all.reduce((n, b) => n + (b.credits ?? 0), 0))} loading={boxes.loading} />}
+          </Stats>
+          {boxes.error && <Notice tone="bad" title="Could not load your sandboxes" onRetry={boxes.reload}>{boxes.error}</Notice>}
+          {boxes.loading ? (
+            <Card><TableSkeleton rows={3} cols={7} /></Card>
+          ) : !all.length ? (
+            <FirstSandbox hasKey={!!keys.data?.length} onKeys={() => set("tab", "keys", "sandboxes")} onStart={() => set("tab", "start", "sandboxes")} />
+          ) : (
+            <Card>
+              <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+                <div className="relative min-w-48 flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-4" />
+                  <Input value={q} onChange={(e) => set("q", e.target.value, "")} placeholder="Search by ID, template, key or metadata" className="pl-8" aria-label="Search sandboxes" />
+                </div>
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Show">
+                  {FILTERS.map(([k, label]) => {
+                    const n = all.filter((b) => inFilter(b, k)).length;
+                    return (
+                      <Button key={k} size="sm" variant={filter === k ? "secondary" : "ghost"} aria-pressed={filter === k} onClick={() => set("state", k, "all")}>
+                        {label}<span className="tabular-nums text-fg-3">{n}</span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+              {!shown.length ? (
+                <EmptyState icon={<Search />} title="No sandbox matches" description="Try another search, or show all of them." action={<Button variant="secondary" onClick={() => setParams({}, { replace: true })}>Show all</Button>} />
+              ) : (
+                <Table>
+                  <thead>
+                    <tr>
+                      <Th>Sandbox</Th>
+                      <Th>State</Th>
+                      <Th>Size</Th>
+                      <Th className="min-w-36">Internet</Th>
+                      <Th>Started</Th>
+                      <Th className="min-w-44">Ends</Th>
+                      <Th>Key</Th>
+                      {paid && <Th num>Credits</Th>}
+                      <Th className="w-28"><span className="sr-only">Terminal, ports, pause, resume and end</span></Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((b) => {
+                      const running = b.state === "running";
+                      const open = b.state !== "ended" && b.state !== "failed";
+                      return (
+                        <Tr key={b.id}>
+                          <Td>
+                            <Link to={`/sandboxes/${b.id}`} className="group block">
+                              <Cell2 top={<span className="group-hover:underline">{b.id}</span>} sub={b.template === "custom" ? b.image : b.template} mono />
+                            </Link>
+                            {!!b.volumes?.length && (
+                              <p className="mt-0.5 font-mono text-[12px] text-fg-3" title="Volumes: what it writes there is kept for later sandboxes">
+                                <HardDrive className="mr-1 inline size-3" />
+                                {b.volumes.map((v) => `${v.name} at ${v.path}`).join(", ")}
+                              </p>
+                            )}
+                            {!!b.previews?.length && (running || b.state === "paused" || b.state === "pausing") && (
+                              <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                                {b.previews.map((p) => (
+                                  <a key={p.port} href={p.url} target="_blank" rel="noreferrer" className="link inline-flex items-center gap-0.5 font-mono text-[12px]" title={p.url}>
+                                    :{p.port}<ExternalLink className="size-3" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </Td>
+                          <Td><StatusBadge s={badgeOf(b.state)} label={stateLabel[b.state]} /></Td>
+                          <Td className="whitespace-nowrap text-fg-2">{mem(b.memory_mb)} · {b.cpus} CPU</Td>
+                          <Td><NetCell s={b} /></Td>
+                          <Td className="whitespace-nowrap text-fg-2" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</Td>
+                          <Td className={b.state === "failed" ? "text-bad-fg" : "text-fg-2"}>
+                            <EndCell s={b} />
+                            {restartText(b) && <p className="mt-0.5 text-[12px] text-fg-3" title="Made with on_machine_loss: restart. Its memory is lost; its volumes come back as their newest copy left them.">{restartText(b)}</p>}
+                          </Td>
+                          <Td>{b.key ? <Tag mono>{b.key}</Tag> : <span className="text-fg-4">—</span>}</Td>
+                          {paid && <Td num>{credits(b.credits ?? 0)}</Td>}
+                          <Td>
+                            {open && (
+                              <div className="flex items-center justify-end gap-1">
+                                <Button variant="ghost" size="icon-sm" disabled={!running} onClick={() => navigate(`/sandboxes/${b.id}?tab=terminal`)} aria-label={`Open a terminal in ${b.id}`} title={running ? "Terminal" : "A terminal opens while it runs"}><SquareTerminal /></Button>
+                                <Button variant="ghost" size="icon-sm" disabled={!canShare} onClick={() => setShare(b.id)} aria-label={`Share a port of ${b.id}`} title={canShare ? "Share a port: a link to a website in it" : "No shared ports on this platform yet"}><Globe /></Button>
+                                {b.state === "paused" ? (
+                                  <Button variant="ghost" size="icon-sm" disabled={busy === b.id} onClick={() => pauseOrResume(b, false)} aria-label={`Resume ${b.id}`} title="Resume where it was"><Play /></Button>
+                                ) : (
+                                  <Button variant="ghost" size="icon-sm" disabled={!running || !canPause || busy === b.id} onClick={() => pauseOrResume(b, true)} aria-label={`Pause ${b.id}`} title={!canPause ? "No machine here can pause sandboxes yet" : running ? "Pause: keep its memory and files, stop its CPU" : "It pauses once it runs"}><Pause /></Button>
+                                )}
+                                <Button variant="ghost" size="icon-sm" onClick={() => end(b)} aria-label={`End ${b.id}`} title="End"><Square /></Button>
+                              </div>
+                            )}
+                          </Td>
+                        </Tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+            </Card>
+          )}
+        </TabPanel>
+        <TabPanel value="templates" className="pt-4">
+          {info.data && <Templates info={info.data} list={yours.data?.templates} loading={yours.loading} error={yours.error} reload={yours.reload} />}
+        </TabPanel>
+        <TabPanel value="volumes" className="pt-4">{info.data && <Volumes info={info.data} />}</TabPanel>
+        <TabPanel value="secrets" className="pt-4">{info.data && <Secrets info={info.data} />}</TabPanel>
+        <TabPanel value="keys" className="pt-4"><Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} /></TabPanel>
+        <TabPanel value="start" className="pt-4">
+          {info.data && <QuickStart info={info.data} paid={paid} yours={(yours.data?.templates ?? []).filter((t) => t.version > 0)} />}
+        </TabPanel>
+        {admin && <TabPanel value="machines" className="pt-4"><Machines /></TabPanel>}
+      </Tabs>
       {share && info.data && (
-        <PreviewsDialog
-          box={(boxes.data ?? []).find((b) => b.id === share)}
-          id={share}
-          max={info.data.max_previews}
-          onClose={() => setShare(null)}
-          reload={boxes.reload}
-        />
+        <PreviewsDialog box={all.find((b) => b.id === share)} id={share} max={info.data.max_previews} onClose={() => setShare(null)} reload={boxes.reload} />
       )}
-      <Keys keys={keys.data} loading={keys.loading} error={keys.error} reload={keys.reload} />
-      {info.data && <Secrets info={info.data} />}
-      {info.data && <Volumes info={info.data} />}
-      {info.data && <Templates info={info.data} list={yours.data?.templates} loading={yours.loading} error={yours.error} reload={yours.reload} />}
-      {info.data && <QuickStart info={info.data} paid={paid} yours={(yours.data?.templates ?? []).filter((t) => t.version > 0)} />}
-      {me?.user.is_admin && <Machines />}
     </>
+  );
+}
+
+// FirstSandbox is the list before anyone's code started a sandbox: the three
+// steps to the first one, and a sign that the page waits for it (it shows
+// here by itself within seconds). E2B's dashboard greets people the same way.
+function FirstSandbox({ hasKey, onKeys, onStart }: { hasKey: boolean; onKeys: () => void; onStart: () => void }) {
+  const steps: [string, string, ReactNode][] = [
+    ["Make an API key", "Your code sends it with every call. Keep it on your server, like a password.", hasKey ? <Tag>Done</Tag> : <Button size="sm" onClick={onKeys}><KeyRound />Make a key</Button>],
+    ["Start a sandbox from your code", "Copy an example in Python, JavaScript, curl, or for Claude Code (MCP), with your choices filled in.", <Button size="sm" variant={hasKey ? "primary" : "secondary"} onClick={onStart}><Code2 />See the examples</Button>],
+    ["Watch it here", "It shows on this list while it runs: open it for its terminal, its files and its internet.", <span className="flex items-center gap-2 text-sm text-fg-3"><Spinner />Waiting for your first sandbox…</span>],
+  ];
+  return (
+    <Card>
+      <CardHeader title="Your first sandbox, in three steps" description="Sandboxes are started by code: an AI agent, a script, a notebook. This page shows them and lets you step in." />
+      <ol className="divide-y divide-border">
+        {steps.map(([title, text, action], i) => (
+          <li key={title} className="flex flex-wrap items-center gap-4 px-5 py-4">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-sm font-medium tabular-nums text-fg-2">{i + 1}</span>
+            <div className="min-w-48 flex-1">
+              <p className="font-medium text-fg">{title}</p>
+              <p className="text-sm text-fg-3">{text}</p>
+            </div>
+            {action}
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
 
@@ -777,79 +791,6 @@ function BuildDialog({ name, onClose }: { name: string; onClose: () => void }) {
 
 // --- shared ports (decision 0062)
 
-// PreviewsDialog shares a sandbox's ports: each gets a link that anyone with
-// it can open while the sandbox runs, to see the website or app its code
-// started there.
-function PreviewsDialog({ box, id, max, onClose, reload }: { box?: Sandbox; id: string; max: number; onClose: () => void; reload: () => void }) {
-  const [port, setPort] = useState("");
-  const [dev, setDev] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const previews: SandboxPreview[] = box?.previews ?? [];
-
-  const add = async (e: FormEvent) => {
-    e.preventDefault();
-    const n = Number(port);
-    if (!Number.isInteger(n) || n < 1 || n > 65535) return setErr("A port is a number from 1 to 65535, such as 8000 or 5173.");
-    setErr("");
-    setBusy(true);
-    try {
-      const p = await api<SandboxPreview>(`/api/v1/sandboxes/${id}/previews`, { method: "POST", body: { port: n, dev } });
-      toast.success(`Port ${p.port} is shared`);
-      setPort("");
-      reload();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const close = async (p: SandboxPreview) => {
-    try {
-      await api(`/api/v1/sandboxes/${id}/previews/${p.port}`, { method: "DELETE" });
-      toast.success(`Port ${p.port} is no longer shared`);
-      reload();
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={<>Shared ports of <span className="font-mono">{id}</span></>}
-      description={`A shared port gets a link that anyone with it can open while the sandbox runs: the website or app a program in it serves on that port. Start the program first, listening on 0.0.0.0 or localhost. At most ${max} ports.`}
-      footer={<Button variant="ghost" onClick={onClose}>Done</Button>}
-    >
-      {previews.length > 0 && (
-        <ul className="mb-4 flex flex-col gap-2">
-          {previews.map((p) => (
-            <li key={p.port} className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
-              <span className="w-14 shrink-0 font-mono text-[12.5px] text-fg-2">:{p.port}</span>
-              <a href={p.url} target="_blank" rel="noreferrer" className="link min-w-0 flex-1 truncate font-mono text-[12.5px]" title={p.url}>{p.url}</a>
-              {p.dev && <Tag>dev</Tag>}
-              <Button variant="ghost" size="icon-sm" onClick={() => close(p)} aria-label={`Stop sharing port ${p.port}`} title="Stop sharing"><Trash2 /></Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={add} noValidate className="flex flex-col gap-3">
-        <div className="flex items-end gap-3">
-          <Field label="Port" htmlFor="sbp-port" className="w-32">
-            <Input id="sbp-port" value={port} onChange={(e) => setPort(e.target.value)} placeholder="8000" inputMode="numeric" autoComplete="off" />
-          </Field>
-          <Button type="submit" disabled={busy || previews.length >= max}><Globe />{busy ? "Sharing…" : "Share port"}</Button>
-        </div>
-        <label className="flex items-center gap-2 text-sm text-fg-2">
-          <Switch checked={dev} onCheckedChange={setDev} aria-label="A dev server" />
-          A dev server (Vite, webpack) that answers only localhost
-        </label>
-        {err && <Notice tone="bad">{err}</Notice>}
-      </form>
-    </Dialog>
-  );
-}
 
 // --- keys
 
