@@ -2,8 +2,9 @@ import type { Credits } from "../api";
 
 // How long a community balance lasts at what its running apps cost right now,
 // less what its shared machines earn, and when to warn (decision 0030): with
-// under two hours left, or once it is used up. Nothing stops an app at zero
-// yet; the warning only says so early.
+// under two hours left, or once it is used up. At zero, sandboxes end and,
+// an hour later, apps pause and VPSs power off (decision 0052): the warning
+// says so early.
 export const lowHours = 2;
 
 export interface Runway {

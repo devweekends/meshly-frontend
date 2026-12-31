@@ -2,7 +2,7 @@ import { ArrowRightLeft, Camera, ChevronDown, Gauge, Globe, HardDrive, History, 
 import { FormEvent, lazy, ReactNode, Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSOptions, vpsPath, VPSSnapshot } from "../api";
+import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSForward, VPSNetwork, VPSOptions, vpsPath, VPSSnapshot, vpsTerminalURL } from "../api";
 import { LineChart } from "../components/chart";
 import { PageHeader, Stat, Stats } from "../components/page";
 import { Button } from "../components/ui/button";
@@ -13,6 +13,7 @@ import { CopyField } from "../components/ui/copy";
 import { EmptyState, Notice, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, Textarea } from "../components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../components/ui/menu";
+import { Select } from "../components/ui/select";
 import { StatusBadge, Tag } from "../components/ui/status";
 import { Switch } from "../components/ui/switch";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
@@ -178,6 +179,7 @@ export function VPSNew() {
   const { me } = useSession();
   const { targetName, target } = useCloud();
   const community = target === "community";
+  const diskRate = me?.storage?.disk_gb_hour ?? 0;
   const nav = useNavigate();
   const opts = usePoll(() => api<VPSOptions>("/api/v1/vps-options"), 60_000);
   const keys = usePoll(() => api<SSHKey[]>("/api/v1/ssh-keys"), 30_000);
@@ -240,14 +242,17 @@ export function VPSNew() {
                     meta={community ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
                 ))}
               </ChoiceCards>
-              {community && <p className="text-sm text-fg-3">Billed per minute while it runs. A stopped VPS costs nothing and keeps its files.</p>}
+              {community && <p className="text-sm text-fg-3">{diskRate > 0
+                ? `Billed per minute while it runs. Its disk costs ${credits(diskRate)} credit${diskRate === 1 ? "" : "s"} an hour per GB while you keep it, on or off.`
+                : "Billed per minute while it runs. A stopped VPS costs nothing and keeps its files."}</p>}
             </fieldset>
 
             <fieldset className="flex flex-col gap-3">
               <legend className="mb-1 text-sm font-medium">Disk</legend>
               <ChoiceCards value={disk} onChange={setDisk} label="Disk">
                 {(o?.disk_gb ?? [10, 20, 40]).map((gb) => (
-                  <ChoiceCard key={gb} value={String(gb)} title={`${gb} GB`} description={gb === 10 ? "Enough for most things" : gb === 20 ? "Room for builds and data" : "Big projects"} />
+                  <ChoiceCard key={gb} value={String(gb)} title={`${gb} GB`} description={gb === 10 ? "Enough for most things" : gb === 20 ? "Room for builds and data" : "Big projects"}
+                    meta={community && diskRate > 0 ? `${credits(gb * diskRate)} credits/h` : undefined} />
                 ))}
               </ChoiceCards>
             </fieldset>
@@ -615,7 +620,7 @@ export function VPSPage() {
             <Card><CardBody className="p-6"><Spinner /></CardBody></Card>
           ) : v.reachable ? (
             <Suspense fallback={<Card><CardBody className="flex items-center gap-2 p-6 text-sm text-fg-3"><Spinner />Loading the terminal…</CardBody></Card>}>
-              <VPSTerminal name={name} />
+              <VPSTerminal id={name} label={`root@${name}`} open={vpsTerminalURL} />
             </Suspense>
           ) : (
             <Card>
@@ -1458,6 +1463,8 @@ function PortDomains({ v, ports }: { v: VPS; ports: number[] }) {
 // sees Meshly's address (or one of its own) instead of its machine's home.
 function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab: string) => void }) {
   const confirm = useConfirm();
+  const { me } = useSession();
+  const ipRate = v.community ? me?.storage?.public_ip_hour ?? 0 : 0;
   const [busy, setBusy] = useState("");
   const n = v.network;
   if (!n) return <Card><CardBody className="p-6"><Spinner /></CardBody></Card>;
@@ -1499,7 +1506,8 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
     if (ok) send("ip", "/public-ip", "DELETE", undefined, `${n.public_ip} was given back`);
   };
   const on = n.mode !== "";
-  const locked = n.forced || !!n.public_ip; // it can't leave "all its internet"
+  const forwards = n.forwards ?? [];
+  const locked = n.forced || !!n.public_ip || forwards.length > 0; // it can't leave "all its internet"
   const state = !on ? null
     : n.connected ? <StatusBadge s="online" label="Connected" />
     : n.error ? <StatusBadge s="failed" label="Not connected" />
@@ -1551,6 +1559,7 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
           </ChoiceCards>
           {n.forced && <p className="text-sm text-fg-3">On this platform, all of a VPS's internet goes through Meshly, so it stays on.</p>}
           {!n.forced && n.public_ip && <p className="text-sm text-fg-3">It has its own public address, which needs its internet to go through Meshly. Give the address back to change this.</p>}
+          {!n.forced && !n.public_ip && forwards.length > 0 && <p className="text-sm text-fg-3">It has ports open on Meshly's address, whose answers go back through Meshly. Close them to change this.</p>}
         </CardBody>
       </Card>
       {on && (
@@ -1578,7 +1587,8 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
           </CardBody>
         </Card>
       )}
-      <Card className="max-w-3xl">
+      <Forwards n={n} busy={busy} gone={gone} send={send} go={go} />
+      {(n.public_ip || n.ips_offered) && <Card className="max-w-3xl">
         <CardHeader title="Public address"
           description="An internet address of its own, like a server in a data center has. Anyone can reach it there, and it keeps it when it moves to another machine." />
         <CardBody className="flex flex-col gap-3 p-5 pt-3">
@@ -1603,15 +1613,95 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
             <>
               <p className="text-sm text-fg-3">
                 {!n.available ? "Meshly's private network isn't set up yet."
-                  : n.free_ips > 0 ? `Meshly has ${n.free_ips} free right now. Taking one also turns on its private network and sends its internet through Meshly.`
+                  : n.free_ips > 0 ? `Meshly has ${n.free_ips} free right now. Taking one also turns on its private network and sends its internet through Meshly.${ipRate > 0 ? ` It costs ${credits(ipRate)} credits an hour while the VPS has it.` : ""}`
                   : "Meshly has none free right now."}
               </p>
               <div><Button variant="secondary" disabled={gone || !!busy || !n.available || n.free_ips === 0} onClick={takeIP}>{busy === "ip" ? "One moment…" : "Give it a public address"}</Button></div>
             </>
           )}
         </CardBody>
-      </Card>
+      </Card>}
     </>
+  );
+}
+
+// Forwards: its ports on Meshly's shared address (decision 0071). No VPS
+// needs an address of its own: the internet reaches its port 5432, say, at
+// door:20417, a port Meshly picks.
+function Forwards({ n, busy, gone, send, go }: {
+  n: VPSNetwork; busy: string; gone: boolean; go: (tab: string) => void;
+  send: (what: string, path: string, method: string, body: unknown, done: string) => Promise<void>;
+}) {
+  const confirm = useConfirm();
+  const [port, setPort] = useState("");
+  const [proto, setProto] = useState<"tcp" | "udp">("tcp");
+  const [note, setNote] = useState("");
+  const forwards = n.forwards ?? [];
+  const full = forwards.length >= 5;
+  const want = Number(port);
+  const valid = Number.isInteger(want) && want >= 1 && want <= 65535;
+  const open = async () => {
+    if (!valid) return;
+    await send("fwd", "/forwards", "POST", { to_port: want, proto, note: note.trim() }, `Its port ${want} is open to the internet`);
+    setPort("");
+    setNote("");
+  };
+  const close = async (f: VPSForward) => {
+    const ok = await confirm({
+      title: `Close ${f.address}?`,
+      description: `The internet stops reaching its port ${f.to_port} there at once. The number isn't given to anyone else for 30 days.`,
+      confirmLabel: "Close it",
+      destructive: true,
+    });
+    if (ok) send("fwd", `/forwards/${f.proto}/${f.port}`, "DELETE", undefined, `${f.address} is closed`);
+  };
+  return (
+    <Card className="max-w-3xl">
+      <CardHeader title="Ports from the internet"
+        description="Open one of its ports, such as SSH, a database or a game server, at a port of Meshly's shared address. No address of its own is needed: Meshly picks the number." />
+      <CardBody className="flex flex-col gap-3 p-5 pt-3">
+        {!n.available ? <p className="text-sm text-fg-3">Meshly's private network isn't set up yet.</p> : (
+          <>
+            {forwards.length > 0 && (
+              <Table>
+                <thead><tr><Th>Reach it at</Th><Th>Its port</Th><Th>Note</Th><Th><span className="sr-only">Close</span></Th></tr></thead>
+                <tbody>
+                  {forwards.map((f) => (
+                    <Tr key={`${f.proto}/${f.port}`}>
+                      <Td><CopyField text={f.address} label={`Copy ${f.address}`} /></Td>
+                      <Td className="font-mono text-[13px]">{f.to_port}/{f.proto}</Td>
+                      <Td className="text-fg-2">{f.note || "—"}</Td>
+                      <Td><Button size="sm" variant="danger-outline" disabled={gone || !!busy} onClick={() => close(f)}>Close</Button></Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Its port" htmlFor="fwd-port" className="w-28">
+                <Input id="fwd-port" inputMode="numeric" placeholder="5432" autoComplete="off"
+                  value={port} onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, ""))} disabled={gone || full || !!busy} />
+              </Field>
+              <Field label="Protocol" className="w-28">
+                <Select label="Protocol" value={proto} onChange={setProto} disabled={gone || full || !!busy}
+                  options={[{ value: "tcp", label: "TCP" }, { value: "udp", label: "UDP" }]} />
+              </Field>
+              <Field label="Note" optional htmlFor="fwd-note" className="min-w-40 flex-1">
+                <Input id="fwd-note" maxLength={80} placeholder="postgres" autoComplete="off"
+                  value={note} onChange={(e) => setNote(e.target.value)} disabled={gone || full || !!busy} />
+              </Field>
+              <Button variant="secondary" disabled={gone || full || !!busy || !valid} onClick={open}>{busy === "fwd" ? "One moment…" : "Open it"}</Button>
+            </div>
+            <p className="text-sm text-fg-3">
+              {full ? "It has 5 open, the most a VPS may have: close one to open another. " : "Up to 5 per VPS. "}
+              Opening one turns on its private network and sends its internet through Meshly, so answers go back the way they came.
+              {" "}Only what its <button type="button" className="text-link hover:underline" onClick={() => go("security")}>firewall</button> lets in gets through, once it is on.
+              {" "}Mail (port 25) can't be opened.
+            </p>
+          </>
+        )}
+      </CardBody>
+    </Card>
   );
 }
 
