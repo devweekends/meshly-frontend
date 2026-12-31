@@ -45,7 +45,7 @@ export function AdminLabs() {
       <Stats>
         <Stat label="Sessions running" loading={page.loading} value={c?.ready ?? 0} hint={c && `${c.starting} starting, ${c.stopped} stopped`} />
         <Stat label="Learners now" loading={page.loading} value={c?.learners_now ?? 0} hint={c && `${c.learners_week} this week`} />
-        <Stat label="Machines online" loading={page.loading} value={c?.machines_online ?? 0} hint={c && `of ${c.machines}, ${mem(c.mem_free_mb)} free`} />
+        <Stat label="Machines online" loading={page.loading} value={c?.machines_online ?? 0} hint={c && `of ${c.machines}, ${c.machines_downloading ? `${c.machines_downloading} downloading, ` : ""}${mem(c.mem_free_mb)} free`} />
       </Stats>
       <Tabs value={tab} onValueChange={show} className="flex flex-col gap-6">
         <TabList tabs={[
@@ -159,7 +159,10 @@ function SessionsCard({ sessions, loading }: { sessions: LabSession[]; loading: 
   );
 }
 
-const cpu = (arch: string) => (arch === "arm64" ? "Arm" : "x86-64");
+// cpu: its CPU type, and PVM when its lab machines run under PVM's
+// virtualization in software (no hardware virtualization there): they start
+// and run slower, so sessions go to the other machines first.
+const cpu = (arch: string, vm?: string) => (arch === "arm64" ? "Arm" : "x86-64") + (vm === "pvm" ? " with PVM" : "");
 
 function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: boolean }) {
   return (
@@ -179,7 +182,7 @@ function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: 
                     <div className="max-w-56">
                       <Cell2
                         top={<span className="inline-flex items-center gap-1.5">{m.name || m.id}{m.sandboxes && <Tag>Sandboxes</Tag>}</span>}
-                        sub={`${m.os || "Unknown OS"} · ${cpu(m.arch)}`}
+                        sub={`${m.os || "Unknown OS"} · ${cpu(m.arch, m.vm)}`}
                       />
                     </div>
                   </Td>
@@ -198,22 +201,36 @@ function MachinesCard({ machines, loading }: { machines: LabMachine[]; loading: 
 }
 
 // MachineState: its status, and beneath it what matters most about it now:
-// its error, that it can't run labs or isn't shared, whether the control
-// plane reaches it (the agent's tunnel, which terminals and checks need), or
-// when an offline machine was last seen.
+// its error, that it can't run labs or isn't shared, that it is still
+// downloading the labs (it takes no session until it has), whether the
+// control plane reaches it (the agent's tunnel, which terminals and checks
+// need), or when an offline machine was last seen. Downloads that failed
+// show below: those labs download at their first start there.
 function MachineState({ m }: { m: LabMachine }) {
+  const d = m.downloads;
   let line: ReactNode = null;
   if (m.error) line = <span className="block max-w-48 truncate text-bad-fg" title={m.error}>{m.error}</span>;
   else if (!m.able) line = <span className="text-warn-fg">Can't run labs</span>;
   else if (!m.sharing) line = <span className="text-fg-3">Not shared with labs</span>;
   else if (m.status !== "online") line = <span className="text-fg-3" title={when(m.last_seen)}>Last seen {ago(m.last_seen)}</span>;
+  else if (d && !d.ready) line = (
+    <Dot tone="warn" title={`No lab session comes here until it has the labs.${d.doing ? ` Now: ${d.doing}.` : ""}`}>
+      Downloading labs, {d.have} of {d.total}
+    </Dot>
+  );
   else line = m.connected
     ? <Dot tone="ok" title="The agent's tunnel is up: terminals and checks reach this machine">Connected</Dot>
     : <Dot tone="warn" title="The agent's tunnel is down: terminals and checks can't reach this machine">Not connected</Dot>;
+  const failed = d?.failed ?? [];
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge s={m.status} />
       <span className="whitespace-nowrap text-xs">{line}</span>
+      {failed.length > 0 && m.sharing && (
+        <span className="whitespace-nowrap text-xs text-warn-fg" title={failed.map((f) => `${f.image}: ${f.error}`).join("\n")}>
+          {failed.length === 1 ? "1 download failed" : `${failed.length} downloads failed`}
+        </span>
+      )}
     </div>
   );
 }

@@ -17,4 +17,3 @@ export function parseEnv(text: string): [string, string][] {
     return [l.slice(0, at).replace(/^export\s+/, "").trim(), l.slice(at + 1).trim().replace(/^(['"])(.*)\1$/, "$2")] as [string, string];
   });
 }
-

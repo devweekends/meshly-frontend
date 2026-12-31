@@ -680,6 +680,22 @@ export async function sandboxTerminalURL(id: string, cols: number, rows: number)
   return url;
 }
 
+// A file or folder in a running sandbox, as its Files tab lists them.
+export interface SandboxFile {
+  name: string;
+  path: string;
+  type: string; // file, dir or link
+  size: number;
+  mode: string;
+  modified_at: string;
+}
+
+// sandboxFileURL is where the dashboard downloads one of a sandbox's files
+// (signed in: the browser sends the session's cookie).
+export function sandboxFileURL(id: string, path: string) {
+  return withOrg(`/api/v1/sandboxes/${encodeURIComponent(id)}/files?path=${encodeURIComponent(path)}`);
+}
+
 // A sandbox's internet (decision 0049): the websites it may reach (example.com,
 // *.example.com, or * for all), and the last names its machine's filter turned
 // away, newest last.
@@ -741,6 +757,7 @@ export interface LabCounts {
   machines_connected: number; // online, with the agent's tunnel up
   sharers: number;
   mem_free_mb: number;
+  machines_downloading?: number; // online, but still downloading the labs: no session comes to them yet
 }
 
 export interface LabMachine {
@@ -761,6 +778,18 @@ export interface LabMachine {
   used_mb: number;
   sessions: number;
   sandboxes: boolean;
+  vm?: string; // "pvm": its /dev/kvm is PVM's, in software (no hardware virtualization); absent: the CPU's own
+  downloads?: LabDownloads; // absent when its agent doesn't download the labs ahead
+}
+
+// How far a lab machine is with the labs' downloads. It takes sessions once
+// ready: it has tried each download once.
+export interface LabDownloads {
+  ready: boolean;
+  have: number;
+  total: number;
+  doing?: string;
+  failed?: { key: string; image: string; error: string }[];
 }
 
 // A learning platform's service key, never the key itself.
@@ -1096,8 +1125,23 @@ export interface VPSNetwork {
   handshake?: number;
   error?: string; // why its machine couldn't make its tunnel
   machine_can: boolean; // its machine's agent can make its tunnel
-  free_ips: number; // public addresses it could take now
+  free_ips: number; // public addresses it could take now (0 when Meshly gives out none)
+  ips_offered?: boolean; // Meshly still gives out public addresses of their own (decision 0071)
+  door?: string; // its gateway's shared address, where its forwarded ports are
+  forwards?: VPSForward[]; // its ports on that address
+  ssh_door?: string; // the SSH door, for ssh -J (decision 0071)
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
+}
+
+// One of a VPS's ports on its gateway's shared address (internal/cp/vpsforwards.go,
+// decision 0071): what comes to address (door:port) goes to the VPS's to_port.
+export interface VPSForward {
+  proto: "tcp" | "udp";
+  port: number; // on the gateway's address, picked by Meshly
+  to_port: number; // the VPS's own
+  address: string; // what people connect to
+  note?: string;
+  opened_at: number;
 }
 
 // A VPS's firewall (internal/cp/vpsfirewall.go, decision 0045): a cloud's
