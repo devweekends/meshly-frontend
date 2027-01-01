@@ -14,7 +14,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 });
 
 // PasswordInput: a password field with a button that shows what was typed,
-// for choosing a new password (sign-up, a reset, Account).
+// for logging in and for choosing a new password (sign-up, a reset, Account).
 export function PasswordInput({ id, value, onChange, autoComplete, autoFocus }: {
   id: string;
   value: string;

@@ -142,7 +142,7 @@ export function Login() {
           <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!pending} readOnly={!!pending} />
         </Field>
         <Field label="Password" htmlFor="password">
-          <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!!pending} />
+          <PasswordInput id="password" autoComplete="current-password" value={password} onChange={setPassword} autoFocus={!!pending} />
         </Field>
         {providers?.reset && (
           <Link to={`/forgot${email ? `?email=${encodeURIComponent(email)}` : ""}`} className="link -mt-2 self-end text-sm">
