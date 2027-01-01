@@ -21,6 +21,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { Tooltip } from "../components/ui/tooltip";
 import { ago, cores, credits, day, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { VPS_HOUR } from "../lib/prices";
 import { inOrg, useCloud, useSession } from "../session";
 import { DomainList } from "./domains";
 import { Addr, ChecksBadge, checksOf, ConnectDialog, DetailsPanel, FirewallCard, MoveAddress, ProtectionCard, sizeText, StateMenu, statusLabel, usePower } from "./vps-console";
@@ -239,7 +240,7 @@ export function VPSNew() {
                 {sizes.map(([k, s]) => (
                   <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
                     description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
-                    meta={community ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+                    meta={community ? `${credits(s.units * VPS_HOUR)} credits/h` : undefined} />
                 ))}
               </ChoiceCards>
               {community && <p className="text-sm text-fg-3">{diskRate > 0
@@ -1090,16 +1091,20 @@ function Snapshots({ v, onChanged }: { v: VPS; onChanged: () => void }) {
 
 // PriceCard: what it costs in each state (decision 0040).
 function PriceCard({ v }: { v: VPS }) {
+  const { me } = useSession();
+  const disk = me?.storage?.disk_gb_hour ?? 0, snapshot = me?.storage?.snapshot_gb_hour ?? 0;
+  const gb = v.disk_mb / 1024, most = `up to ${v.snapshots?.max ?? 7} of your own, and the last ${v.snapshots?.keep ?? 7} daily ones.`;
   const rows: [string, string][] = [
-    ["Running", `${v.units} credit${v.units > 1 ? "s" : ""} a minute (its size: ${cores(v.cpu_milli)} vCPU, ${mem(v.mem_mb)} memory)`],
-    ["Stopped", "Free. Its disk and copies are kept."],
+    ["Running", `${credits(v.units * VPS_HOUR)} credits an hour (its size: ${cores(v.cpu_milli)} vCPU, ${mem(v.mem_mb)} memory)`],
+    ...(disk > 0 ? [["Its disk", `${credits(gb * disk)} credits an hour for its ${credits(gb)} GB, on or off.`] as [string, string]] : []),
+    ["Stopped", disk > 0 ? "Only its disk. Its files and copies are kept." : "Free. Its disk and copies are kept."],
     ["Waiting for a machine with room", "Free."],
     ["Moving to another machine", "Free until it runs there."],
-    ["Snapshots", `Free for now: up to ${v.snapshots?.max ?? 7} of your own, and the last ${v.snapshots?.keep ?? 7} daily ones.`],
+    ["Snapshots", snapshot > 0 ? `${credits(snapshot)} credits an hour for each GB they hold: ${most}` : `Free for now: ${most}`],
   ];
   return (
     <Card className="max-w-3xl">
-      <CardHeader title="What it costs" description="Credits are spent per minute, only while it runs." />
+      <CardHeader title="What it costs" description="Running is billed by the minute. What is kept is billed by the hour." />
       <CardBody className="p-5 pt-3">
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[14rem_1fr]">
           {rows.map(([k, val]) => (
@@ -1176,7 +1181,7 @@ function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
           {sizes.map(([k, s]) => (
             <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
               description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
-              meta={target === "community" ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+              meta={target === "community" ? `${credits(s.units * VPS_HOUR)} credits/h` : undefined} />
           ))}
         </ChoiceCards>
         <div className="flex justify-end">

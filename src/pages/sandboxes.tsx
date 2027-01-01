@@ -19,6 +19,7 @@ import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { credits, mem, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { UNIT_HOUR } from "../lib/prices";
 import { inOrg, useSession } from "../session";
 import { badgeOf, EndCell, ms, NetCell, PreviewsDialog, restartText, stateLabel } from "./sandbox-parts";
 
@@ -1068,7 +1069,7 @@ ${body}${allow.length ? `
           {info.pause_machines > 0 && ` POST /sandboxes/sbx_.../pause keeps one's memory and files on its machine for up to ${info.paused_keep_days} days, and /resume carries on where it was; with "on_timeout": "pause" its time running out pauses it instead of ending it.`}
           {info.copy_machines > 0 && ` With "on_machine_loss": "restart" a sandbox whose machine goes offline starts again on another one, up to ${info.max_restarts} times: its memory and the files outside its volumes are lost, its volumes come back as their newest copy left them, and its id and links stay.`}
           {info.previews && info.preview_machines > 0 && ` POST /sandboxes/sbx_.../previews with {"port": 8000} gives a website your code runs in one a link anyone can open while it runs (sb.preview(8000) in JavaScript).`}
-          {paid && " You pay credits for each minute one runs: 1 credit a minute per 256 MB or quarter core, whichever is more. With no credits left, sandboxes end. On your organization's own servers it is free."}
+          {paid && ` You pay credits while one runs: ${UNIT_HOUR} an hour per 256 MB or quarter core, whichever is more, billed by the minute. With no credits left, sandboxes end. On your organization's own servers it is free.`}
         </p>
       </CardBody>
     </Card>
