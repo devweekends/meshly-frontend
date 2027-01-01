@@ -2,7 +2,7 @@ import { ArrowLeft, Building2, Check, Globe, Laptop, MailCheck, Rocket } from "l
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { peekNext, peekOrg, rememberNext, rememberOrg } from "../lib/next";
-import { api, OrgRole, PendingSignin, Provider } from "../api";
+import { Account, api, OrgRole, PendingSignin, Provider } from "../api";
 import { Wordmark } from "../components/logo";
 import { DitherField } from "../components/dither-field";
 import { DotMeter } from "../components/dots";
@@ -11,6 +11,7 @@ import { Button } from "../components/ui/button";
 import { ChoiceCard, ChoiceCards } from "../components/ui/choice";
 import { Notice, Skeleton } from "../components/ui/feedback";
 import { Field, Input, PasswordInput } from "../components/ui/input";
+import { rememberTour } from "../lib/tour";
 import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
@@ -225,7 +226,8 @@ export function Signup() {
       const org = invite ? { mode: "invite", invite } : cloud === "create" ? { mode: "create", name: orgName.trim() } : { mode: "community" };
       // With a provider, the server takes the email from it, and there is no password.
       const body = pending ? { name, role, org } : { name, email, password, role, org };
-      await api("/api/v1/auth/signup", { method: "POST", body });
+      const { user } = await api<{ user: Account }>("/api/v1/auth/signup", { method: "POST", body });
+      rememberTour(user.id); // before refresh, which opens the dashboard
       await refresh();
       nav(peekNext() ?? (invite ? (inviteRole === "maintainer" ? "/servers" : "/deploy") : cloud === "create" ? "/org/servers" : role === "provider" ? "/provide/add" : "/deploy"));
     } catch (e) {

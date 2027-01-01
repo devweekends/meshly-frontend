@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Coins,
+  Compass,
   Eye,
   Globe,
   Laptop,
@@ -35,6 +36,7 @@ import { credits } from "./format";
 import { runway } from "./lib/credits";
 import { ThemeCtx } from "./lib/theme-ctx";
 import type { ThemePref } from "./lib/theme";
+import { useTour } from "./lib/tour";
 import { cn } from "./lib/utils";
 import { cloudName, inOrg, orgRoleName, useSession } from "./session";
 
@@ -52,6 +54,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [narrow, setNarrow] = useNarrowSidebar();
   const palette = useCommandPalette();
   const loc = useLocation();
+  const startTour = useTour(me);
   useEffect(() => setOpen(false), [loc.pathname]);
   if (!me) return null;
   return (
@@ -65,7 +68,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </Sheet>
       <CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setOpen(true)} onSearch={() => palette.setOpen(true)} />
+        <TopBar onMenu={() => setOpen(true)} onSearch={() => palette.setOpen(true)} onTour={startTour} />
         <UserViewBar />
         <CreditsBar />
         <main className="min-w-0 flex-1">
@@ -104,11 +107,11 @@ function useNarrowSidebar(): [boolean, (v: boolean) => void] {
 
 // TopBar: the breadcrumb (cloud, section, page), then "Add", credits, the
 // theme and your account. On a phone it also opens the navigation.
-function TopBar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void }) {
+function TopBar({ onMenu, onSearch, onTour }: { onMenu: () => void; onSearch: () => void; onTour: () => void }) {
   const { me } = useSession();
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-glass px-3 backdrop-blur-md sm:px-4 lg:px-6">
-      <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onMenu} aria-label="Open navigation">
+      <Button data-tour="menu" variant="ghost" size="icon-sm" className="lg:hidden" onClick={onMenu} aria-label="Open navigation">
         <MenuIcon />
       </Button>
       <Link to="/" className="flex items-center rounded-md lg:hidden" aria-label="Meshly home">
@@ -116,13 +119,13 @@ function TopBar({ onMenu, onSearch }: { onMenu: () => void; onSearch: () => void
       </Link>
       <Breadcrumbs />
       <div className="ml-auto flex items-center gap-1.5">
-        <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={onSearch} aria-label="Search">
+        <Button data-tour="search" variant="ghost" size="icon-sm" className="lg:hidden" onClick={onSearch} aria-label="Search">
           <Search />
         </Button>
         <NewMenu />
         {!inOrg(me!.user) && <CreditsPill />}
         <ThemeToggle />
-        <AccountMenu />
+        <AccountMenu onTour={onTour} />
       </div>
     </header>
   );
@@ -136,6 +139,7 @@ function CreditsPill() {
     <Tooltip content={r.spend > 0 ? (r.out ? "Your credits have run out" : `About ${r.left} left at today's spend`) : "Your credits"}>
       <Link
         to="/credits"
+        data-tour="credits"
         className={cn(
           "press hidden h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium tnum sm:flex",
           r.low ? "border-warn/40 bg-warn-soft text-warn-fg" : "border-border bg-surface text-fg-2 hover:border-border-strong hover:text-fg",
@@ -237,7 +241,7 @@ function NewMenu() {
   return (
     <Menu>
       <MenuTrigger asChild>
-        <Button size="sm" className="gap-1.5 pl-2.5 pr-2">
+        <Button data-tour="add" size="sm" className="gap-1.5 pl-2.5 pr-2">
           <Plus />
           <span className="hidden sm:inline">Add</span>
           <ChevronDown className="!size-3.5 opacity-70" />
@@ -274,12 +278,13 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
       <div className={cn("pt-3", narrow ? "flex justify-center" : "px-3")}>
         {narrow ? (
           <Tooltip content="Search ⌘K" side="right">
-            <Button variant="ghost" size="icon-sm" onClick={onSearch} aria-label="Search">
+            <Button data-tour="search" variant="ghost" size="icon-sm" onClick={onSearch} aria-label="Search">
               <Search />
             </Button>
           </Tooltip>
         ) : (
           <button
+            data-tour="search"
             onClick={onSearch}
             className="press flex h-9 w-full items-center gap-2 rounded-md border border-border bg-surface pl-2.5 pr-1.5 text-sm text-fg-3 shadow-xs hover:border-border-strong hover:text-fg-2"
           >
@@ -295,7 +300,7 @@ function Sidebar({ narrow = false, onNarrow, onSearch }: { narrow?: boolean; onN
           const here = items.some((it) => it.to === current?.to);
           const open = narrow || here || !closed.has(title);
           return (
-            <div key={title + gi} className={cn(narrow ? "mt-3 border-t border-border pt-3 first:mt-0 first:border-0" : "pt-5")}>
+            <div key={title + gi} data-tour={`nav-${title.toLowerCase()}`} className={cn(narrow ? "mt-3 border-t border-border pt-3 first:mt-0 first:border-0" : "pt-5")}>
               {!narrow && (
                 <button
                   type="button"
@@ -507,22 +512,29 @@ function CreditsBar() {
   );
 }
 
-function AccountMenu() {
+function AccountMenu({ onTour }: { onTour: () => void }) {
   const { me, logout, platformAdmin, userView } = useSession();
   const switchView = useSwitchView();
   const navigate = useNavigate();
   const { pref, setPref } = useContext(ThemeCtx);
+  const touring = useRef(false);
   const u = me!.user;
+  // The closing menu hands the focus back to its button: the tour starts after
+  // that, or its card would lose the focus and the keyboard with it.
+  const menuClosed = () => {
+    if (touring.current) onTour();
+    touring.current = false;
+  };
   return (
     <Menu>
       <MenuTrigger asChild>
-        <button className="press flex size-8 items-center justify-center rounded-full ring-offset-2 ring-offset-bg hover:ring-2 hover:ring-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong" aria-label="Your account">
+        <button data-tour="account" className="press flex size-8 items-center justify-center rounded-full ring-offset-2 ring-offset-bg hover:ring-2 hover:ring-border-strong data-[state=open]:ring-2 data-[state=open]:ring-border-strong" aria-label="Your account">
           <span className="flex size-8 items-center justify-center rounded-full bg-surface-3 text-[11px] font-medium text-fg-2" aria-hidden>
             {initials(u.name)}
           </span>
         </button>
       </MenuTrigger>
-      <MenuContent align="end" className="w-64">
+      <MenuContent align="end" className="w-64" onCloseAutoFocus={menuClosed}>
         <div className="flex flex-col px-2 py-1.5">
           <span className="truncate text-sm font-medium text-fg">{u.name}</span>
           <span className="truncate text-xs text-fg-3">{u.email}</span>
@@ -531,6 +543,7 @@ function AccountMenu() {
         {inOrg(u) && <MenuLabel className="truncate font-normal">{orgRoleName(u)} in {u.org_name}</MenuLabel>}
         {u.is_admin && <MenuLabel className="truncate font-normal">Platform admin</MenuLabel>}
         <MenuItem onSelect={() => navigate("/account")}><Settings />Account</MenuItem>
+        <MenuItem onSelect={() => { touring.current = true; }}><Compass />Take the tour</MenuItem>
         <MenuSeparator />
         <MenuLabel>Theme</MenuLabel>
         <MenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>
