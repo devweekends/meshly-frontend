@@ -16,6 +16,7 @@ import { UseCases } from "../components/use-cases";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/ui/menu";
 import { Button } from "../components/ui/button";
 import { Segmented } from "../components/ui/choice";
+import { UNIT_HOUR, WELCOME } from "../lib/prices";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
 import { installServer, RELEASES } from "../lib/releases";
@@ -396,8 +397,8 @@ function Pricing() {
           In the community cloud, what one person's app spends, the machine's owner earns. In an organization, nobody pays.
         </Head>
         <div className="mx-auto grid w-full max-w-[960px] gap-4 md:grid-cols-2">
-          <Plan first name="Community cloud" figure="500" unit={<><Unit>credits</Unit> to start</>} line="Given to every new community account, so you can deploy at once."
-            points={["1 credit a minute for each unit an app reserves: 0.25\u00a0core or 256\u00a0MB, whichever needs more", "A warm standby copy costs a quarter of that", "Earn the same rate when apps run on your machines"]}>
+          <Plan first name="Community cloud" figure={WELCOME.toLocaleString("en-US")} unit={<><Unit>credits</Unit> to start</>} line="Given to every new community account, so you can deploy at once."
+            points={[`${UNIT_HOUR} credits an hour for each unit an app reserves: 0.25\u00a0core or 256\u00a0MB, whichever needs more`, "A warm standby copy costs a quarter of that", "Earn the same rate when apps run on your machines"]}>
             <Button size="lg" className="w-full" asChild><Link to="/signup">Get started</Link></Button>
           </Plan>
           <Plan name="Organization cloud" figure="Free" unit="on your servers" line="For a team, a lab or a class with machines of its own."
@@ -417,7 +418,7 @@ const faqs: [string, ReactNode][] = [
   ["What happens when a machine goes offline?", "A machine counts as offline after 30 seconds without checking in. A spot app restarts on another machine, a standby app's warm copy takes over, and an active app keeps serving from its other copies."],
   ["What can I deploy?", "Any public container image that listens on a port: an API, a website, a small service. The sizes go from small (0.5 core, 512 MB) to large (2 cores, 2 GB), and a custom size can be anything from 0.1 core and 128 MB up to 16 cores and 64 GB."],
   ["Which machines can share capacity?", "Windows laptops and PCs, and Macs with Apple chips, through the Meshly desktop app (it runs the agent in WSL on Windows and in a small Linux VM on a Mac), and Linux servers with Podman and systemd, through the meshly command."],
-  ["What does it cost?", "In the community cloud, an app spends 1 credit a minute for each unit it reserves, and new community accounts start with 500 credits. You earn credits by sharing a machine. Inside an organization, apps cost nothing."],
+  ["What does it cost?", `In the community cloud, an app spends ${UNIT_HOUR} credits an hour for each unit it reserves, and new community accounts start with ${WELCOME.toLocaleString("en-US")} credits. You earn credits by sharing a machine. Inside an organization, apps cost nothing.`],
 ];
 
 function Faq() {

@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type Dispatch, 
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
+import { STANDBY_HOUR } from "../lib/prices";
 import { perHour } from "../pages/deploy";
 import { find, free, logOf, visitOf, lostFor, modes, nameProblem, pending, poolFree, repoOf, samples, sizes, startFixed, stepOf, toFix, useCloud, WARM, type Act, type App, type Mode, type Page, type Size, type State, type Step } from "./demo-state";
 import { AppIcon, AppScene } from "./app-face";
@@ -484,7 +485,7 @@ function Machines({ s, act }: P) {
 }
 
 function Credits({ s }: { s: State }) {
-  const spend = s.apps.filter((a) => a.state !== "failed" && a.state !== "building").reduce((sum, a) => sum + cost(a), 0), earned = 30 * s.machines.filter((m) => m.on).length, net = spend - earned;
+  const spend = s.apps.filter((a) => a.state !== "failed" && a.state !== "building").reduce((sum, a) => sum + cost(a), 0), earned = sizes.small.units * STANDBY_HOUR * s.machines.filter((m) => m.on).length, net = spend - earned;
   return (
     <div className="flex flex-col gap-4">
       <Title>Credits</Title>

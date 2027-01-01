@@ -18,11 +18,12 @@ import { StatusBadge } from "../components/ui/status";
 import { Cell2, Table, Td, Th, Tr } from "../components/ui/table";
 import { ago, cores, credits, dur, mem, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { UNIT_HOUR } from "../lib/prices";
 import { cn } from "../lib/utils";
 import { fileURL, MESHLY } from "../lib/releases";
 import { runsOrg, useSession } from "../session";
 
-// What a machine can earn when apps fill it: apps pay 1 credit a minute for
+// What a machine can earn when apps fill it: apps pay UNIT_HOUR for
 // every ¼ core or 256 MB they reserve, so a machine holds as many such units
 // as both its cores and its memory allow. An upper bound, said as one.
 export const unitsShared = (cores: number, memGB: number) => Math.max(0, Math.floor(Math.min(cores * 4, (memGB * 1024) / 256)));
@@ -31,7 +32,7 @@ export const unitsShared = (cores: number, memGB: number) => Math.max(0, Math.fl
 function EarnEstimate({ compact }: { compact?: boolean }) {
   const [c, setC] = useState(2);
   const [m, setM] = useState(4);
-  const perHour = unitsShared(c, m) * 60;
+  const perHour = unitsShared(c, m) * UNIT_HOUR;
   const row = (label: string, value: string, input: JSX.Element) => (
     <label className="flex flex-col gap-2 text-sm">
       <span className="flex items-baseline justify-between"><span className="text-fg-2">{label}</span><span className="font-medium tnum">{value}</span></span>
