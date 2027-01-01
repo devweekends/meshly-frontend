@@ -26,6 +26,10 @@ export function runway(c?: Credits, extraPerHour = 0): Runway {
   return { spend, earn, left: net > 0 ? lasts(hours) : "", low: !!c && (out || hours < lowHours), out };
 }
 
+// lastsFor: how long the balance lasts, as a sentence or a figure, or that it
+// isn't going down because machines earn as much as apps spend.
+export const lastsFor = (r: Runway, say: (left: string) => string) => (r.left ? say(r.left) : "Not going down");
+
 // lasts: hours as people say them, rounded so a guess doesn't look exact:
 // "25 min", "6 h 40 min", "14 h", "3 d 4 h".
 export function lasts(hours: number) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, Provider, Providers } from "../api";
+import { supportEmail } from "../lib/support";
 import { cn } from "../lib/utils";
 import { buttonVariants } from "./ui/button";
 
@@ -80,5 +81,7 @@ export const signinNotes: Record<string, { tone: "info" | "bad"; text: string }>
   off: { tone: "bad", text: "That way of signing in is not turned on here. Use your email and password." },
   another: { tone: "bad", text: "This Meshly account already signs in with a different account of that kind. Disconnect it first." },
   taken: { tone: "bad", text: "That account already signs in to a different Meshly account." },
+  suspended: { tone: "bad", text: `This account is suspended. Write to ${supportEmail} if you think that's wrong.` },
+  deleted: { tone: "info", text: "Your account was deleted, with everything it ran." },
   linked: { tone: "info", text: "Connected. You can now sign in with it." },
 };

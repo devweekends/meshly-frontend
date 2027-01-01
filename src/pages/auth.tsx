@@ -3,7 +3,7 @@ import { useBotCheck } from "../components/bot-check";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { peekNext, peekOrg, rememberNext, rememberOrg } from "../lib/next";
-import { Account, api, OrgRole, PendingSignin, Provider } from "../api";
+import { Account, api, ApiError, OrgRole, PendingSignin, Provider } from "../api";
 import { Wordmark } from "../components/logo";
 import { DitherField } from "../components/dither-field";
 import { DotMeter } from "../components/dots";
@@ -532,6 +532,83 @@ export function ResetPassword() {
             {err && <Notice tone="bad">{err}</Notice>}
             <Button type="submit" size="lg" className="mt-2 w-full" loading={busy}>Save password</Button>
           </form>
+        </>
+      )}
+    </AuthLayout>
+  );
+}
+
+// ConfirmEmail: the link in an email that confirms an address (decision 0078):
+// a new account's, which brings its free credits, or the one an account
+// changes to. Opening it changes nothing until the button is pressed: mail
+// scanners open links too. It may be another device than the one signed in.
+export function ConfirmEmail() {
+  const { me, refresh } = useSession();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [token] = useState(() => new URLSearchParams(loc.hash.slice(1)).get("token") ?? "");
+  const [info, setInfo] = useState<{ email: string; change: boolean } | null>(null);
+  const [done, setDone] = useState<{ credits_added: boolean } | null>(null);
+  const [gone, setGone] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (loc.hash) window.history.replaceState(window.history.state, "", loc.pathname);
+    if (!token) return setGone(true);
+    api<{ email: string; change: boolean }>("/api/v1/email/look", { method: "POST", body: { token } })
+      .then(setInfo, (e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr((e as Error).message)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const confirm = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      setDone(await api<{ credits_added: boolean }>("/api/v1/email/confirm", { method: "POST", body: { token } }));
+      refresh();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setGone(true);
+      else setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  const on = <Button size="lg" className="w-full" onClick={() => nav(me ? "/" : "/login", { replace: true })}>{me ? "Go to the dashboard" : "Log in"}</Button>;
+  const h1 = "font-display text-[28px] font-semibold leading-9 tracking-[-0.035em]";
+  return (
+    <AuthLayout footer={null}>
+      {done ? (
+        <>
+          <div className="flex flex-col gap-3">
+            <IconTile className="text-ok-fg"><Check /></IconTile>
+            <h1 className={h1}>{info?.change ? "Email changed" : "Email confirmed"}</h1>
+            <p className="text-base text-fg-3">
+              {info?.change && <>You sign in with <span className="font-medium text-fg">{info.email}</span> from now on. </>}
+              {done.credits_added ? "Your free credits are in your account." : !info?.change && "Thanks, that's all."}
+            </p>
+          </div>
+          {on}
+        </>
+      ) : gone ? (
+        <>
+          <div className="flex flex-col gap-2">
+            <h1 className={h1}>This link doesn't work</h1>
+            <p className="text-base text-fg-3">It has expired or was already used. A link works once, for 24 hours, and only the newest one works. Send a new one from your dashboard.</p>
+          </div>
+          {on}
+        </>
+      ) : !info ? (
+        err ? <Notice tone="bad" title="Could not check this link" onRetry={() => window.location.reload()}>{err}</Notice> : <Skeleton className="h-40 w-full rounded-xl" />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3">
+            <IconTile><MailCheck /></IconTile>
+            <h1 className={h1}>{info.change ? "Confirm your new email" : "Confirm your email"}</h1>
+            <p className="text-base text-fg-3">
+              {info.change ? "Your Meshly account will use " : "Confirm that you made a Meshly account with "}
+              <span className="font-medium text-fg [overflow-wrap:anywhere]">{info.email}</span>. If that wasn't you, close this page.
+            </p>
+          </div>
+          {err && <Notice tone="bad">{err}</Notice>}
+          <Button size="lg" className="w-full" loading={busy} onClick={confirm}>Confirm email</Button>
         </>
       )}
     </AuthLayout>

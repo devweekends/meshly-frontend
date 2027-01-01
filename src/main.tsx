@@ -1,8 +1,9 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./index.css";
+import { Crash } from "./components/crash";
 import { DotMark } from "./components/dots";
 import { ConfirmProvider } from "./components/ui/confirm";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -11,27 +12,59 @@ import { startAnalytics, trackPage } from "./lib/analytics";
 import { loadSite } from "./lib/site";
 import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
-import { DesktopSignin, Forgot, Login, ResetPassword, Signup } from "./pages/auth";
-import { AccountPage } from "./pages/account";
-import { Landing } from "./pages/landing";
-import { DownloadPage } from "./pages/download";
-import { PrivacyPage, TermsPage } from "./pages/legal";
-import { DeployHome, DeployNew, DeploymentPage } from "./pages/deploy";
-import { ImportRepo } from "./pages/import";
-import { JobNew, JobPage, JobsHome } from "./pages/jobs";
-import { SSHKeysPage, VPSHome, VPSNew, VPSPage } from "./pages/vps";
-import { SandboxesPage } from "./pages/sandboxes";
-import { SandboxPage } from "./pages/sandbox";
-import { AddMachine, MachinePage, ProvideHome } from "./pages/provide";
-import { CreditsPage } from "./pages/credits";
-import { AdminCapacity, AdminDeployments, AdminFailovers, AdminLeases, AdminOrgs, AdminOverview, AdminPayments, AdminRequests, AdminUsers } from "./pages/admin";
-import { AdminLabs } from "./pages/admin-labs";
-import { AddBuilder, AdminBuilders } from "./pages/builders";
-import { AdminGateways } from "./pages/gateways";
-import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 import { NotFound } from "./pages/notfound";
-import { ActivatePage } from "./pages/activate";
 import { clearNext, peekNext, rememberNext } from "./lib/next";
+import { page } from "./lib/page";
+import { pages, type PagePath } from "./pages";
+
+// Each page's code comes when it is first opened (lib/page.ts).
+const ConfirmEmail = page(() => import("./pages/auth"), "ConfirmEmail");
+const DesktopSignin = page(() => import("./pages/auth"), "DesktopSignin");
+const Forgot = page(() => import("./pages/auth"), "Forgot");
+const Login = page(() => import("./pages/auth"), "Login");
+const ResetPassword = page(() => import("./pages/auth"), "ResetPassword");
+const Signup = page(() => import("./pages/auth"), "Signup");
+const AccountPage = page(() => import("./pages/account"), "AccountPage");
+const Landing = page(() => import("./pages/landing"), "Landing");
+const DownloadPage = page(() => import("./pages/download"), "DownloadPage");
+const PrivacyPage = page(() => import("./pages/legal"), "PrivacyPage");
+const TermsPage = page(() => import("./pages/legal"), "TermsPage");
+const DeployHome = page(() => import("./pages/deploy"), "DeployHome");
+const DeployNew = page(() => import("./pages/deploy"), "DeployNew");
+const DeploymentPage = page(() => import("./pages/deploy"), "DeploymentPage");
+const ImportRepo = page(() => import("./pages/import"), "ImportRepo");
+const JobNew = page(() => import("./pages/jobs"), "JobNew");
+const JobPage = page(() => import("./pages/jobs"), "JobPage");
+const JobsHome = page(() => import("./pages/jobs"), "JobsHome");
+const SSHKeysPage = page(() => import("./pages/vps"), "SSHKeysPage");
+const VPSHome = page(() => import("./pages/vps"), "VPSHome");
+const VPSNew = page(() => import("./pages/vps"), "VPSNew");
+const VPSPage = page(() => import("./pages/vps"), "VPSPage");
+const SandboxesPage = page(() => import("./pages/sandboxes"), "SandboxesPage");
+const SandboxPage = page(() => import("./pages/sandbox"), "SandboxPage");
+const AddMachine = page(() => import("./pages/provide"), "AddMachine");
+const MachinePage = page(() => import("./pages/provide"), "MachinePage");
+const ProvideHome = page(() => import("./pages/provide"), "ProvideHome");
+const CreditsPage = page(() => import("./pages/credits"), "CreditsPage");
+const AdminCapacity = page(() => import("./pages/admin"), "AdminCapacity");
+const AdminDeployments = page(() => import("./pages/admin"), "AdminDeployments");
+const AdminFailovers = page(() => import("./pages/admin"), "AdminFailovers");
+const AdminLeases = page(() => import("./pages/admin"), "AdminLeases");
+const AdminOrgs = page(() => import("./pages/admin"), "AdminOrgs");
+const AdminOverview = page(() => import("./pages/admin"), "AdminOverview");
+const AdminPayments = page(() => import("./pages/admin"), "AdminPayments");
+const AdminRequests = page(() => import("./pages/admin"), "AdminRequests");
+const AdminUsers = page(() => import("./pages/admin"), "AdminUsers");
+const AdminLabs = page(() => import("./pages/admin-labs"), "AdminLabs");
+const AddBuilder = page(() => import("./pages/builders"), "AddBuilder");
+const AdminBuilders = page(() => import("./pages/builders"), "AdminBuilders");
+const AdminGateways = page(() => import("./pages/gateways"), "AdminGateways");
+const MyServers = page(() => import("./pages/org"), "MyServers");
+const OrgConsumers = page(() => import("./pages/org"), "OrgConsumers");
+const OrgMembers = page(() => import("./pages/org"), "OrgMembers");
+const OrgServers = page(() => import("./pages/org"), "OrgServers");
+const UsagePage = page(() => import("./pages/org"), "UsagePage");
+const ActivatePage = page(() => import("./pages/activate"), "ActivatePage");
 
 // Home: visitors see the landing page; an organization's admin lands on its
 // overview, a server maintainer on their servers, a member on their apps, and
@@ -65,82 +98,110 @@ function Guard({ admin, org, maintainer, community, children }: { admin?: boolea
   const u = me.user;
   if ((admin && !u.is_admin) || (org && !runsOrg(u)) || (maintainer && !maintainsServers(u)) || (community && inOrg(u)))
     return <Navigate to="/" replace />;
-  return <Shell>{children}</Shell>;
+  // A page that crashes, or is still on its way, leaves the menu in place.
+  return <Shell><Crash on={loc.pathname}><Suspense fallback={<Splash page />}>{children}</Suspense></Crash></Shell>;
 }
 
-// Splash: shown only if the session takes a moment, so fast loads never flash.
-function Splash() {
+// Splash: shown only if the session or a page's code takes a moment, so fast
+// loads never flash.
+function Splash({ page }: { page?: boolean }) {
   const [show, setShow] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setShow(true), 250);
     return () => clearTimeout(t);
   }, []);
   return (
-    <div className="grid h-full place-items-center" aria-busy="true" aria-label="Loading">
+    <div className={page ? "grid h-[50vh] place-items-center" : "grid h-full place-items-center"} aria-busy="true" aria-label="Loading">
       {show && <DotMark className="dot-pulse" size={3} />}
     </div>
   );
 }
 
+// The pages in pages.ts, each with what it shows: a page missing from either
+// doesn't compile.
+const routes: Record<PagePath, JSX.Element> = {
+  "/": <Home />,
+  "/login": <Login />,
+  "/signup": <Signup />,
+  "/forgot": <Forgot />,
+  "/reset": <ResetPassword />,
+  "/confirm": <ConfirmEmail />,
+  "/privacy": <PrivacyPage />,
+  "/terms": <TermsPage />,
+  "/download": <DownloadPage />,
+  "/desktop-signin": <DesktopSignin />,
+  "/deploy": <Guard><DeployHome /></Guard>,
+  "/deploy/new": <Guard><DeployNew /></Guard>,
+  "/deploy/import": <Guard><ImportRepo /></Guard>,
+  "/deploy/:name": <Guard><DeploymentPage /></Guard>,
+  "/jobs": <Guard><JobsHome /></Guard>,
+  "/jobs/new": <Guard><JobNew /></Guard>,
+  "/jobs/:name": <Guard><JobPage /></Guard>,
+  "/vps": <Guard><VPSHome /></Guard>,
+  "/vps/new": <Guard><VPSNew /></Guard>,
+  "/vps/keys": <Guard><SSHKeysPage /></Guard>,
+  "/vps/:name": <Guard><VPSPage /></Guard>,
+  "/sandboxes": <Guard><SandboxesPage /></Guard>,
+  "/sandboxes/:id": <Guard><SandboxPage /></Guard>,
+  "/usage": <Guard><UsagePage mine /></Guard>,
+  "/account": <Guard><AccountPage /></Guard>,
+  "/activate": <Guard><ActivatePage /></Guard>,
+  "/provide": <Guard community><ProvideHome /></Guard>,
+  "/provide/add": <Guard community><AddMachine /></Guard>,
+  "/provide/:id": <Guard community><MachinePage /></Guard>,
+  "/credits": <Guard community><CreditsPage /></Guard>,
+  "/servers": <Guard maintainer><MyServers /></Guard>,
+  "/servers/:id": <Guard maintainer><MachinePage server /></Guard>,
+  "/org": <Guard org><AdminOverview /></Guard>,
+  "/org/servers": <Guard org><OrgServers /></Guard>,
+  "/org/servers/:id": <Guard org><MachinePage server /></Guard>,
+  "/org/members": <Guard org><OrgMembers /></Guard>,
+  "/org/consumers": <Guard org><OrgConsumers /></Guard>,
+  "/org/deployments": <Guard org><AdminDeployments /></Guard>,
+  "/org/usage": <Guard org><UsagePage /></Guard>,
+  "/admin": <Guard admin><AdminOverview /></Guard>,
+  "/admin/capacity": <Guard admin><AdminCapacity /></Guard>,
+  "/admin/labs": <Guard admin><AdminLabs /></Guard>,
+  "/admin/builders": <Guard admin><AdminBuilders /></Guard>,
+  "/admin/builders/new": <Guard admin><AddBuilder /></Guard>,
+  "/admin/gateways": <Guard admin><AdminGateways /></Guard>,
+  "/admin/deployments": <Guard admin><AdminDeployments /></Guard>,
+  "/admin/leases": <Guard admin><AdminLeases /></Guard>,
+  "/admin/payments": <Guard admin><AdminPayments /></Guard>,
+  "/admin/usage": <Guard admin><UsagePage /></Guard>,
+  "/admin/failovers": <Guard admin><AdminFailovers /></Guard>,
+  "/admin/users": <Guard admin><AdminUsers /></Guard>,
+  "/admin/requests": <Guard admin><AdminRequests /></Guard>,
+  "/admin/orgs": <Guard admin><AdminOrgs /></Guard>,
+};
+const paths = Object.keys(pages) as PagePath[];
+
+// titleOf is what the browser's tab says for an address. An address can match
+// two patterns (/deploy/new, /deploy/:name): the one without a name wins.
+function titleOf(pathname: string) {
+  for (const p of [...paths].sort((a, b) => Number(a.includes(":")) - Number(b.includes(":")))) {
+    const m = matchPath(p, pathname);
+    if (!m) continue;
+    if (p === "/") return pages[p];
+    return `${pages[p].replace(/:(\w+)/, (_, k: string) => (m.params as Record<string, string | undefined>)[k] ?? "")} · Meshly`;
+  }
+  return "Page not found · Meshly";
+}
+
 function App() {
   const { loading } = useSession();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    document.title = titleOf(pathname);
+  }, [pathname]);
   if (loading) return <Splash />;
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/login" element={<Login />} />
-      <Route path="/signup" element={<Signup />} />
-      <Route path="/forgot" element={<Forgot />} />
-      <Route path="/reset" element={<ResetPassword />} />
-      <Route path="/privacy" element={<PrivacyPage />} />
-      <Route path="/terms" element={<TermsPage />} />
-      <Route path="/download" element={<DownloadPage />} />
-      <Route path="/desktop-signin" element={<DesktopSignin />} />
-      <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
-      <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />
-      <Route path="/deploy/import" element={<Guard><ImportRepo /></Guard>} />
-      <Route path="/deploy/:name" element={<Guard><DeploymentPage /></Guard>} />
-      <Route path="/jobs" element={<Guard><JobsHome /></Guard>} />
-      <Route path="/jobs/new" element={<Guard><JobNew /></Guard>} />
-      <Route path="/jobs/:name" element={<Guard><JobPage /></Guard>} />
-      <Route path="/vps" element={<Guard><VPSHome /></Guard>} />
-      <Route path="/vps/new" element={<Guard><VPSNew /></Guard>} />
-      <Route path="/vps/keys" element={<Guard><SSHKeysPage /></Guard>} />
-      <Route path="/vps/:name" element={<Guard><VPSPage /></Guard>} />
-      <Route path="/sandboxes" element={<Guard><SandboxesPage /></Guard>} />
-      <Route path="/sandboxes/:id" element={<Guard><SandboxPage /></Guard>} />
-      <Route path="/usage" element={<Guard><UsagePage mine /></Guard>} />
-      <Route path="/account" element={<Guard><AccountPage /></Guard>} />
-      <Route path="/activate" element={<Guard><ActivatePage /></Guard>} />
-      <Route path="/provide" element={<Guard community><ProvideHome /></Guard>} />
-      <Route path="/provide/add" element={<Guard community><AddMachine /></Guard>} />
-      <Route path="/provide/:id" element={<Guard community><MachinePage /></Guard>} />
-      <Route path="/credits" element={<Guard community><CreditsPage /></Guard>} />
-      <Route path="/servers" element={<Guard maintainer><MyServers /></Guard>} />
-      <Route path="/servers/:id" element={<Guard maintainer><MachinePage server /></Guard>} />
-      <Route path="/org" element={<Guard org><AdminOverview /></Guard>} />
-      <Route path="/org/servers" element={<Guard org><OrgServers /></Guard>} />
-      <Route path="/org/servers/:id" element={<Guard org><MachinePage server /></Guard>} />
-      <Route path="/org/members" element={<Guard org><OrgMembers /></Guard>} />
-      <Route path="/org/consumers" element={<Guard org><OrgConsumers /></Guard>} />
-      <Route path="/org/deployments" element={<Guard org><AdminDeployments /></Guard>} />
-      <Route path="/org/usage" element={<Guard org><UsagePage /></Guard>} />
-      <Route path="/admin" element={<Guard admin><AdminOverview /></Guard>} />
-      <Route path="/admin/capacity" element={<Guard admin><AdminCapacity /></Guard>} />
-      <Route path="/admin/labs" element={<Guard admin><AdminLabs /></Guard>} />
-      <Route path="/admin/builders" element={<Guard admin><AdminBuilders /></Guard>} />
-      <Route path="/admin/builders/new" element={<Guard admin><AddBuilder /></Guard>} />
-      <Route path="/admin/gateways" element={<Guard admin><AdminGateways /></Guard>} />
-      <Route path="/admin/deployments" element={<Guard admin><AdminDeployments /></Guard>} />
-      <Route path="/admin/leases" element={<Guard admin><AdminLeases /></Guard>} />
-      <Route path="/admin/payments" element={<Guard admin><AdminPayments /></Guard>} />
-      <Route path="/admin/usage" element={<Guard admin><UsagePage /></Guard>} />
-      <Route path="/admin/failovers" element={<Guard admin><AdminFailovers /></Guard>} />
-      <Route path="/admin/users" element={<Guard admin><AdminUsers /></Guard>} />
-      <Route path="/admin/requests" element={<Guard admin><AdminRequests /></Guard>} />
-      <Route path="/admin/orgs" element={<Guard admin><AdminOrgs /></Guard>} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
+    <Suspense fallback={<Splash />}>
+      <Routes>
+        {paths.map((p) => <Route key={p} path={p} element={routes[p]} />)}
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
   );
 }
 
@@ -167,10 +228,12 @@ function Root() {
     <ThemeCtx.Provider value={{ pref, setPref }}>
       <TooltipProvider>
         <ConfirmProvider>
-          <BrowserRouter>
+          {/* The transition keeps the page you are on until the next one's code is here. */}
+          <BrowserRouter future={{ v7_startTransition: true }}>
             <SessionProvider>
+              <Crash full><App /></Crash>
+              {/* After App, which sets the tab's title: a visit is reported with it. */}
               <Analytics />
-              <App />
             </SessionProvider>
           </BrowserRouter>
         </ConfirmProvider>

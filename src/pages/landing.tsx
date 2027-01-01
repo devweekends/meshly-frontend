@@ -11,6 +11,7 @@ import { PriceFinder } from "../components/landing-tiles";
 import { MeshDemo } from "../components/mesh-demo";
 import { Count, Reveal } from "../components/motion";
 import { Showcase } from "../components/showcase";
+import { useProviders } from "../components/signin";
 import { StepsDemo } from "../components/steps-demo";
 import { UseCases } from "../components/use-cases";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../components/ui/menu";
@@ -20,7 +21,8 @@ import { UNIT_HOUR, WELCOME } from "../lib/prices";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
 import { installServer, RELEASES } from "../lib/releases";
-import { ThemeCtx } from "../shell";
+import { supportEmail } from "../lib/support";
+import { ThemeCtx } from "../lib/theme-ctx";
 
 // The public landing page: what Meshly is, who it is for, and one
 // thing to do next (create an account). Its prices and limits are the platform's
@@ -198,7 +200,11 @@ function OrgBox() {
 // repository and go (signing up on the way), or copy the command that shares
 // a computer.
 function TryBox() {
-  const [tab, setTab] = useState<"image" | "github" | "share">("image");
+  // Most people have a repository, not an image: that comes first, unless this
+  // server can't read GitHub.
+  const providers = useProviders();
+  const [picked, setTab] = useState<"image" | "github" | "share" | null>(null);
+  const tab = picked ?? (providers && !providers.github ? "image" : "github");
   const [value, setValue] = useState("");
   const nav = useNavigate();
   const tabs: [typeof tab, string, string][] = [["image", "Deploy an image", "Image"], ["github", "Import from GitHub", "GitHub"], ["share", "Share a machine", "Share"]];
@@ -464,7 +470,7 @@ export function Footer() {
   const repo = "https://github.com/devweekends/";
   const product: FootLink[] = [["How it works", "/#how"], ["Use cases", "/#use-cases"], ["Share a laptop", "/#share"], ["Organizations", "/#organizations"], ["Pricing", "/#pricing"], ["Download", "/download"]];
   const open: FootLink[] = [["Control plane", `${repo}meshly-control-plane`], ["Agent and desktop app", `${repo}meshly-agent`], ["Dashboard", `${repo}meshly-frontend`], ["JavaScript SDK", `${repo}meshly-sdk`], ["Releases", RELEASES], ["Docs", "https://docs.meshlycloud.com"]];
-  const account: FootLink[] = [["Log in", "/login"], ["Sign up", "/signup"]], legal: FootLink[] = [["FAQ", "/#faq"], ["Privacy", "/privacy"], ["Terms", "/terms"]];
+  const account: FootLink[] = [["Log in", "/login"], ["Sign up", "/signup"]], legal: FootLink[] = [["FAQ", "/#faq"], ["Get help", `mailto:${supportEmail}`], ["Privacy", "/privacy"], ["Terms", "/terms"]];
   return (
     <footer className="pb-5 sm:pb-8">
       <Container>
@@ -504,7 +510,7 @@ function FootLinks({ title, links }: { title: string; links: FootLink[] }) {
     <nav aria-label={title} className="flex flex-col gap-3 text-sm pointer-coarse:gap-0">
       <span className="font-medium text-fg pointer-coarse:pb-1">{title}</span>
       {links.map(([l, to]) => to.startsWith("http") ? <a key={to} href={to} target="_blank" rel="noreferrer" className={look}>{l}</a>
-        : to.includes("#") ? <a key={to} href={to} className={look}>{l}</a>
+        : to.includes("#") || to.startsWith("mailto:") ? <a key={to} href={to} className={look}>{l}</a>
         : <Link key={to} to={to} className={look}>{l}</Link>)}
     </nav>
   );
@@ -512,12 +518,6 @@ function FootLinks({ title, links }: { title: string; links: FootLink[] }) {
 
 export function Landing() {
   const [who] = useWho();
-  useEffect(() => {
-    document.title = "Meshly: a cloud made of the computers you already have";
-    return () => {
-      document.title = "Meshly";
-    };
-  }, []);
   return (
     <div className="relative isolate min-h-full bg-bg">
       <Backdrop view={who} />

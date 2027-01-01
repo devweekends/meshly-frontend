@@ -239,10 +239,6 @@ export function DownloadPage() {
   useEffect(() => {
     // Opened from the landing page's button, the page would keep its scroll.
     window.scrollTo(0, 0);
-    document.title = "Download Meshly";
-    return () => {
-      document.title = "Meshly";
-    };
   }, []);
   return (
     <div className="relative isolate min-h-full bg-bg">

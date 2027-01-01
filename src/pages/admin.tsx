@@ -1,5 +1,5 @@
 import { Banknote, Boxes, Building2, Check, ChevronDown, ChevronRight, Coins, Inbox, Layers, Plus, Receipt, Server, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Capacity, CapacityStatus, CloudSummary, Deployment, Failover, LabsPage, Lease, Org, OrgDetail, Payment, SecurityRow, ServerKey, TrendPoint, UseCaseRequest, UserRow } from "../api";
@@ -641,7 +641,7 @@ export function AdminUsers() {
                 const open = () => setOpenId(u.id);
                 return (
                   <Tr key={u.id} onClick={open}>
-                    <Td><RowName onOpen={open} sub={u.email}>{u.name}</RowName></Td>
+                    <Td><RowName onOpen={open} sub={u.email}>{u.name}{u.suspended_at ? <Tag className="ml-2">Suspended</Tag> : null}</RowName></Td>
                     <Td className="hidden text-fg-2 @[520px]:table-cell"><span className="flex items-center gap-2">{roleOf(u)}{u.is_admin && <Tag>Platform admin</Tag>}</span></Td>
                     {cloud === "all" && <Td className="hidden text-fg-2 @[820px]:table-cell">{u.org_name || "Community"}</Td>}
                     <Td num className="hidden @[680px]:table-cell">{u.org_id && !u.credits.balance ? <span className="text-fg-4">-</span> : credits(u.credits.balance)}</Td>
@@ -664,6 +664,22 @@ function PersonPanel({ u: shown, onClose, onChanged }: { u?: UserRow; onClose: (
   const { me } = useSession();
   const [log, setLog] = useState<LogScope | null>(null);
   const [giving, setGiving] = useState<UserRow | null>(null);
+  const [suspending, setSuspending] = useState<UserRow | null>(null);
+  const confirm = useConfirm();
+  const restore = async () => {
+    if (!(await confirm({
+      title: `Restore ${u!.name}?`,
+      description: "They can sign in again, and the apps and VPSs that suspending stopped start again. Sandboxes and job runs that ended stay ended.",
+      confirmLabel: "Restore",
+    }))) return;
+    try {
+      await api(`/api/v1/admin/users/${u!.id}/suspend`, { method: "DELETE" });
+      toast.success(`${u!.name} is restored`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    onChanged();
+  };
   const set = async (body: Record<string, unknown>, done: string) => {
     try {
       await api("/api/v1/admin/users", { method: "PUT", body: { user_id: u!.id, ...body } });
@@ -705,11 +721,22 @@ function PersonPanel({ u: shown, onClose, onChanged }: { u?: UserRow; onClose: (
             ]}>
               <Button size="sm" variant="secondary" className="w-fit" onClick={() => setLog({ user: u })}><ShieldCheck />Security log</Button>
             </Facts>
+            {u.suspended_at ? (
+              <Facts title="Suspended" items={[["Since", stamp(u.suspended_at)], ["Why", u.suspended_why]]}>
+                <Button size="sm" variant="secondary" className="w-fit" onClick={restore}>Restore</Button>
+              </Facts>
+            ) : !u.is_admin && (
+              <Facts title="Suspend">
+                <p className="text-sm text-fg-3">Signs them out and stops everything they run. Nothing is deleted, and you can undo it.</p>
+                <Button size="sm" variant="secondary" className="w-fit" onClick={() => setSuspending(u)}>Suspend</Button>
+              </Facts>
+            )}
           </>
         )}
       </Panel>
       <SecurityLog scope={log} onScope={setLog} />
       <GiveCredits user={giving} onClose={() => setGiving(null)} onDone={onChanged} />
+      <SuspendPerson user={suspending} onClose={() => setSuspending(null)} onDone={onChanged} />
     </>
   );
 }
@@ -765,6 +792,49 @@ function GiveCredits({ user, onClose, onDone }: { user: UserRow | null; onClose:
           <Input id="give-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Sorry about Tuesday's outage" />
         </Field>
       </div>
+    </Dialog>
+  );
+}
+
+// SuspendPerson: a platform admin stops someone (decision 0079), saying why.
+function SuspendPerson({ user, onClose, onDone }: { user: UserRow | null; onClose: () => void; onDone: () => void }) {
+  const shown = useLast(user ?? undefined);
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const close = () => { setReason(""); setErr(""); onClose(); };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    setBusy(true);
+    try {
+      await api(`/api/v1/admin/users/${user!.id}/suspend`, { method: "POST", body: { reason: reason.trim() } });
+      toast.success(`${user!.name} is suspended`);
+      onDone();
+      close();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <Dialog
+      open={!!user}
+      onOpenChange={(o) => !o && close()}
+      title={`Suspend ${shown?.name ?? ""}?`}
+      description="They are signed out everywhere and can't sign in. Their apps pause, their VPSs power off, and their job runs and running sandboxes end. Machines they share stay in the pool."
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>Cancel</Button>
+          <Button type="submit" form="suspend-form" variant="danger" loading={busy} disabled={!reason.trim()}>Suspend</Button>
+        </>
+      }
+    >
+      <form id="suspend-form" onSubmit={submit}>
+        <Field label="Why" htmlFor="suspend-reason" hint="They see this when they try to sign in." error={err}>
+          <Input id="suspend-reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="Sending spam from an app" autoFocus />
+        </Field>
+      </form>
     </Dialog>
   );
 }
@@ -976,6 +1046,13 @@ function eventName(r: SecurityRow) {
     case "admin_granted": return "Made a platform admin";
     case "admin_revoked": return "No longer a platform admin";
     case "role_changed": return "Role changed";
+    case "email_confirmed": return "Confirmed their email";
+    case "email_change_asked": return "Asked to change their email";
+    case "email_changed": return "Changed their email";
+    case "sessions_ended": return "Signed out other devices";
+    case "suspended": return "Suspended";
+    case "restored": return "Restored";
+    case "account_deleted": return "Deleted their account";
   }
   return r.kind;
 }
