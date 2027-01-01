@@ -1131,6 +1131,7 @@ export interface VPSNetwork {
   door?: string; // its gateway's shared address, where its forwarded ports are
   forwards?: VPSForward[]; // its ports on that address
   ssh_door?: string; // the SSH door, for ssh -J (decision 0071)
+  forwards_on?: boolean; // its operator turned on ports from the internet (VPS_FORWARDS)
   peers?: { name: string; private_ip: string }[]; // its owner's other VPSs on its network
 }
 
