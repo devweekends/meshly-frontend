@@ -1,6 +1,6 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "sonner";
 import "./index.css";
 import { DotMark } from "./components/dots";
@@ -31,7 +31,15 @@ import { AdminGateways } from "./pages/gateways";
 import { MyServers, OrgConsumers, OrgMembers, OrgServers, UsagePage } from "./pages/org";
 import { NotFound } from "./pages/notfound";
 import { ActivatePage } from "./pages/activate";
+import { load } from "./lib/load";
 import { clearNext, peekNext, rememberNext } from "./lib/next";
+
+// The guides and the blog are loaded when they are opened.
+const articles = () => import("./pages/articles");
+const GuidesPage = load(() => articles().then((m) => ({ default: m.GuidesPage })));
+const GuidePage = load(() => articles().then((m) => ({ default: m.GuidePage })));
+const BlogPage = load(() => articles().then((m) => ({ default: m.BlogPage })));
+const PostPage = load(() => articles().then((m) => ({ default: m.PostPage })));
 
 // Home: visitors see the landing page; an organization's admin lands on its
 // overview, a server maintainer on their servers, a member on their apps, and
@@ -95,6 +103,12 @@ function App() {
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/download" element={<DownloadPage />} />
+      <Route element={<Suspense fallback={<Splash />}><Outlet /></Suspense>}>
+        <Route path="/guides" element={<GuidesPage />} />
+        <Route path="/guides/:slug" element={<GuidePage />} />
+        <Route path="/blog" element={<BlogPage />} />
+        <Route path="/blog/:slug" element={<PostPage />} />
+      </Route>
       <Route path="/desktop-signin" element={<DesktopSignin />} />
       <Route path="/deploy" element={<Guard><DeployHome /></Guard>} />
       <Route path="/deploy/new" element={<Guard><DeployNew /></Guard>} />

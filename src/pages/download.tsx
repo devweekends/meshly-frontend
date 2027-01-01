@@ -109,7 +109,7 @@ function MacSteps({ origin }: { origin: string }) {
           },
           {
             title: "It starts sharing",
-            body: <p>Meshly sets the VM up and starts sharing, a few minutes the first time. Its window shows what your Mac shares and earns, and lets you share it with Edorax's labs too.</p>,
+            body: <p>Choose how much to share and press the button. Meshly then sets the VM up and starts sharing, a few minutes the first time. Its window shows what your Mac shares and earns, and lets you share it with Edorax's labs too.</p>,
           },
         ]}
       />
@@ -148,7 +148,7 @@ function WindowsSteps({ origin, zip, release }: { origin: string; zip: Downloads
         },
         {
           title: "Create your account",
-          body: <p>Meshly then installs its agent in WSL, Windows' own Linux, and starts sharing. Its window shows what your laptop shares and earns, and lets you share it with Edorax's labs too. If WSL is missing, Meshly shows the one command that adds it.</p>,
+          body: <p>Then choose how much to share and press the button. Meshly installs its agent in WSL, Windows' own Linux, and starts sharing. Its window shows what your laptop shares and earns, and lets you share it with Edorax's labs too. If WSL is missing, Meshly shows the one command that adds it.</p>,
         },
       ]}
     />
@@ -290,6 +290,7 @@ export function DownloadPage() {
               </Note>
             </div>
             <p data-quiet className="mx-auto mt-8 w-fit text-center text-sm text-fg-2">
+              {os !== "linux" && <>Stuck on a step? <Link to={`/guides/share-a-laptop?on=${os}`} className="link">Follow the guide.</Link><br /></>}
               Already installed? <Link to="/login" className="link">Log in</Link> to see your machines and credits.
             </p>
           </Container>
