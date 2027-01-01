@@ -203,10 +203,9 @@ export function DetailsPanel({ v, go }: { v: VPS; go: (tab: string) => void }) {
             <Fact label="Private address">
               {v.private_ip ? <Addr ip={v.private_ip} /> : <GoLink onClick={() => go("networking")}>Off: turn it on</GoLink>}
             </Fact>
-            <Fact label="Public address">
+            <Fact label={v.public_ip ? "Public address" : "From the internet"}>
               {v.public_ip ? <Addr ip={v.public_ip} />
-                : n && !n.ips_offered ? <GoLink onClick={() => go("networking")}>None: reached through Meshly's shared address</GoLink>
-                : <GoLink onClick={() => go("networking")}>None: get one</GoLink>}
+                : <GoLink onClick={() => go("networking")}>Through Meshly: links, the terminal, meshly ssh</GoLink>}
             </Fact>
             <Fact label="Its internet leaves from">
               {n?.mode === "egress" && n.egress_ip ? <Addr ip={n.egress_ip} /> : <span className="text-fg-2">its machine's home connection</span>}
@@ -408,13 +407,15 @@ export function ConnectDialog({ v, open, onOpenChange, onTerminal, go }: {
                 <CopyField text={`Host ${v.name}\n  User root\n  ProxyJump ${door}`} label="Copy the config block" />
               </Step>
               <Step n={sshd ? 3 : 2}>
-                <span>Other ports, such as a database or a game server: open them on its Networking tab, at a port of Meshly's shared address.</span>
-                <div><Button size="sm" variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Its ports</Button></div>
+                <span>{v.network?.forwards_on
+                  ? "Other ports, such as a database or a game server: open them on its Networking tab, at a port of Meshly's shared address."
+                  : "A website in it: share its port as a link on its Networking tab."}</span>
+                <div><Button size="sm" variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Its networking</Button></div>
               </Step>
             </div>
           ) : (
             <div className="flex flex-col gap-3 text-sm text-fg-2">
-              <p>It has no public address of its own, so the internet can't reach it directly. Use meshly ssh or the browser, or open its ports on Meshly's shared address.</p>
+              <p>The internet reaches it through Meshly, not at an address of its own. Use meshly ssh or the browser terminal, or share a website in it as a link{v.network?.forwards_on ? ", or open its ports on Meshly's shared address" : ""}.</p>
               <div><Button variant="secondary" onClick={() => { onOpenChange(false); go("networking"); }}><Globe />Its network</Button></div>
             </div>
           )
@@ -519,11 +520,11 @@ export function FirewallCard({ v, onChanged }: { v: VPS; onChanged: () => void }
   return (
     <Card>
       <CardHeader title="Firewall"
-        description="Like a cloud's security group: it decides what reaches its public address from the internet. It is checked on Meshly's gateway, before anything reaches your VPS." />
+        description="Like a cloud's security group: it decides what reaches it from the internet, at its own address or at its ports on Meshly's shared address. It is checked on Meshly's gateway, before anything reaches your VPS." />
       <CardBody className="flex flex-col gap-4 p-5 pt-3">
         {!fw.applies && (
-          <Notice tone="info" title="It has no public address">
-            Nothing on the internet can reach it directly now. These rules start to count once it has an address of its own.
+          <Notice tone="info" title="Nothing reaches it straight from the internet">
+            It has no port open to the internet now: links, the terminal and meshly ssh come through Meshly, and these rules don't block them. The rules start to count once a port of it is open to the internet.
           </Notice>
         )}
         <label className="flex items-start gap-3 text-sm">
@@ -532,15 +533,15 @@ export function FirewallCard({ v, onChanged }: { v: VPS; onChanged: () => void }
             <span className="font-medium">Only let in what these rules allow</span>
             <span className="text-fg-3">
               {on
-                ? "Everything else sent to its public address is dropped. Answers to its own connections still get in, and your other VPSs on its private network always reach it."
-                : "Off: every port of its public address is open to the internet. Turn it on, and allow only what you run."}
+                ? "Everything else sent to it from the internet is dropped. Answers to its own connections still get in, and your other VPSs on its private network always reach it."
+                : "Off: whatever is open to the internet gets every visit. Turn it on, and allow only what you run."}
             </span>
           </span>
         </label>
         {on && (
           <>
             {rules.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border p-4 text-sm text-fg-3">No rules: nothing gets in at its public address. Add one below, such as SSH or HTTPS.</p>
+              <p className="rounded-lg border border-dashed border-border p-4 text-sm text-fg-3">No rules: nothing gets in from the internet. Add one below, such as SSH or HTTPS.</p>
             ) : (
               <Table>
                 <thead><tr><Th className="w-52">Type</Th><Th className="w-32">Ports</Th><Th className="w-48">From</Th><Th>Note</Th><Th><span className="sr-only">Remove</span></Th></tr></thead>

@@ -4,7 +4,9 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner";
 import { api, Point, SSHKey, VPS, vpsDomainCalls, VPSForward, VPSNetwork, VPSOptions, vpsPath, VPSSnapshot, vpsTerminalURL } from "../api";
 import { LineChart } from "../components/chart";
+import { NetworkGuide } from "../components/network-guide";
 import { PageHeader, Stat, Stats } from "../components/page";
+import { Fold } from "../components/section";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
@@ -89,11 +91,12 @@ export function VPSHome() {
     (show === "all" || (show === "running" && v.status === "running") || (show === "stopped" && v.status === "stopped") || (show === "attention" && needs(v))) &&
     (!term || [v.name, v.id, v.private_ip, v.public_ip, v.machine, v.image_label, v.owner].some((x) => x?.toLowerCase().includes(term))));
   const count = (f: (v: VPS) => boolean) => all.filter(f).length;
+  const anyIP = all.some((v) => v.public_ip); // the column shows only when one of them has an address of its own
   return (
     <>
       <PageHeader
         title="VPS"
-        description="Linux servers with root access. Each keeps its files through reboots and moves, and can have private and public addresses of its own."
+        description="Linux servers with root access. Each keeps its files through reboots and moves. Your VPSs talk on a private network, and you reach them through Meshly: links, the terminal and meshly ssh."
         actions={
           <>
             <Button variant="secondary" asChild><Link to="/vps/keys"><KeyRound />SSH keys</Link></Button>
@@ -133,7 +136,7 @@ export function VPSHome() {
                     <Th>State</Th>
                     <Th>Status checks</Th>
                     <Th>Private address</Th>
-                    <Th>Public address</Th>
+                    {anyIP && <Th>Public address</Th>}
                     <Th>Machine</Th>
                     {paid && <Th num>Credits</Th>}
                     <Th><span className="sr-only">Actions</span></Th>
@@ -151,12 +154,12 @@ export function VPSHome() {
                       <Td><StatusBadge s={v.status} label={statusLabel[v.status]} /></Td>
                       <Td><ChecksBadge v={v} short /></Td>
                       <Td><Addr ip={v.private_ip} /></Td>
-                      <Td>
+                      {anyIP && <Td>
                         <span className="flex items-center gap-1">
                           <Addr ip={v.public_ip} />
                           {v.public_ip && !v.firewall_on && <Tooltip content="Its firewall is off: every port is open"><ShieldAlert className="size-3.5 text-warn-fg" aria-label="Firewall off" /></Tooltip>}
                         </span>
-                      </Td>
+                      </Td>}
                       <Td>{v.machine ? <Tag>{v.machine}</Tag> : <span className="text-fg-4">-</span>}</Td>
                       {paid && <Td num>{credits(v.credits)}</Td>}
                       <Td className="text-right">
@@ -531,7 +534,7 @@ export function VPSPage() {
                 <MenuItem onSelect={() => setTab("settings")}><Gauge />Change its size or disk</MenuItem>
                 <MenuItem onSelect={() => setTab("settings")}><ArrowRightLeft />Move to another machine</MenuItem>
                 <MenuSeparator />
-                <MenuItem onSelect={() => setTab("networking")}><Globe />{v.public_ip ? "Its public address" : "Get a public address"}</MenuItem>
+                <MenuItem onSelect={() => setTab("networking")}><Globe />{v.public_ip ? "Its public address" : "Reach it from the internet"}</MenuItem>
                 <MenuItem onSelect={() => setTab("networking")}><NetworkIcon />Private network</MenuItem>
                 <MenuItem onSelect={() => setTab("security")}><Shield />Firewall</MenuItem>
                 <MenuItem onSelect={() => setTab("security")}><Lock />Delete protection</MenuItem>
@@ -1565,6 +1568,7 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
           {n.forced && <p className="text-sm text-fg-3">On this platform, all of a VPS's internet goes through Meshly, so it stays on.</p>}
           {!n.forced && n.public_ip && <p className="text-sm text-fg-3">It has its own public address, which needs its internet to go through Meshly. Give the address back to change this.</p>}
           {!n.forced && !n.public_ip && forwards.length > 0 && <p className="text-sm text-fg-3">It has ports open on Meshly's address, whose answers go back through Meshly. Close them to change this.</p>}
+          <Fold title="How the three choices work, with a picture of each"><NetworkGuide /></Fold>
         </CardBody>
       </Card>
       {on && (
@@ -1592,10 +1596,12 @@ function Network({ v, onChanged, go }: { v: VPS; onChanged: () => void; go: (tab
           </CardBody>
         </Card>
       )}
-      <Forwards n={n} busy={busy} gone={gone} send={send} go={go} />
+      {(n.forwards_on || forwards.length > 0) && <Forwards n={n} busy={busy} gone={gone} send={send} go={go} />}
       {(n.public_ip || n.ips_offered) && <Card className="max-w-3xl">
-        <CardHeader title="Public address"
-          description="An internet address of its own, like a server in a data center has. Anyone can reach it there, and it keeps it when it moves to another machine." />
+        <CardHeader title={n.public_ip ? "Its own public address" : "An address of its own (optional)"}
+          description={n.public_ip
+            ? "An internet address of its own, like a server in a data center has. Anyone can reach it there, and it keeps it when it moves to another machine."
+            : "Most VPSs don't need one: links, the terminal and meshly ssh reach it through Meshly. Take one only for a program the internet must reach at a fixed address on any port."} />
         <CardBody className="flex flex-col gap-3 p-5 pt-3">
           {n.public_ip ? (
             <>
