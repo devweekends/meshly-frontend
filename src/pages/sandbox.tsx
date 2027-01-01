@@ -227,7 +227,7 @@ function Overview({ b, paid }: { b: Sandbox; paid: boolean }) {
     ["Started", <span key="s" title={when(ms(b.created_at))}>{stamp(ms(b.created_at))}</span>],
     [b.state === "ended" || b.state === "failed" ? "Ended" : "Ends", <EndCell key="e" s={b} />],
     ["When its time is up", b.on_timeout === "pause" ? "It pauses (memory and files kept)" : "It ends"],
-    ["Internet", b.internet ? (b.internet.allow.includes("*") ? "Every website" : b.internet.allow.join(", ") || "None") : "None: no network at all"],
+    ["Internet", b.internet ? (b.internet.allow.includes("*") ? "Every website, through Meshly's gateway" : `${b.internet.allow.join(", ") || "None"}, through Meshly's gateway`) : "None: no network at all"],
   ];
   if (b.outgoing_address) rows.push(["Websites see it come from", <span key="o" className="font-mono">{b.outgoing_address}</span>]);
   if (b.secrets?.length) rows.push(["Secrets", b.secrets.join(", ")]);
@@ -439,7 +439,7 @@ function Network({ b, reload }: { b: Sandbox; reload: () => void }) {
           description={
             b.internet
               ? "One name a line: example.com, *.example.com for its subdomains, or * for every website. Everything else is turned away. An empty list takes its internet away."
-              : "It was made without the internet. To give it some, list the websites here: its machine must let sandboxes reach the internet."
+              : "It has no internet: it was made with internet false, or no Meshly gateway could carry it then. List websites here (* for every one) to give it some, through Meshly's gateway."
           }
         />
         <CardBody className="flex flex-col gap-3">
