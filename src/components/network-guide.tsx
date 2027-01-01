@@ -45,7 +45,7 @@ function Picture({ mode }: { mode: Mode }) {
           <path d="M102 120 L128 90" />
         </g>
       )}
-      {tunnels && <text x="116" y="57" textAnchor="middle" fontSize="9" className="fill-link">tunnel</text>}
+      {tunnels && <text x="120" y="48" fontSize="9" className="fill-link">tunnel</text>}
       {/* the way out to the websites */}
       {direct && (
         <g stroke="currentColor" strokeWidth="1.2" fill="none" markerEnd={`url(#ng-arrow-${mode || "off"})`}>
@@ -58,7 +58,7 @@ function Picture({ mode }: { mode: Mode }) {
       {mode === "egress" && (
         <>
           <path d="M198 80 L240 80" className="text-link" stroke="currentColor" strokeWidth="2.2" fill="none" markerEnd="url(#ng-arrow-egress)" />
-          <text x="220" y="70" textAnchor="middle" fontSize="9" className="fill-link">one address</text>
+          <text x="262" y="120" textAnchor="middle" fontSize="9" className="fill-link">one fixed address</text>
         </>
       )}
       {/* can the two VPSs reach each other? */}
