@@ -19,7 +19,7 @@ export function SectionHeader({ title, description, actions }: { title?: string;
     <div className="flex flex-col gap-4">
       <PageHeader title={at?.item.label ?? title} description={description} actions={actions} />
       {at?.item.tabs && (
-        <nav aria-label={`${at.item.label} pages`} className="relative flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
+        <nav data-quiet aria-label={`${at.item.label} pages`} className="relative flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
           {at.item.tabs.map((t) => {
             const on = t.to === at.page.to;
             return (

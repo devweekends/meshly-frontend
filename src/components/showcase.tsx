@@ -1,13 +1,14 @@
 import { Activity, ArrowRight, Bot, Boxes, CalendarClock, Check, Coins, Globe, FolderGit2, GitBranch, Laptop, Plus, Server, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type Dispatch, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
 import { perHour } from "../pages/deploy";
-import { find, free, logOf, visitOf, lostFor, modes, nameProblem, poolFree, repoOf, samples, sizes, startFixed, stepOf, toFix, useCloud, WARM, type Act, type App, type Mode, type Page, type Size, type State, type Step } from "./demo-state";
+import { find, free, logOf, visitOf, lostFor, modes, nameProblem, pending, poolFree, repoOf, samples, sizes, startFixed, stepOf, toFix, useCloud, WARM, type Act, type App, type Mode, type Page, type Size, type State, type Step } from "./demo-state";
 import { AppIcon, AppScene } from "./app-face";
-import { AutopilotButton, useAutopilot, type Hand } from "./autopilot";
-import { DotMeter, Figure } from "./dots";
+import { AutopilotButton, useAutopilot, useTime, type Hand } from "./autopilot";
+import { DitherField } from "./dither-field";
+import { BrandDots, DotMeter, Figure, Unit } from "./dots";
 import { Handover } from "./handover";
 import { Logo } from "./logo";
 import { Button } from "./ui/button";
@@ -41,6 +42,8 @@ const focus = "outline-none focus-visible:shadow-[0_0_0_2px_var(--ring)]";
 const cost = (a: { size: Size; mode: Mode }) => perHour(sizes[a.size].units, a.mode, 2);
 const gb = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
+const Live = createContext(false); // time passes in the demo
+
 export function Showcase() {
   const [who] = useWho();
   return <Demo key={who} who={who} />;
@@ -50,10 +53,11 @@ function Demo({ who }: { who: Who }) {
   const [s, act] = useCloud(who);
   const box = useRef<HTMLDivElement>(null), live = useRef(s);
   live.current = s;
-  const view = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLDivElement>(null), frame = useRef<HTMLDivElement>(null), app = useRef<HTMLDivElement>(null);
   const org = who === "businesses";
 
-  const auto = useAutopilot(box, (hand) => turn(live.current, act, hand));
+  const auto = useAutopilot(box, [frame, app], (hand) => turn(live.current, act, hand));
+  useTime(auto.live && pending(s), act);
 
   // A new page starts at its top, and takes the focus when the button that led
   // to it is gone.
@@ -71,13 +75,14 @@ function Demo({ who }: { who: Who }) {
   const step = stepOf(s), own = repoOf(s.draft.link) && repoOf(s.draft.link) !== repoOf(samples[who]);
   const crumb = s.page === "app" ? s.app : s.page === "new" ? "Import from GitHub" : nav(who).flatMap(([, i]) => i).find(([p]) => p === s.page)?.[1];
   return (
-    <div ref={box} className="relative">
+    <Live.Provider value={auto.live}><div ref={box} data-rest={!auto.live || undefined} data-locked={!auto.yours || undefined} className="relative">
       <div className="flex items-center justify-center gap-2">
         <Segmented label="Steps of the demo" value={step as Step} onChange={(k) => act({ do: "jump", step: k })} options={steps[who]} className="min-w-0 overflow-x-auto" />
         <AutopilotButton auto={auto} className="border-border text-fg-2 hover:bg-surface-2 hover:text-fg focus-visible:shadow-[0_0_0_2px_var(--ring)]" />
       </div>
       <div ref={frame} className="surface-brand mt-6 scroll-mt-20 rounded-[20px] p-3 sm:rounded-[28px] sm:p-6">
-        <div role="group" aria-label="Meshly, a demo you can use" className="overflow-hidden rounded-xl bg-surface text-left text-fg shadow-lg">
+        <BrandDots />
+        <div ref={app} role="group" aria-label="Meshly, a demo you can use" className="overflow-hidden rounded-xl bg-surface text-left text-fg shadow-lg">
           <div className="flex h-10 items-center border-b border-border bg-surface-2 px-4">
             <span className="flex w-16 gap-1.5" aria-hidden>{[0, 1, 2].map((i) => <span key={i} className="size-2.5 rounded-full bg-border-strong" />)}</span>
             <span className="mx-auto truncate rounded-md bg-surface px-3 py-0.5 font-mono text-xs text-fg-3">meshlycloud.com</span>
@@ -110,7 +115,7 @@ function Demo({ who }: { who: Who }) {
               <div className="flex gap-1 overflow-x-auto border-b border-border px-3 py-2 md:hidden">
                 {nav(who).flatMap(([, items]) => items).filter(([p]) => !more[p]).map(([p, l]) => <button key={p} type="button" data-auto={`page-${p}`} onClick={() => act({ do: "go", page: p })} className={cn("h-10 shrink-0 rounded-md px-3 text-sm", focus, p === s.page || (p === "apps" && (s.page === "app" || s.page === "new")) ? "bg-surface-3/80 font-medium" : "text-fg-2")}>{l}</button>)}
               </div>
-              <div ref={view} data-scroll key={`${s.page} ${s.app} ${s.draft.found}`} className="rise min-h-[520px] min-w-0 flex-1 p-4 sm:p-6 md:min-h-0 md:overflow-y-auto">
+              <div ref={view} data-scroll key={`${s.page} ${s.app} ${s.draft.found}`} className="rise min-h-[520px] min-w-0 flex-1 p-4 sm:p-6 md:min-h-0 md:overflow-y-auto [scrollbar-gutter:stable]">
                 {s.page === "new" && (s.draft.found ? <Review s={s} act={act} /> : <Paste s={s} act={act} />)}
                 {s.page === "apps" && <Apps s={s} act={act} />}
                 {s.page === "app" && find(s, s.app) && <AppPage s={s} act={act} a={find(s, s.app)!} />}
@@ -131,7 +136,7 @@ function Demo({ who }: { who: Who }) {
         </div>
       </div>
       {auto.pointer}
-    </div>
+    </div></Live.Provider>
   );
 }
 
@@ -284,7 +289,7 @@ function Review({ s, act }: P) {
         </div>
         <div className="flex flex-col gap-1.5 border-t border-border pt-4" aria-live="polite">
           {s.who === "businesses" ? <><Figure className="text-3xl leading-none">Free</Figure><span className="text-xs text-fg-3">on your own servers</span></>
-            : <><Figure className="text-3xl leading-none">{cost(d)}</Figure><span className="text-xs text-fg-3">credits an hour</span></>}
+            : <><Figure className="text-3xl leading-none">{cost(d)}</Figure><span className="text-xs text-fg-3"><Unit>credits</Unit> an hour</span></>}
           <span className="text-xs text-fg-3">Needs {gb(need)} of the {gb(poolFree(s))} free.</span>
         </div>
         <Button data-auto="deploy" onClick={() => act({ do: "deploy" })} disabled={!!problem}>{left ? "Deploy anyway" : "Deploy"}</Button>
@@ -357,7 +362,7 @@ function Overview({ s, act, a }: P & { a: App }) {
             <li key={k} className="flex min-w-0 flex-1 items-center gap-2 last:flex-none" aria-current={i === at ? "step" : undefined}>
               <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-full border text-xs", i < at ? "border-accent bg-accent text-primary-fg" : i === at ? "border-accent text-accent" : "border-border-strong text-fg-3")} aria-hidden>{i < at ? <Check className="size-3" strokeWidth={3} /> : i === at ? <span className="dot-pulse size-2 rounded-full bg-current" /> : i + 1}</span>
               <span className={cn("text-sm", i === at ? "font-medium text-fg" : "text-fg-3 max-sm:sr-only")}>{l}</span>
-              {i < 3 && <span className="dots-x min-w-3 flex-1" style={{ ["--line" as string]: i < at ? "var(--accent)" : "var(--dot)" }} aria-hidden />}
+              {i < 3 && <span className="dots-x relative min-w-3 flex-1" style={{ ["--line" as string]: i < at ? "var(--accent)" : "var(--dot)" }} aria-hidden />}
             </li>
           ))}
         </ol>
@@ -428,13 +433,15 @@ function Site({ a }: { a: App }) {
 function Log({ a, short }: { a: App; short?: boolean }) {
   const said = logOf(a), end = useRef<HTMLPreElement>(null), up = a.state === "serving";
   // While it serves, its visitors show up here.
-  const [seen, setSeen] = useState(3);
-  useEffect(() => { if (!up) return; const t = setInterval(() => setSeen((n) => n + 1), 1700); return () => clearInterval(t); }, [up]);
+  const [seen, setSeen] = useState(3), on = useContext(Live) && up;
+  useEffect(() => { if (!on) return; const t = setInterval(() => setSeen((n) => n + 1), 1700); return () => clearInterval(t); }, [on]);
   const lines = up ? [...said, ...Array.from({ length: Math.min(seen, 24) }, (_, i) => visitOf(a.name, Math.max(0, seen - 24) + i))] : said, many = said.length + seen;
   // A little later: with reduced motion the new height comes a frame late.
-  useEffect(() => { const t = setTimeout(() => end.current?.scrollTo(0, 1e6), 40); return () => clearTimeout(t); }, [many, short, up]);
+  // It follows its end, unless the visitor scrolled up to read.
+  const follow = useRef(true);
+  useEffect(() => { const t = setTimeout(() => { if (follow.current || end.current?.closest("[data-locked]")) end.current?.scrollTo(0, 1e6); }, 40); return () => clearTimeout(t); }, [many, short, up]);
   return (
-    <pre ref={end} tabIndex={0} aria-label={`${a.name}: log`} className={cn("surface-mesh overflow-auto rounded-lg p-4 font-mono text-xs leading-5", focus, short ? "h-[108px]" : "h-[260px]")}>
+    <pre ref={end} tabIndex={0} onScroll={(e) => { const l = e.currentTarget; follow.current = l.scrollHeight - l.scrollTop - l.clientHeight < 24; }} aria-label={`${a.name}: log`} className={cn("surface-mesh overflow-auto rounded-lg p-4 font-mono [scrollbar-gutter:stable] text-xs leading-5", focus, short ? "h-[108px]" : "h-[260px]")}>
       {lines.map((l, i) => <span key={i} className={cn("block whitespace-pre-wrap", l[0] === "$" ? "text-white" : /^Error|^Exited/.test(l) ? "font-medium text-white" : /^(Listening|Serving|Compiled|Image)/.test(l) ? "text-[var(--mesh-dot)]" : "text-white/60")}>{l}</span>)}
     </pre>
   );
@@ -508,7 +515,7 @@ function Usage({ s }: { s: State }) {
 function More({ what: [Icon, title, line] }: { what: [LucideIcon, string, string] }) {
   return (
     <div className="flex h-full min-h-[420px] flex-col items-center justify-center gap-2 text-center">
-      <span className="relative mb-2 grid h-[84px] w-[216px] place-items-center" aria-hidden><span className="dither-ring absolute inset-0" /><span className="relative grid size-12 place-items-center rounded-full border border-border bg-surface text-accent"><Icon className="size-5" strokeWidth={1.5} /></span></span>
+      <span className="relative mb-2 grid h-[84px] w-[216px] place-items-center" aria-hidden><DitherField shape="ring" className="absolute inset-0" /><span className="relative grid size-12 place-items-center rounded-full border border-border bg-surface text-accent"><Icon className="size-5" strokeWidth={1.5} /></span></span>
       <Title>{title}</Title>
       <p className="text-sm text-fg-3">{line}</p>
       <Button variant="secondary" size="sm" className="mt-3" asChild><Link to="/signup">Try it in Meshly</Link></Button>

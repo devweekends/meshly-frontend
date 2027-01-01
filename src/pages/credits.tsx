@@ -7,7 +7,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { CopyField } from "../components/ui/copy";
-import { Figure } from "../components/dots";
+import { Figure, Unit } from "../components/dots";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { StatusBadge, Tag } from "../components/ui/status";
@@ -52,11 +52,11 @@ export function CreditsPage() {
           <span className="text-sm text-fg-3">Balance</span>
           {d ? <Figure className={cn("text-[52px] leading-[48px]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</Figure> : <Skeleton className="h-10 w-32" />}
           <span className="text-sm text-fg-3">
-            {!d ? "credits"
-              : run.out ? "credits · used up"
-              : run.left ? `credits · about ${run.left} left at this rate`
-              : run.spend > 0 ? "credits · your machines earn more than your apps spend"
-              : "credits · no app is spending them now"}
+            <Unit>credits</Unit>{!d ? ""
+              : run.out ? " · used up"
+              : run.left ? ` · about ${run.left} left at this rate`
+              : run.spend > 0 ? " · your machines earn more than your apps spend"
+              : " · no app is spending them now"}
           </span>
         </div>
         <Flow label="Earned by your machines" value={d?.credits.earned} sub={d && rate(run.earn)} icon={<ArrowDownRight className="text-ok-fg" />} />
@@ -161,7 +161,7 @@ function BuyCredits() {
               <button key={p.id} type="button" disabled={!!busy || (how === "bank" && waiting.length >= 3)} onClick={() => buy(p)}
                 className="press flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-4 text-left hover:border-border-strong disabled:opacity-60">
                 <Figure className="text-3xl">{credits(p.credits)}</Figure>
-                <span className="text-sm text-fg-3">credits</span>
+                <span className="text-sm text-fg-3"><Unit>credits</Unit></span>
                 <span className="mt-2 flex items-center gap-2 text-base font-medium text-fg">{busy === p.id && <Spinner />}{p.label}</span>
               </button>
             ))}

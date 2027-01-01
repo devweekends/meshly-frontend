@@ -19,7 +19,7 @@ import { useSession } from "../session";
 function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   return (
     <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-bg">
-      <DitherField logo className="pointer-events-none absolute -z-10" />
+      <DitherField shape="logo" className="pointer-events-none absolute -z-10" />
       <header className="flex h-16 items-center px-6">
         <Link to="/" className="flex items-center rounded-md" aria-label="Meshly home">
           <Wordmark className="h-6" />

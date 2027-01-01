@@ -1,19 +1,24 @@
 import { useEffect, useRef } from "react";
-import { bayer } from "./dots";
 import { MARK } from "./logo";
+import { bayer, lot } from "../lib/dither";
 import { cn } from "../lib/utils";
 
-// DitherField: the dots behind a page, edge to edge or in the shape of the
-// Meshly mark. A slow wave passes through them, and its clouds are made of three
-// kinds of round dots: a faint grey one, a blue ring and a solid blue one. The
-// higher the wave, the more solid ones. data-quiet on an element clears the dots
-// behind its words; data-quiet="0.2" keeps a fifth of them. The wave rises a
-// little under the pointer. It rests while it is out of view, and with reduced
-// motion it is a still picture.
+// DitherField: Meshly's dots, alive. They come in three kinds, a faint one, a
+// ring and a solid one, and keep turning from one kind into another. It rests
+// while it is out of view, and with reduced motion it is a still picture.
+//
+//   page, logo  behind a page, edge to edge or in the shape of the Meshly mark.
+//               A slow wave passes through, with more solid dots where it is
+//               high and a little more under the pointer. data-quiet on an
+//               element clears the dots behind its words; data-quiet="0.2" keeps
+//               a fifth of them.
+//   edges, top  along the head and foot of a box, or its head only.
+//   ring        a cloud around what stands in the middle of a box.
+//   art         a picture from rows of text (see DotArt).
 //
 // Backdrop is the one background of the whole site: the same dots, fixed behind
 // every section while the page moves over them. calm is for the dashboard, where
-// people work all day: fainter, and a still picture.
+// people work all day: the same, but fainter.
 
 const STEP = 12, TICK_MS = 66, SCROLL_MS = 32, REACH = 150, QUIET = 0, NEAR = 72;
 // How strongly each kind shows.
@@ -32,19 +37,27 @@ function inMark() {
 const wave = (x: number, y: number, t: number) =>
   0.5 + (Math.sin(x * 0.0042 + t * 0.2) + Math.sin(y * 0.0062 - t * 0.15 + x * 0.0021) + Math.sin((x + y) * 0.0031 + t * 0.11 + 2)) / 6;
 
-// lot: a number from 0 to 1 that belongs to one dot, so its kind looks drawn by
-// hand and not like a pattern.
-const lot = (x: number, y: number) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+export type Shape = "page" | "logo" | "edges" | "top" | "ring" | "art";
+const FADE = 144; // how far the dots of an edge reach into the box
 
-interface Cell { at: number; x: number; y: number; b: number; r: number; edge: number }
+// shade: how dark a box is at one of its points, from 0 to 1.
+const shade: Partial<Record<Shape, (x: number, y: number, w: number, h: number) => number>> = {
+  edges: (_, y, __, h) => clamp(1 - Math.min(y, h - y) / FADE),
+  top: (_, y) => clamp(1 - y / FADE),
+  ring: (x, y, w, h) => clamp(1.2 - Math.hypot(x / w - 0.5, y / h - 0.5) * 2),
+};
+
+// r and s: what is this dot's own, its kind and its time. part: how dark it is
+// there, or in a picture which kind it is (0 unlit, 1 half lit, 2 lit).
+interface Cell { at: number; x: number; y: number; b: number; r: number; s: number; part: number }
 type Rect = [left: number, top: number, right: number, bottom: number, part: number];
 
 export function Backdrop({ view, calm }: { view?: string; calm?: boolean }) {
-  return <DitherField page view={view} still={calm} className={cn("pointer-events-none fixed -z-10", calm && "opacity-50")} />;
+  return <DitherField shape="page" view={view} className={cn("pointer-events-none fixed -z-10", calm && "opacity-50")} />;
 }
 
 // view is what the page shows: when it changes, the dots look again at where the words are.
-export function DitherField({ view = "", logo = false, page = false, still: calm = false, className }: { view?: string; logo?: boolean; page?: boolean; still?: boolean; className?: string }) {
+export function DitherField({ view = "", shape, art, size: dot = STEP, className }: { view?: string; shape: Shape; art?: string[]; size?: number; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const settle = useRef<() => void>(() => {});
 
@@ -53,7 +66,8 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
   useEffect(() => {
     const cv = box.current, host = cv?.parentElement, sheets = [...(cv?.querySelectorAll("canvas") ?? [])], [g, gr] = sheets.map((c) => c.getContext("2d"));
     if (!cv || !g || !gr || !host) return;
-    const still = calm || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const page = shape === "page", logo = shape === "logo", behind = page || logo; // behind words, which need room
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let words: Rect[] = [], bar: Rect[] = [], quiet = new Float32Array(0), cols = 0, rows = 0, step = STEP, left = 0, top = 0, moved = false;
     let cells: Cell[] = [], now = new Float32Array(0), image: ImageData | null = null, rings: ImageData | null = null, grey: number[] = [], blue: number[] = [];
     let w = 0, h = 0, raf = 0, last = 0, seen = true;
@@ -66,6 +80,7 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
 
     // Where the words are on the page. The header stays, the rest scrolls.
     const measure = () => {
+      if (!behind) { last = 0; wake(); return; }
       const o = host.getBoundingClientRect(), header = document.querySelector("header"), h0 = header?.getBoundingClientRect();
       words = [...host.querySelectorAll("[data-quiet]")].filter((el) => !el.closest("[data-off]")).map((el) => {
         const r = el.getBoundingClientRect();
@@ -103,10 +118,10 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
         w = nw; h = nh;
         // The mark is as large as the first screen allows, with dots to match.
         const tall = Math.min(h, innerHeight), bw = logo ? Math.min(w * 0.94, ((tall - 56) * BOX.w) / BOX.h) : w, bh = logo ? (bw * BOX.h) / BOX.w : h;
-        step = logo ? Math.max(6, Math.round(bw / 82)) : STEP; cols = Math.ceil(bw / step); rows = Math.ceil(bh / step);
-        quiet = new Float32Array(cols * rows);
+        step = logo ? Math.max(6, Math.round(bw / 82)) : dot; cols = art ? Math.max(...art.map((r) => r.length)) : Math.ceil(bw / step); rows = art ? art.length : Math.ceil(bh / step);
+        quiet = new Float32Array(cols * rows).fill(1);
         left = Math.round((w - cols * step) / 2); top = logo ? Math.round(tall / 2 + 16 - (rows * step) / 2) : 0;
-        const r = step * 0.29, px = (n: number) => `${n.toFixed(2)}px`, tile = `0 0 / ${step}px ${step}px`;
+        const r = step * (art ? 0.32 : 0.29), px = (n: number) => `${n.toFixed(2)}px`, tile = `0 0 / ${step}px ${step}px`;
         const holes = [`radial-gradient(circle, #000 ${px(r - 0.3)}, transparent ${px(r + 0.4)}) ${tile}`, `radial-gradient(circle, transparent ${px(r - 1.5)}, #000 ${px(r - 0.95)}, #000 ${px(r - 0.3)}, transparent ${px(r + 0.4)}) ${tile}`];
         Object.assign(cv.style, { left: `${left}px`, top: `${top}px`, width: `${cols * step}px`, height: `${rows * step}px` });
         sheets.forEach((c, i) => { c.width = cols; c.height = rows; Object.assign(c.style, { imageRendering: "pixelated", mask: holes[i], webkitMask: holes[i] }); });
@@ -117,8 +132,9 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
         for (let i = 0; i < cols * rows; i++) {
           const cx = i % cols, cy = Math.floor(i / cols), x = left + (cx + 0.5) * step, y = top + (cy + 0.5) * step;
           if (inside && !inside((cx + 0.5) / cols, (cy + 0.5) / rows)) continue;
-          const b = bayer(cx, cy);
-          cells.push({ at: i, x, y, b, r: lot(cx, cy), edge: logo || page || clamp((h - y) / 150) > b ? 1 : 0 });
+          const part = art ? " .o#".indexOf(art[cy][cx] ?? " ") - 1 : shade[shape]?.(x, y, w, h) ?? 1;
+          if (art ? part < 0 : !part) continue;
+          cells.push({ at: i, x, y, b: bayer(cx, cy), r: lot(cx, cy), s: lot(cx + 31, cy + 17), part });
         }
         now = new Float32Array(cells.length * 3);
       }
@@ -137,16 +153,25 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
       const t = still ? 9 : at / 1000, px = image.data, rx = rings.data;
       cells.forEach((c, i) => {
         const q = quiet[c.at];
-        let v = wave(c.x, c.y, t), kind = -1; // -1 none, 0 faint, 1 ring, 2 solid
+        let v = behind ? wave(c.x, c.y, t) : art ? 0 : wave(c.x * 3, c.y * 3, t * 3), kind = -1; // -1 none, 0 faint, 1 ring, 2 solid
         if (mouse && lift > 0.02) { const far = Math.hypot(c.x - mouse.x, c.y - mouse.y); if (far < REACH) v += lift * 0.34 * (1 - far / REACH); }
-        if (logo) { const up = clamp((v - 0.3) * 1.5) * (0.35 + 0.65 * q); kind = c.r < up * 0.5 ? 2 : c.r < up * 0.5 + 0.34 ? 1 : 0; }
+        if (art) {
+          // A picture stays what it is: now and then one of its dots drops, and an unlit one pops.
+          const beat = still ? 0.4 : 0.5 + 0.5 * Math.sin(t * (0.8 + c.r * 0.9) + c.s * 6.283);
+          kind = c.part === 2 ? (beat > 0.97 ? 1 : 2) : c.part === 1 ? (beat > 0.5 ? 2 : 1) : beat > 0.992 ? 2 : beat > 0.965 ? 1 : 0;
+        }
+        else if (!behind) {
+          const up = c.part * (0.3 + 0.7 * clamp(v * 1.9 - 0.45));
+          if (up * 1.35 > c.b) kind = c.r < up * 0.5 ? 2 : c.r < 0.34 + up * 0.36 ? 1 : 0;
+        }
+        else if (logo) { const up = clamp((v - 0.3) * 1.5) * (0.35 + 0.65 * q); kind = c.r < up * 0.5 ? 2 : c.r < up * 0.5 + 0.34 ? 1 : 0; }
         else {
           const up = clamp((v - 0.45) / 0.4);
           if (up * 1.35 * q > c.b) kind = c.r < up * 0.36 * q ? 2 : c.r < 0.3 + up * 0.36 ? 1 : 0;
         }
         // Three shares, each on its way to where it should be: grey fill, ring, blue fill.
         const k = i * 3, o = c.at * 4;
-        for (let n = 0; n < 3; n++) { const goal = kind === n ? c.edge : 0; now[k + n] = still ? goal : now[k + n] + (goal - now[k + n]) * ease; }
+        for (let n = 0; n < 3; n++) { const goal = kind === n ? 1 : 0; now[k + n] = still ? goal : now[k + n] + (goal - now[k + n]) * ease; }
         const full = now[k + 2], fill = Math.max(now[k], full);
         for (let n = 0; n < 3; n++) { px[o + n] = grey[n] + (blue[n] - grey[n]) * (fill ? full / fill : 0); rx[o + n] = blue[n]; }
         px[o + 3] = 255 * (now[k] * (1 - full) + full * SOLID);
@@ -161,12 +186,12 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
     paint();
     const ro = new ResizeObserver(size);
     ro.observe(host);
-    host.querySelectorAll("[data-quiet]").forEach((el) => ro.observe(el));
+    if (behind) host.querySelectorAll("[data-quiet]").forEach((el) => ro.observe(el));
     const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); });
     io.observe(host);
     // Words that slide into place are measured again once they are there.
     const landed = (e: Event) => { const el = e.target as Element; if (el.matches("[data-quiet]") || el.querySelector("[data-quiet]")) measure(); };
-    host.addEventListener("transitionend", landed); host.addEventListener("animationend", landed);
+    if (behind) { host.addEventListener("transitionend", landed); host.addEventListener("animationend", landed); }
     const scroll = () => { moved = true; wake(); };
     if (page) { addEventListener("scroll", scroll, { passive: true }); addEventListener("resize", size); }
     const recolor = () => { paint(); last = 0; wake(); };
@@ -179,7 +204,7 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
     document.fonts?.ready.then(() => settle.current());
 
     const track = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || still) return;
+      if (e.pointerType !== "mouse" || still || !behind) return;
       const r = page ? { left: 0, top: 0 } : host.getBoundingClientRect();
       mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
     };
@@ -200,7 +225,7 @@ export function DitherField({ view = "", logo = false, page = false, still: calm
       host.removeEventListener("pointermove", track);
       host.removeEventListener("pointerleave", leave);
     };
-  }, [logo, page, calm]);
+  }, [shape, art, dot]);
 
   useEffect(() => settle.current(), [view]);
 

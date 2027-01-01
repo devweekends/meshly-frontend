@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, Info, RotateCw, XCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
+import { DitherField } from "../dither-field";
 import { DotLoader } from "../dots";
 import { Button } from "./button";
 
@@ -35,7 +36,7 @@ export function EmptyState({ icon, art, title, description, action, className }:
     <div className={cn("flex flex-col items-center px-6 py-12 text-center", className)}>
       {art ? <div className="mb-6" aria-hidden>{art}</div> : icon && (
         <div className="relative mb-4 grid h-[84px] w-[216px] max-w-full place-items-center" aria-hidden>
-          <span className="dither-ring absolute inset-0" />
+          <DitherField shape="ring" className="absolute inset-0" />
           <span className="relative grid size-12 place-items-center rounded-full border border-border bg-surface text-accent [&_svg]:size-5 [&_svg]:stroke-[1.5]">{icon}</span>
         </div>
       )}

@@ -1,14 +1,16 @@
 import { ArrowRight, CloudLightning, Plus, RotateCcw, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { Unit } from "./dots";
 import { cn } from "../lib/utils";
 import type { Who } from "../lib/who";
 import { AppIcon, AppScene } from "./app-face";
-import { AutopilotButton, useAutopilot } from "./autopilot";
+import { AutopilotButton, useAutopilot, useTime } from "./autopilot";
 import { Computer, type Screen } from "./computer";
+import { DitherField } from "./dither-field";
 import { lostFor, modes, WARM, type App, type Copy, type Kind, type Machine, type Mode } from "./demo-state";
 import { Logo } from "./logo";
-import { devices, goalText, holds, MAX, MOST_APPS, news, nextMove, tray, useGame, type Place, type Spot } from "./mesh-game";
+import { devices, goalText, holds, MAX, MOST_APPS, moving, news, nextMove, tray, useGame, type Place, type Spot } from "./mesh-game";
 import { Segmented } from "./ui/choice";
 
 // The machines game (its rules are in mesh-game.ts). Take a machine from the
@@ -146,8 +148,8 @@ export function MeshDemo({ who }: { who: Who }) {
   };
 
   // Left alone, it plays itself. A board that somebody built is never cleared.
-  // It plays from the moment it is seen, and only a click or a key stops it.
-  const auto = useAutopilot(box, async (hand) => {
+  // On a screen too small for all of it, the board is what has to be in view.
+  const auto = useAutopilot(box, [box, board], async (hand) => {
     const t = nextMove(live.current.g, touched.current);
     await hand.wait(t.after);
     if (t.do === "add") {
@@ -163,6 +165,7 @@ export function MeshDemo({ who }: { who: Who }) {
     else if (t.do === "storm") await hand.press("[data-auto=storm]");
     else if (t.do === "reset") act({ do: "reset" });
   });
+  useTime(auto.live && moving(g), act);
   const live = useRef({ g, free, at });
   live.current = { g, free, at };
 
@@ -188,13 +191,13 @@ export function MeshDemo({ who }: { who: Who }) {
   const score = g.storm && g.storm.asked ? Math.round((g.storm.answered / g.storm.asked) * 100) : 100;
 
   return (
-    <div ref={box} className="relative select-none rounded-2xl border border-white/12 bg-[#0a0f20] text-white" onPointerDownCapture={(e) => { if (!(e.target as Element).closest("[data-autopilot]")) touched.current = true; }} onKeyDownCapture={(e) => { if (e.key !== "Tab" && !(e.target as Element).closest("[data-autopilot]")) touched.current = true; }}>
+    <div ref={box} data-rest={!auto.live || undefined} className="relative select-none rounded-2xl border border-white/12 bg-[#0a0f20] text-white" onPointerDownCapture={(e) => { if (!(e.target as Element).closest("[data-autopilot]")) touched.current = true; }} onKeyDownCapture={(e) => { if (e.key !== "Tab" && !(e.target as Element).closest("[data-autopilot]")) touched.current = true; }}>
       <div className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-3 border-b border-white/12 px-4 py-3 sm:px-5">
         <span className="flex shrink-0 gap-1.5" role="img" aria-label={`Goal ${Math.min(4, g.goal + 1)} of 4`}>{[0, 1, 2, 3].map((i) => <span key={i} className={cn("size-2 rounded-full", i < g.goal ? "bg-[var(--mesh-dot)]" : i === g.goal ? "border-[1.5px] border-[var(--mesh-dot)]" : "bg-[var(--mesh-off)]")} />)}</span>
         <p className="min-w-0 text-base font-medium max-sm:flex-1 sm:text-md" aria-live={auto.on ? "off" : "polite"}>{goalText(g)}</p>
         <div className="flex items-center gap-2 max-sm:w-full sm:ml-auto">
           {g.storm ? (
-            <span className="flex items-baseline gap-4 pr-1 text-sm text-white/70" role="timer"><span><span className="figure text-2xl leading-none text-[var(--mesh-dot)]">{Math.ceil(g.storm.left / 1000)}</span> s left</span><span><span className="figure text-2xl leading-none text-white">{score}%</span> answered</span></span>
+            <span className="flex items-baseline gap-4 pr-1 text-sm text-white/70" role="timer"><span><span className="figure text-2xl leading-none text-[var(--mesh-dot)]">{Math.ceil(g.storm.left / 1000)}</span> <Unit>s</Unit> left</span><span><span className="figure text-2xl leading-none text-white">{score}%</span> answered</span></span>
           ) : (
             <>
               {g.goal === 4 && <Link to={org ? "/signup?org=" : "/signup"} className={cn(chip, "border-transparent bg-accent hover:bg-primary-hover")}>{org ? "Create your cloud" : "Get started"}<ArrowRight aria-hidden /></Link>}
@@ -226,7 +229,7 @@ export function MeshDemo({ who }: { who: Who }) {
 
         <div className="relative flex flex-col md:col-start-2 md:row-span-2 md:row-start-1">
           <ul ref={board} aria-label="The network" className="mesh-board relative min-h-[640px] flex-1 lg:min-h-[600px]">
-            <i aria-hidden className={cn("dither-rise pointer-events-none absolute inset-x-0 top-0 -scale-y-100 text-[var(--mesh-dot)] transition-opacity duration-500", g.storm ? "opacity-60" : "opacity-0")} />
+            {g.storm && <li aria-hidden className="pointer-events-none absolute inset-0"><DitherField shape="top" className="dither-mesh absolute" /></li>}
             <svg aria-hidden className="pointer-events-none absolute inset-0 size-full" fill="none" strokeWidth="3.4" strokeLinecap="round" strokeDasharray="0 8">
               {links.map((l) => <line key={l.m.name} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} className={cn("transition-opacity duration-200", !l.mine && "opacity-25")} stroke={l.here.some((h) => h.serving) ? "#3b6fd8" : l.here.length ? "#3a4f86" : "var(--mesh-off)"} opacity={l.m.on || l.joining ? 1 : 0.35} />)}
               {drag && !drag.name && drag.over && <line x1={hub.x} y1={hub.y} x2={drag.bx} y2={drag.by} stroke="var(--mesh-dot)" />}

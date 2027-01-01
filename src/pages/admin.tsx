@@ -85,7 +85,7 @@ export function AdminOverview() {
           <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-4 [&>*]:border-border max-lg:[&>*:nth-child(n+3)]:border-t [&>*:nth-child(even)]:border-l lg:[&>*+*]:border-l">
             <Kpi to={links.servers} label={platform ? "Machines online" : "Servers online"} loading={ov.loading}
               value={sum((c) => (c.capacity.usable ?? 0) + (c.capacity.used ?? 0))} sub={`of ${servers}`} />
-            <Kpi to={links.servers} label="Memory free" loading={ov.loading} value={<Amount mb={sum((c) => c.mem_free_mb)} />}
+            <Kpi to={links.servers} label="Memory free" loading={ov.loading} value={mem(sum((c) => c.mem_free_mb))}
               sub={`of ${mem(sum((c) => (c.mem_mb.usable ?? 0) + (c.mem_mb.used ?? 0)))}`} />
             <Kpi to={links.apps} label="Apps serving" loading={ov.loading} value={appsBy("serving")} sub={`of ${allApps}`} />
             <Kpi to={links.people} label="People" loading={ov.loading} value={members}
@@ -172,12 +172,6 @@ function Kpi({ to, label, value, sub, loading }: { to: string; label: string; va
       )}
     </Link>
   );
-}
-
-// Amount: memory as a headline figure, its unit quieter than the number.
-function Amount({ mb }: { mb: number }) {
-  const [n, unit] = mem(mb).split(" ");
-  return <>{n}<span className="ml-1.5 text-lg text-fg-2">{unit}</span></>;
 }
 
 // LatestMoves: the last apps that had to change machine, and how long each was away.

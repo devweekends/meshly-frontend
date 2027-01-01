@@ -4,7 +4,7 @@ import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
 import { perHour } from "../pages/deploy";
 import { modes, sizes, TAKEOVER, type Mode, type Size } from "./demo-state";
-import { DotMeter, DotRange } from "./dots";
+import { DotMeter, DotRange, Unit } from "./dots";
 import { Count, Reveal } from "./motion";
 import { Button } from "./ui/button";
 import { Segmented } from "./ui/choice";
@@ -65,7 +65,7 @@ function Steps({ who }: { who: Who }) {
         <div className="mt-auto flex flex-col gap-4 pt-4">
           <span className="flex items-end justify-between gap-3"><span className="text-base"><span className="figure text-[36px] leading-none">{cores}</span> of {c.cores} cores</span><span className="text-sm text-fg-2">{cores * 2} of {c.cores * 2} GB</span></span>
           <span className="flex min-h-11 items-center"><DotRange min={c.min} max={c.max} step={c.step} value={cores} onChange={setCores} label="Cores to share" /></span>
-          <p className={foot}>{org ? "Yours alone. No credits." : <span>Earns up to <span className="font-medium text-fg">{(cores * 240).toLocaleString("en-US")}</span> credits an hour</span>}</p>
+          <p className={foot}>{org ? "Yours alone. No credits." : <span>Earns up to <span className="font-medium text-fg">{(cores * 240).toLocaleString("en-US")}</span> <Unit>credits</Unit> an hour</span>}</p>
         </div>
       </Reveal>
 
@@ -75,7 +75,7 @@ function Steps({ who }: { who: Who }) {
           <Segmented label="Size" value={size} onChange={setSize} options={(Object.keys(sizes) as Size[]).map((k) => [k, sizes[k].label])} />
           <p className="text-sm text-fg-2">{sizes[size].about}. {fits ? <>{fits} fit{fits === 1 ? "s" : ""} on what you share.</> : "Share more to fit one."}</p>
           <Segmented label="If its computer goes" value={mode} onChange={(m) => { if (lost < 0) { setMode(m); setTold(""); } }} options={(Object.keys(modes) as Mode[]).map((k) => [k, modes[k].label])} />
-          <p className={foot}>{org ? "No credits in your own cloud" : <><span>Costs</span><span><Count value={String(perHour(sizes[size].units, mode, 2))} className="text-xl font-medium text-fg" /> credits an hour</span></>}</p>
+          <p className={foot}>{org ? "No credits in your own cloud" : <><span>Costs</span><span><Count value={String(perHour(sizes[size].units, mode, 2))} className="text-xl font-medium text-fg" /> <Unit>credits</Unit> an hour</span></>}</p>
         </div>
       </Reveal>
 
@@ -96,7 +96,7 @@ function Steps({ who }: { who: Who }) {
           </ul>
           <span className="flex min-h-6 items-center gap-3" aria-hidden>
             <DotMeter value={lost < 0 || !need ? 1 : t / need} className="flex-1" />
-            <span className="min-w-14 text-right text-sm text-fg-2">{lost >= 0 && need ? <><span className="figure text-2xl leading-none text-fg">{Math.min(TAKEOVER, t / 1000).toFixed(1)}</span> s</> : "Up"}</span>
+            <span className="min-w-14 text-right text-sm text-fg-2">{lost >= 0 && need ? <><span className="figure text-2xl leading-none text-fg">{Math.min(TAKEOVER, t / 1000).toFixed(1)}</span> <Unit>s</Unit></> : "Up"}</span>
           </span>
           <Button variant="secondary" className="min-h-11 w-full" disabled={lost >= 0} onClick={() => { setTold(""); setT(0); setLost(at); }}>{lost >= 0 ? (away ? "Moving the app" : <><Check aria-hidden />{told}</>) : `${c.off} ${c.names[at]}`}</Button>
         </div>

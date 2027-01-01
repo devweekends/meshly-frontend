@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useReducer } from "react";
 import type { Who } from "../lib/who";
 
 // The landing page's two demos, as a small cloud in memory: machines with room, apps
@@ -300,14 +300,4 @@ export function demo(s: State, a: Act): State {
   }
 }
 
-// useCloud runs the app demo. Time passes only while something is on its way.
-export function useCloud(who: Who) {
-  const [s, act] = useReducer(demo, who, begin), busy = pending(s);
-  useEffect(() => {
-    if (!busy) return;
-    let last = performance.now();
-    const t = setInterval(() => { const now = performance.now(); act({ do: "tick", ms: Math.min(200, now - last) }); last = now; }, 80);
-    return () => clearInterval(t);
-  }, [busy]);
-  return [s, act] as const;
-}
+export const useCloud = (who: Who) => useReducer(demo, who, begin);

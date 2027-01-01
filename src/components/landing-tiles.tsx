@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { lot } from "../lib/dither";
+import { Unit } from "./dots";
 import { cn } from "../lib/utils";
 import { perHour } from "../pages/deploy";
 import { sizes, type Size } from "./demo-state";
@@ -11,7 +13,7 @@ import { Segmented } from "./ui/choice";
 export function Dots({ colors, cols, size = "size-1.5", className }: { colors: string[]; cols: number; size?: string; className?: string }) {
   return (
     <span className={cn("grid w-fit gap-1", className)} style={{ gridTemplateColumns: `repeat(${cols}, auto)` }} aria-hidden>
-      {colors.map((c, i) => <span key={i} className={cn("rounded-full transition-colors duration-200", size, c)} style={{ transitionDelay: `${(i % cols) * 8}ms` }} />)}
+      {colors.map((c, i) => <span key={i} className={cn("rounded-full transition-colors duration-200", size, c, lot(i, cols) < 0.24 && "dot-sink")} style={{ transitionDelay: `${(i % cols) * 8}ms`, ["--w" as string]: `${-Math.round(lot(cols, i) * 4600)}ms`, ["--sink" as string]: 0.5 }} />)}
     </span>
   );
 }
@@ -41,7 +43,7 @@ export function PriceFinder() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-6 border-border bg-surface-2/60 p-6 max-md:border-t sm:p-8 md:border-l">
         <div className="flex flex-col gap-6" aria-live="polite">
-          <span className="flex flex-col gap-2"><Count value={String(cost)} className="text-[64px] leading-[0.8]" /><span className="text-base text-fg-3">credits an hour</span></span>
+          <span className="flex flex-col gap-2"><Count value={String(cost)} className="text-[64px] leading-[0.8]" /><span className="text-base text-fg-3"><Unit>credits</Unit> an hour</span></span>
           <span className="flex flex-col gap-2"><Count value={hours >= 1 ? `${+hours.toFixed(1)}` : `${Math.round(hours * 60)}`} className="text-[36px] leading-[0.8]" /><span className="text-base text-fg-3">{hours < 1 ? "minutes" : +hours.toFixed(1) === 1 ? "hour" : "hours"} on the welcome credits</span></span>
         </div>
         <figure className="flex flex-col gap-3">
