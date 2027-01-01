@@ -1181,7 +1181,7 @@ function SizeCard({ v, name, onChanged }: { v: VPS; name: string; onChanged: () 
           {sizes.map(([k, s]) => (
             <ChoiceCard key={k} value={k} title={k.charAt(0).toUpperCase() + k.slice(1)}
               description={`${cores(s.cpu_milli)} vCPU · ${mem(s.mem_mb)} memory`}
-              meta={target === "community" ? `${s.units} credit${s.units > 1 ? "s" : ""}/min` : undefined} />
+              meta={target === "community" ? `${credits(s.units * VPS_HOUR)} credits/h` : undefined} />
           ))}
         </ChoiceCards>
         <div className="flex justify-end">
