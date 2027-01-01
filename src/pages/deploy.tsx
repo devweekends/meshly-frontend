@@ -20,6 +20,7 @@ import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
+import { STANDBY_HOUR, UNIT_HOUR } from "../lib/prices";
 import { runway } from "../lib/credits";
 import { appArt, DotArt, DotMeter, Figure, Unit } from "../components/dots";
 import { Handover } from "../components/handover";
@@ -35,17 +36,17 @@ export const modeText: Record<string, [string, string]> = {
 const modeIcon: Record<string, ReactNode> = { spot: <Zap />, standby: <ShieldCheck />, active: <Repeat /> };
 
 // Cost, as the control plane bills it (createWorkload, leases.go): a copy pays
-// 1 credit a minute for every ¼ core or 256 MB its size reserves, whichever
-// needs more; a warm standby copy a quarter of that.
+// UNIT_HOUR for every ¼ core or 256 MB its size reserves, whichever needs
+// more; a warm standby copy a quarter of that.
 export const unitsFor = (cpuMilli: number, memMB: number) => Math.max(1, Math.ceil(cpuMilli / 250), Math.ceil(memMB / 256));
 export const perHour = (units: number, mode: string, replicas: number) =>
-  units * 60 * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * 15 : 0);
+  units * UNIT_HOUR * (mode === "active" ? replicas : 1) + (mode === "standby" ? units * STANDBY_HOUR : 0);
 
-// costParts says how an hourly price is made up, in words: "60 to serve,
-// 15 for the warm standby".
+// costParts says how an hourly price is made up, in words: "9 to serve, 2.25
+// for the warm standby".
 export function costParts(units: number, mode: string, replicas: number) {
-  const one = units * 60;
-  if (mode === "standby") return `${one} an hour to serve, ${units * 15} for the warm standby.`;
+  const one = units * UNIT_HOUR;
+  if (mode === "standby") return `${one} an hour to serve, ${units * STANDBY_HOUR} for the warm standby.`;
   if (mode === "active") return `${one} an hour for each of the ${replicas} copies.`;
   return `${one} an hour, nothing more.`;
 }

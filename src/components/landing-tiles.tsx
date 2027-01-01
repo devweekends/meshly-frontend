@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { lot } from "../lib/dither";
 import { Unit } from "./dots";
+import { WELCOME } from "../lib/prices";
 import { cn } from "../lib/utils";
 import { perHour } from "../pages/deploy";
 import { sizes, type Size } from "./demo-state";
@@ -19,15 +20,13 @@ export function Dots({ colors, cols, size = "size-1.5", className }: { colors: s
 }
 
 // PriceFinder: what an app costs, from the same rule the platform bills by.
-const WELCOME = 500;
-
 export function PriceFinder() {
   const [size, setSize] = useState<Size>("small");
   const [mode, setMode] = useState<"spot" | "standby" | "active">("standby");
   const { units, about: spec } = sizes[size];
   const cost = perHour(units, mode, 2);
   const hours = WELCOME / cost;
-  const lit = Math.min(100, Math.round((cost / WELCOME) * 100));
+  const lit = Math.min(100, Math.round(((cost * 24) / WELCOME) * 100));
   return (
     <div className="grid overflow-hidden rounded-2xl border border-border bg-surface md:grid-cols-[1fr_1.1fr]">
       <div className="flex flex-col gap-6 p-6 sm:p-8">
@@ -48,7 +47,7 @@ export function PriceFinder() {
         </div>
         <figure className="flex flex-col gap-3">
           <Dots cols={10} size="size-2.5" colors={Array.from({ length: 100 }, (_, i) => (i < lit ? "bg-accent" : "bg-dot"))} />
-          <figcaption className="text-xs text-fg-3">One dot is 5 of your 500.<br />Lit: the first hour.</figcaption>
+          <figcaption className="text-xs text-fg-3">One dot is {WELCOME / 100} of your {WELCOME.toLocaleString("en-US")}.<br />Lit: the first day.</figcaption>
         </figure>
       </div>
     </div>

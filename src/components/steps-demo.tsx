@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
+import { UNIT_HOUR } from "../lib/prices";
 import { perHour } from "../pages/deploy";
 import { modes, sizes, TAKEOVER, type Mode, type Size } from "./demo-state";
 import { DotMeter, DotRange, Unit } from "./dots";
@@ -12,7 +13,7 @@ import { Segmented } from "./ui/choice";
 // StepsDemo: the three steps, each one a thing to do, and each feeding the next:
 // what is shared decides how many apps fit, and how the app is kept decides what
 // happens when its computer goes. Prices and room follow the platform's rules (a
-// unit is a quarter of a core and 256 MB, a credit a minute). It moves only when
+// unit is a quarter of a core and 256 MB: lib/prices.ts). It moves only when
 // the visitor does something.
 
 const computers: Record<Who, { names: [string, string]; cores: number; min: number; max: number; step: number; share: string; off: string; see: string }> = {
@@ -65,7 +66,7 @@ function Steps({ who }: { who: Who }) {
         <div className="mt-auto flex flex-col gap-4 pt-4">
           <span className="flex items-end justify-between gap-3"><span className="text-base"><span className="figure text-[36px] leading-none">{cores}</span> of {c.cores} cores</span><span className="text-sm text-fg-2">{cores * 2} of {c.cores * 2} GB</span></span>
           <span className="flex min-h-11 items-center"><DotRange min={c.min} max={c.max} step={c.step} value={cores} onChange={setCores} label="Cores to share" /></span>
-          <p className={foot}>{org ? "Yours alone. No credits." : <span>Earns up to <span className="font-medium text-fg">{(cores * 240).toLocaleString("en-US")}</span> <Unit>credits</Unit> an hour</span>}</p>
+          <p className={foot}>{org ? "Yours alone. No credits." : <span>Earns up to <span className="font-medium text-fg">{(cores * 4 * UNIT_HOUR).toLocaleString("en-US")}</span> <Unit>credits</Unit> an hour</span>}</p>
         </div>
       </Reveal>
 

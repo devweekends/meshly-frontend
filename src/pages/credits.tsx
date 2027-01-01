@@ -15,6 +15,7 @@ import { Table, Td, Th, Tr } from "../components/ui/table";
 import { credits, signed, stamp, when } from "../format";
 import { runway } from "../lib/credits";
 import { usePoll } from "../lib/poll";
+import { UNIT_HOUR } from "../lib/prices";
 import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
@@ -23,9 +24,9 @@ export function CreditsPage() {
   const d = r.data;
   const { me } = useSession();
   const run = runway(d?.credits);
-  // "A small app costs 60 credits an hour, a medium 120, a large 240": the sizes' own prices.
+  // "A small app costs 9 credits an hour, a medium 18, a large 36": the sizes' own prices.
   const prices = Object.entries(me?.sizes ?? {}).sort((a, b) => a[1].units - b[1].units)
-    .map(([k, z], i) => `${i ? "" : "A "}${k}${i ? " " : " app costs "}${(d?.rates.per_unit_minute ?? 1) * 60 * z.units}${i ? "" : " credits an hour"}`);
+    .map(([k, z], i) => `${i ? "" : "A "}${k}${i ? " " : " app costs "}${credits(unitHour(d?.rates) * z.units)}${i ? "" : " credits an hour"}`);
   const rate = (n: number) => (n > 0 ? `${credits(n)} an hour now` : "nothing right now");
   const b = me?.billing ?? {};
   return (
@@ -33,7 +34,7 @@ export function CreditsPage() {
       <PageHeader
         title="Credits"
         description={d
-          ? `Your apps, VPSs and sandboxes spend credits while they run, and machines you share earn them, every minute. ${prices.join(", a ")}; a warm standby adds a quarter. The machine's owner earns what you spend.${keeping(d.rates)}`
+          ? `Your apps, VPSs and sandboxes spend credits while they run, and machines you share earn them, every minute. ${prices.join(", a ")}; a warm standby adds a quarter.${d.rates.vps_per_unit_hour ? ` A VPS costs less: ${credits(d.rates.vps_per_unit_hour)} an hour for each 256 MB or quarter core.` : ""} The machine's owner earns what you spend.${keeping(d.rates)}`
           : "What your machines earned and your apps spent."}
       />
       {r.error && <Notice tone="bad" title="Could not load your credits" onRetry={r.reload}>{r.error}</Notice>}
@@ -92,12 +93,16 @@ export function CreditsPage() {
 
 interface Rates {
   per_unit_minute: number;
-  standby_per_unit_minute: number;
+  // An older server gives only the price of a minute.
+  per_unit_hour?: number;
+  vps_per_unit_hour?: number;
   // What keeping things costs, credits an hour (decision 0052); an older server leaves them out.
   disk_gb_hour?: number;
   snapshot_gb_hour?: number;
   public_ip_hour?: number;
 }
+
+const unitHour = (r?: Rates) => r?.per_unit_hour ?? (r ? r.per_unit_minute * 60 : UNIT_HOUR);
 
 // keeping: what keeping things costs, as a sentence, or nothing when it is free.
 function keeping(r: Rates) {

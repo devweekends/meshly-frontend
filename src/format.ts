@@ -1,6 +1,11 @@
 export const cores = (milli: number) => `${+(milli / 1000).toFixed(2)}`;
 export const mem = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
-export const credits = (c: number) => (Math.abs(c) >= 100 ? Math.round(c).toLocaleString() : (Math.round(c * 100) / 100).toString());
+// credits: whole from 100 up, two decimals below, three under one credit (an
+// hour of a gigabyte costs less than a tenth of one).
+export const credits = (c: number) => {
+  const a = Math.abs(c), to = a < 1 ? 1000 : 100;
+  return a >= 100 ? Math.round(c).toLocaleString() : (Math.round(c * to) / to).toString();
+};
 
 export function ago(ms?: number) {
   if (!ms) return "never";

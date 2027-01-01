@@ -17,6 +17,7 @@ import { Table, Td, Th, Tr, Cell2 } from "../components/ui/table";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { cores, credits, dur, mem, stamp } from "../format";
 import { usePoll } from "../lib/poll";
+import { UNIT_HOUR } from "../lib/prices";
 import { cn, parseEnv } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
 
@@ -258,7 +259,7 @@ function JobForm({ initial, name: fixedName, submitLabel, onSubmit }: {
       <Field label="Command" optional htmlFor="job-cmd" hint="Run with sh -c, so pipes and && work. Empty: the image's own command.">
         <Input id="job-cmd" value={command} onChange={(e) => setCommand(e.target.value)} placeholder='echo "report for $(date)"' className="font-mono text-sm" autoComplete="off" spellCheck={false} />
       </Field>
-      <Field label="Size" hint={`Billed ${units} credit${units > 1 ? "s" : ""} for every minute a run started (a run of 61 seconds pays for 2 minutes).`}>
+      <Field label="Size" hint={`${credits(units * UNIT_HOUR)} credits an hour, billed by the minute a run started: a run of 61 seconds pays for 2 minutes.`}>
         <Select label="Size" value={size} onChange={setSize} options={sizeOpts} className="max-w-80" />
       </Field>
 
