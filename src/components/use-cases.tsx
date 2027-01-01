@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useSession } from "../session";
+import { BotCheckError, useBotCheck } from "./bot-check";
 import { Reveal } from "./motion";
 import { Button } from "./ui/button";
 import { Field, Input, Textarea } from "./ui/input";
@@ -42,6 +43,7 @@ function Ask() {
   const [typed, setEmail] = useState<string | null>(null), [need, setNeed] = useState("");
   const [wrong, setWrong] = useState<{ email?: string; need?: string; all?: string }>({}), [busy, setBusy] = useState(false), [sent, setSent] = useState("");
   const email = typed ?? me?.user.email ?? "";
+  const bot = useBotCheck({ lazy: true }); // Cloudflare's script loads once someone starts the form
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,14 +53,17 @@ function Ask() {
     if (w.email || w.need) return form.querySelector<HTMLElement>(w.email ? "#ask-email" : "#ask-need")?.focus();
     setBusy(true);
     try {
-      await api("/api/v1/use-cases", { method: "POST", body: { email: email.trim(), need: need.trim() } });
+      const turnstile = await bot.token();
+      await api("/api/v1/use-cases", { method: "POST", body: { email: email.trim(), need: need.trim(), turnstile } });
       setSent(email.trim());
       setNeed("");
     } catch (x) {
       // Only what the server says about the request itself helps the person.
       const said = x instanceof ApiError && [400, 429, 503].includes(x.status) ? x.message : "";
-      setWrong({ all: said ? `${said[0].toUpperCase()}${said.slice(1)}.` : "It did not go through. Try again." });
+      if (x instanceof BotCheckError) setWrong({ all: x.message });
+      else setWrong({ all: said ? `${said[0].toUpperCase()}${said.slice(1)}.` : "It did not go through. Try again." });
     }
+    bot.reset(); // a token works once
     setBusy(false);
   };
 
@@ -70,7 +75,7 @@ function Ask() {
     </div>
   );
   return (
-    <form noValidate onSubmit={send} className="flex flex-1 flex-col gap-5">
+    <form noValidate onSubmit={send} onFocus={bot.start} className="flex flex-1 flex-col gap-5">
       <Title title="Need a custom use case?">Fill in this form. It goes straight to our team.</Title>
       <Field label="Email" htmlFor="ask-email" error={wrong.email}>
         <Input id="ask-email" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" className="h-11" value={email} aria-invalid={!!wrong.email} onChange={(e) => { setEmail(e.target.value); setWrong({ ...wrong, email: undefined }); }} />
@@ -78,6 +83,7 @@ function Ask() {
       <Field label="What do you want to run?" htmlFor="ask-need" error={wrong.need} className="flex-1">
         <Textarea id="ask-need" maxLength={2000} placeholder="GPU machines for a weekend course, 30 people." className="min-h-32 flex-1 resize-none" value={need} aria-invalid={!!wrong.need} onChange={(e) => { setNeed(e.target.value); setWrong({ ...wrong, need: undefined }); }} />
       </Field>
+      {bot.widget}
       {wrong.all && <p role="alert" className="text-sm text-bad-fg">{wrong.all}</p>}
       <Button type="submit" className="min-h-11 w-full" disabled={busy}>{busy ? "Sending" : "Send request"}</Button>
       <p className="-mt-2 text-sm text-fg-3">We use your email only to answer you. <Link to="/privacy" className="link">Privacy policy</Link></p>
