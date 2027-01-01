@@ -169,11 +169,11 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
               <clipPath id={clip}>
                 <rect x={L} y={0} width={pw} height={T + ph + 1} />
               </clipPath>
-              {drawn.map((s, k) => (
-                <pattern key={s.label} id={`${clip}-g${k}`} x={L} y={shades[k].from} width={40} height={shades[k].rows * 5} patternUnits="userSpaceOnUse">
-                  <path d={ditherDown(shades[k].rows)} transform="translate(2.5 2.5) scale(5)" stroke={s.color} strokeWidth={0.5} strokeLinecap="round" opacity={s.fill ? 0.75 : 0.45} />
+              {drawn.map((s, k) => ditherDown(shades[k].rows).map((d, n) => (
+                <pattern key={`${s.label}-${n}`} id={`${clip}-g${k}-${n}`} x={L} y={shades[k].from} width={40} height={shades[k].rows * 5} patternUnits="userSpaceOnUse">
+                  <path d={d} transform="translate(2.5 2.5) scale(5)" stroke={s.color} strokeWidth={0.5} strokeLinecap="round" opacity={s.fill ? 0.75 : 0.45} />
                 </pattern>
-              ))}
+              )))}
             </defs>
             {[0, 0.5, 1].map((f) => {
               const yy = Math.round(y(top * f)) + 0.5;
@@ -191,7 +191,7 @@ export function LineChart({ series, window, max, unit = "", format = num, label,
               {/* Under every solid line, a dither down to the axis; dashed ones (limits) stay lines. */}
               {drawn.map((s, k) =>
                 s.segs.map((seg, i) =>
-                  !s.dashed && seg.length > 1 ? <path key={`${s.label}-a${i}`} d={area(seg)} fill={`url(#${clip}-g${k})`} /> : null,
+                  !s.dashed && seg.length > 1 ? [0, 1, 2].map((n) => <path key={`${s.label}-a${i}-${n}`} d={area(seg)} fill={`url(#${clip}-g${k}-${n})`} className={n ? "dot-sink" : undefined} style={{ ["--w" as string]: `${n * -1900 - k * 700}ms` }} />) : null,
                 ),
               )}
               {drawn.map((s) =>

@@ -11,7 +11,7 @@ import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { ChoiceCard, ChoiceCards, Segmented } from "../components/ui/choice";
 import { useConfirm } from "../components/ui/confirm";
 import { CopyField } from "../components/ui/copy";
-import { DotArt, DotRange, Figure, laptopArt } from "../components/dots";
+import { DotArt, DotRange, Figure, laptopArt, Unit } from "../components/dots";
 import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../components/ui/feedback";
 import { Field, Input, InputAffix } from "../components/ui/input";
 import { StatusBadge } from "../components/ui/status";
@@ -43,7 +43,7 @@ function EarnEstimate({ compact }: { compact?: boolean }) {
       {row("CPU you share", `${c} ${c === 1 ? "core" : "cores"}`, <DotRange min={1} max={16} value={c} onChange={setC} label="Cores to share" />)}
       {row("Memory you share", `${m} GB`, <DotRange min={1} max={32} value={m} onChange={setM} label="Memory to share, in gigabytes" />)}
       <div className="rounded-lg bg-accent-soft px-4 py-3">
-        <div className="flex items-baseline gap-1.5"><Figure className="text-3xl text-accent-fg">{perHour.toLocaleString()}</Figure><span className="text-sm text-fg-2">credits an hour, at most</span></div>
+        <div className="flex items-baseline gap-1.5"><Figure className="text-3xl text-accent-fg">{perHour.toLocaleString()}</Figure><span className="text-sm text-fg-2"><Unit>credits</Unit> an hour, at most</span></div>
         <p className="mt-1 text-xs text-fg-3">When apps fill it. They arrive as the community needs room, so most hours earn less. A warm standby earns a quarter.</p>
       </div>
     </div>
@@ -104,7 +104,7 @@ export function ProvideHome() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <BrandFrame>
             <Card>
-              <EmptyState art={<DotArt rows={laptopArt} className="h-24" />} title="Share your first machine" description="A Windows laptop or a Mac with the desktop app, or a Linux server with one command. It takes about five minutes." action={add} />
+              <EmptyState art={<DotArt rows={laptopArt} size={10} />} title="Share your first machine" description="A Windows laptop or a Mac with the desktop app, or a Linux server with one command. It takes about five minutes." action={add} />
             </Card>
           </BrandFrame>
           <Card>

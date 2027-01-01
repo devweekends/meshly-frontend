@@ -75,7 +75,7 @@ function Splash() {
   }, []);
   return (
     <div className="grid h-full place-items-center" aria-busy="true" aria-label="Loading">
-      {show && <DotMark className="dot-pulse h-9" />}
+      {show && <DotMark className="dot-pulse" size={3} />}
     </div>
   );
 }

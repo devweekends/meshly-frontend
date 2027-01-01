@@ -7,7 +7,7 @@ import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
 import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { useConfirm } from "../components/ui/confirm";
-import { Figure } from "../components/dots";
+import { Figure, Unit } from "../components/dots";
 import { EmptyState, Notice, Skeleton } from "../components/ui/feedback";
 import { Field, Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
@@ -783,7 +783,7 @@ export function ImportRepo() {
                     <div className="text-sm text-fg-3">Estimated cost</div>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <Figure className="text-4xl">{cost}</Figure>
-                      <span className="text-sm text-fg-3">credits / hour</span>
+                      <span className="text-sm text-fg-3"><Unit>credits</Unit> / hour</span>
                     </div>
                   </>
                 )}

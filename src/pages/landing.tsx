@@ -4,7 +4,8 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import desktopDark from "../assets/landing/desktop-dark.webp";
 import desktopLight from "../assets/landing/desktop-light.webp";
 import { Backdrop } from "../components/dither-field";
-import { DotMark } from "../components/dots";
+import { DotWord } from "../components/dot-word";
+import { BrandDots, DotMark, Unit } from "../components/dots";
 import { Wordmark } from "../components/logo";
 import { PriceFinder } from "../components/landing-tiles";
 import { MeshDemo } from "../components/mesh-demo";
@@ -17,7 +18,7 @@ import { Button } from "../components/ui/button";
 import { Segmented } from "../components/ui/choice";
 import { cn } from "../lib/utils";
 import { useWho, type Who } from "../lib/who";
-import { installServer } from "../lib/releases";
+import { installServer, RELEASES } from "../lib/releases";
 import { ThemeCtx } from "../shell";
 
 // The public landing page: what Meshly is, who it is for, and one
@@ -45,6 +46,7 @@ function Head({ a, b, children, center, className }: { a: string; b?: string; ch
 function ProductShot({ light, dark, alt, className }: { light: string; dark: string; alt: string; className?: string }) {
   return (
     <Reveal className={cn("surface-brand rounded-[20px] p-3 sm:rounded-[28px] sm:p-6", className)}>
+      <BrandDots />
       <img src={light} alt={alt} className="only-light block w-full rounded-lg shadow-lg" loading="lazy" decoding="async" />
       <img src={dark} alt={alt} className="only-dark block w-full rounded-lg shadow-lg" loading="lazy" decoding="async" />
     </Reveal>
@@ -374,7 +376,7 @@ function Organizations() {
 }
 
 function Pricing() {
-  const Plan = ({ name, figure, unit, line, points, children, first }: { name: string; figure: string; unit: string; line: string; points: string[]; children: ReactNode; first?: boolean }) => (
+  const Plan = ({ name, figure, unit, line, points, children, first }: { name: string; figure: string; unit: ReactNode; line: string; points: string[]; children: ReactNode; first?: boolean }) => (
     <div className={cn("flex flex-col gap-6 rounded-2xl border bg-surface p-6 sm:p-8", first ? "border-accent shadow-[0_0_0_1px_var(--accent)]" : "border-border")}>
       <h3 className="text-lg font-medium">{name}</h3>
       <div className="flex flex-col gap-3">
@@ -394,8 +396,8 @@ function Pricing() {
           In the community cloud, what one person's app spends, the machine's owner earns. In an organization, nobody pays.
         </Head>
         <div className="mx-auto grid w-full max-w-[960px] gap-4 md:grid-cols-2">
-          <Plan first name="Community cloud" figure="500" unit="credits to start" line="Given to every new community account, so you can deploy at once."
-            points={["1 credit a minute for each unit an app reserves: 0.25 core or 256 MB, whichever needs more", "A warm standby copy costs a quarter of that", "Earn the same rate when apps run on your machines"]}>
+          <Plan first name="Community cloud" figure="500" unit={<><Unit>credits</Unit> to start</>} line="Given to every new community account, so you can deploy at once."
+            points={["1 credit a minute for each unit an app reserves: 0.25\u00a0core or 256\u00a0MB, whichever needs more", "A warm standby copy costs a quarter of that", "Earn the same rate when apps run on your machines"]}>
             <Button size="lg" className="w-full" asChild><Link to="/signup">Get started</Link></Button>
           </Plan>
           <Plan name="Organization cloud" figure="Free" unit="on your servers" line="For a team, a lab or a class with machines of its own."
@@ -444,7 +446,8 @@ function FinalCta() {
     <section className="py-24 sm:py-32">
       <Container>
         <div className="surface-brand flex flex-col items-center rounded-[28px] px-6 py-20 text-center sm:py-24">
-          <Reveal><DotMark color="#0b0b0d" className="h-16" /></Reveal>
+          <BrandDots />
+          <Reveal><DotMark color="#0b0b0d" size={5} /></Reveal>
           <h2 className="mt-8 font-display text-[40px] font-semibold leading-[1.04] tracking-[-0.035em] sm:text-[56px]">Compute together</h2>
           <p className="mt-4 max-w-[46ch] text-balance text-lg leading-7 text-white/90">Deploy your first image and get its URL, or share a machine and start earning credits.</p>
           <Link to="/signup" className="press mt-9 inline-flex h-12 items-center gap-2 rounded-full bg-[#0b0b0d] px-6 text-md font-medium text-white hover:bg-[#1d1d22] focus-visible:outline-white">Get started for free<ArrowRight className="size-4" aria-hidden /></Link>
@@ -454,35 +457,55 @@ function FinalCta() {
   );
 }
 
+// The footer is one solid card, so the dots behind the page end at its edge
+// instead of around every word.
 export function Footer() {
-  const cols: [string, [string, string, boolean?][]][] = [
-    ["Product", [["How it works", "/#how"], ["Use cases", "/#use-cases"], ["Share a laptop", "/#share"], ["Download", "/download", true], ["Organizations", "/#organizations"], ["Pricing", "/#pricing"]]],
-    ["Account", [["Log in", "/login", true], ["Sign up", "/signup", true], ["FAQ", "/#faq"]]],
-    ["Legal", [["Privacy", "/privacy", true], ["Terms", "/terms", true]]],
-  ];
+  const repo = "https://github.com/devweekends/";
+  const product: FootLink[] = [["How it works", "/#how"], ["Use cases", "/#use-cases"], ["Share a laptop", "/#share"], ["Organizations", "/#organizations"], ["Pricing", "/#pricing"], ["Download", "/download"]];
+  const open: FootLink[] = [["Control plane", `${repo}meshly-control-plane`], ["Agent and desktop app", `${repo}meshly-agent`], ["Dashboard", `${repo}meshly-frontend`], ["JavaScript SDK", `${repo}meshly-sdk`], ["Releases", RELEASES], ["Docs", "https://docs.meshlycloud.com"]];
+  const account: FootLink[] = [["Log in", "/login"], ["Sign up", "/signup"]], legal: FootLink[] = [["FAQ", "/#faq"], ["Privacy", "/privacy"], ["Terms", "/terms"]];
   return (
-    <footer className="border-t border-border">
-      <Container className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_1fr]">
-        <div data-quiet className="flex w-fit flex-col items-start gap-3">
-          <Wordmark className="h-6" />
-          <span className="max-w-[32ch] text-sm text-fg-2">Built from unused capacity. Designed for developers.</span>
-        </div>
-        {cols.map(([title, links]) => (
-          <nav key={title} data-quiet aria-label={title} className="flex w-fit flex-col gap-3 text-sm">
-            <span className="font-medium text-fg">{title}</span>
-            {links.map(([l, href, route]) => route
-              ? <Link key={href} to={href} className="w-fit text-fg-2 hover:text-fg">{l}</Link>
-              : <a key={href} href={href} className="w-fit text-fg-2 hover:text-fg">{l}</a>)}
-          </nav>
-        ))}
-      </Container>
+    <footer className="pb-5 sm:pb-8">
       <Container>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-6 text-xs text-fg-2">
-          <span data-quiet>© {new Date().getFullYear()} Meshly</span>
-          <ThemeButton />
+        <div className="overflow-hidden rounded-[28px] border border-border bg-surface px-6 pt-10 sm:px-10 sm:pt-12">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-10 md:grid-cols-3 lg:grid-cols-[1.5fr_1fr_1fr_0.7fr]">
+            <div className="col-span-2 flex flex-col items-start gap-4 md:col-span-3 lg:col-span-1">
+              <Wordmark className="h-7" />
+              <p className="max-w-[30ch] text-pretty text-md leading-6 text-fg-2">Built from unused capacity. Designed for developers.</p>
+              <div className="flex items-center gap-2 lg:mt-auto">
+                <Button asChild variant="secondary"><Link to="/signup">Get started</Link></Button>
+                <ThemeButton />
+              </div>
+            </div>
+            <FootLinks title="Product" links={product} />
+            <FootLinks title="Open source" links={open} />
+            <div className="col-span-2 grid grid-cols-2 content-start gap-x-6 gap-y-8 md:col-span-1 md:grid-cols-1">
+              <FootLinks title="Account" links={account} />
+              <FootLinks title="Help" links={legal} />
+            </div>
+          </div>
+          <div className="mt-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border py-5 text-sm text-fg-2">
+            <span>© {new Date().getFullYear()} Meshly</span>
+            <span>A <a href="https://www.devweekends.com" target="_blank" rel="noreferrer" className="font-medium text-fg hover:underline">DevWeekends</a> community project</span>
+          </div>
+          <DotWord className="pt-4 sm:pt-6" />
         </div>
       </Container>
     </footer>
+  );
+}
+
+type FootLink = [label: string, to: string];
+
+function FootLinks({ title, links }: { title: string; links: FootLink[] }) {
+  const look = "inline-flex w-fit items-center rounded text-fg-2 transition-colors duration-100 hover:text-fg pointer-coarse:min-h-11";
+  return (
+    <nav aria-label={title} className="flex flex-col gap-3 text-sm pointer-coarse:gap-0">
+      <span className="font-medium text-fg pointer-coarse:pb-1">{title}</span>
+      {links.map(([l, to]) => to.startsWith("http") ? <a key={to} href={to} target="_blank" rel="noreferrer" className={look}>{l}</a>
+        : to.includes("#") ? <a key={to} href={to} className={look}>{l}</a>
+        : <Link key={to} to={to} className={look}>{l}</Link>)}
+    </nav>
   );
 }
 

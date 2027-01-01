@@ -2,7 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../lib/utils";
-import { Figure } from "./dots";
+import { BrandDots, Figure } from "./dots";
 import { Skeleton } from "./ui/feedback";
 
 // PageHeader: where you are, what this page is for, and its one main action.
@@ -172,5 +172,5 @@ export function RailLinks({ items }: { items: { to: string; label: string; icon:
 
 // BrandFrame: Meshly blue and its dither around the page's first step.
 export function BrandFrame({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("surface-brand brand-frame", className)}>{children}</div>;
+  return <div className={cn("surface-brand brand-frame", className)}><BrandDots />{children}</div>;
 }

@@ -21,7 +21,7 @@ import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
 import { runway } from "../lib/credits";
-import { appArt, DotArt, DotMeter, Figure } from "../components/dots";
+import { appArt, DotArt, DotMeter, Figure, Unit } from "../components/dots";
 import { Handover } from "../components/handover";
 import { cn, parseEnv, publicName } from "../lib/utils";
 import { inOrg, useCloud, useSession } from "../session";
@@ -152,7 +152,7 @@ export function DeployHome() {
           <BrandFrame>
           <Card>
             <EmptyState
-              art={<DotArt rows={appArt} className="h-24" />}
+              art={<DotArt rows={appArt} />}
               title="Deploy your first app"
               description={me?.builds ? "Deploy a container image or a GitHub repository. It gets a public address as soon as it starts." : "Deploy any container image. It gets a public address as soon as it starts."}
               action={
@@ -426,7 +426,7 @@ function LaunchProgress({ d }: { d: Deployment }) {
                   {done ? <Check className="size-3.5" strokeWidth={2.5} aria-hidden /> : current ? <span className="dot-pulse size-2 rounded-full bg-current" aria-hidden /> : i + 1}
                 </span>
                 <span className={cn("truncate text-sm", current ? "font-medium text-fg" : done ? "text-fg-2" : "text-fg-3")}>{label}</span>
-                {i < steps.length - 1 && <span className="dots-x min-w-4 flex-1" style={{ ["--line" as string]: done ? "var(--accent)" : "var(--dot)" }} aria-hidden />}
+                {i < steps.length - 1 && <span className="dots-x relative min-w-4 flex-1" style={{ ["--line" as string]: done ? "var(--accent)" : "var(--dot)" }} aria-hidden />}
               </li>
             );
           })}
@@ -1177,7 +1177,7 @@ export function DeployNew() {
                   <div className="text-sm text-fg-3">Estimated cost</div>
                   <div className="mt-1 flex items-baseline gap-1.5">
                     <Figure className="text-4xl">{cost}</Figure>
-                    <span className="text-sm text-fg-3">credits / hour</span>
+                    <span className="text-sm text-fg-3"><Unit>credits</Unit> / hour</span>
                   </div>
                   <p className="mt-2 text-xs text-fg-3">
                     {costParts(units, mode, replicas)}

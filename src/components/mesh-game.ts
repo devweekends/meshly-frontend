@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from "react";
+import { useReducer } from "react";
 import type { Who } from "../lib/who";
 import { begin, demo, find, lostFor, newApp, newMachine, pending, wants, WARM, type App, type Kind, type Machine, type Mode, type State } from "./demo-state";
 
@@ -203,13 +203,4 @@ export function nextMove(g: Game, keep: boolean): Turn {
   return keep ? { do: "storm", after: 6000 } : { do: "reset", after: 5000 };
 }
 
-export function useGame(who: Who) {
-  const [g, act] = useReducer(play, who, fresh), busy = moving(g);
-  useEffect(() => {
-    if (!busy) return;
-    let last = performance.now();
-    const t = setInterval(() => { const now = performance.now(); act({ do: "tick", ms: Math.min(200, now - last) }); last = now; }, 80);
-    return () => clearInterval(t);
-  }, [busy]);
-  return [g, act] as const;
-}
+export const useGame = (who: Who) => useReducer(play, who, fresh);

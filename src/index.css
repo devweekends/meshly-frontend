@@ -2,35 +2,26 @@
 @import "@fontsource-variable/rethink-sans";
 @import "@fontsource-variable/geist-mono";
 
-/* Doto, the dot matrix face, for figures only (assets/fonts/OFL.txt). */
+/* Meshly Sans: Rethink Sans with its digits drawn in the dots of Doto, and the
+   unit after a number too: "6 GB", "2 min", "12%". A rule inside the font finds
+   the units, so every other word stays as it is, and code, addresses and keys
+   (the mono face) keep their digits. ss01 is the larger cut of the dots, for key
+   figures; ss02 puts every letter in dots. Licences: assets/fonts/OFL.txt. */
+@font-face {
+  font-family: "Meshly Sans";
+  src: url("./assets/fonts/meshly-sans.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Every character in dots, for a figure that stands alone. */
 @font-face {
   font-family: "Doto Dots";
-  src: url("./assets/fonts/doto-dots.woff2") format("woff2");
+  src: url("./assets/fonts/meshly-figures.woff2") format("woff2");
   font-weight: 900;
   font-display: swap;
-  unicode-range: U+20-24, U+26-7E, U+B7, U+D7, U+2026; /* no %: in dots it reads as an X */
-}
-
-/* For figures with a unit ("92 GB"): only the number is in dots. */
-@font-face {
-  font-family: "Meshly Figures";
-  src: url("./assets/fonts/doto-dots.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-  unicode-range: U+2C, U+2E, U+30-39, U+7E;
-}
-
-/* The same face for digits only, first in the text stack: every number on the
-   site is drawn in dots, and words stay as they are. Its dots are wider and it is
-   a little larger, so a digit is as dark and as tall as the letters around it. Code, addresses and keys
-   keep the mono face: they are read and copied one character at a time. */
-@font-face {
-  font-family: "Meshly Digits";
-  src: url("./assets/fonts/doto-text.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-  size-adjust: 120%;
-  unicode-range: U+30-39;
+  unicode-range: U+20-7E, U+B7, U+D7, U+2026;
 }
 
 /*
@@ -281,9 +272,9 @@
 
 @theme {
   /* Rethink Sans for the interface and headlines, Geist Mono for code. */
-  --font-sans: "Meshly Digits", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Meshly Digits", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-dots: "Doto Dots", "Rethink Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Meshly Sans", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Meshly Sans", "Rethink Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-dots: "Doto Dots", "Meshly Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
 
   /* Type scale: 14px UI text, tight headings. */
@@ -533,30 +524,23 @@
 }
 
 .figure-num {
-  font-family: "Meshly Figures", var(--font-sans);
+  font-feature-settings: "ss01";
   font-weight: 500;
   letter-spacing: -0.02em;
 }
 
-/* The dither: a shade made of three kinds of round dots (faint, ring, solid),
-   more of them where it is darker. The tiles are masks, so the colour comes from here. */
-.dither-ring {
-  background: color-mix(in oklab, var(--accent) 40%, var(--dot));
-  mask: url("./assets/dither/ring.svg") center no-repeat;
+/* A unit in an element of its own, away from its number. */
+.unit {
+  font-feature-settings: "ss02";
 }
-.dither-rise {
-  display: block;
-  height: 144px;
-  background: currentColor;
-  mask: url("./assets/dither/rise.svg") center bottom repeat-x;
-}
+
 /* Machines at work: plain ink. */
 .surface-mesh {
   background-color: var(--mesh);
   color: #fff;
 }
 
-/* Meshly blue, with paler blue dots at its head and foot. */
+/* Meshly blue. Paler blue dots run along its head and foot (BrandDots). */
 .surface-brand {
   position: relative;
   isolation: isolate;
@@ -564,31 +548,110 @@
   background-color: #2563eb;
   color: #fff;
 }
-.surface-brand::before,
-.surface-brand::after {
+.dither-brand {
+  --dither-lo: #5a89f3;
+  --dither-mid: #a3c1ff;
+}
+.dither-mesh {
+  --dither-lo: #2b3f73;
+  --dither-mid: var(--mesh-dot);
+}
+
+/* Pops and drops. In a row of dots, here and there one goes half way to the
+   other colour and back, as the dots behind a page do. They are a few sets of
+   dots laid over the row, each in its own time (--w moves a whole bar's), and
+   only their opacity moves. */
+@keyframes dot-pop {
+  0%,
+  48%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  30% {
+    opacity: 1;
+  }
+}
+.dotbar::before,
+.dotbar::after,
+.dotbar > i::before,
+.dotbar > i::after,
+.dot-track::before,
+.dot-track::after,
+.dots-x:not(.flow)::before,
+.dots-x:not(.flow)::after,
+.dots-y:not(.flow)::before,
+.dots-y:not(.flow)::after,
+.mesh-board::before,
+.mesh-board::after {
   content: "";
   position: absolute;
-  inset: auto 0 0;
-  z-index: -1;
-  height: 144px;
-  background: #8fb4ff;
-  mask: url("./assets/dither/rise.svg") center bottom repeat-x;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  animation: dot-pop 4.1s var(--ease-out) infinite;
+  animation-delay: var(--w, 0ms);
 }
-.surface-brand::after {
-  inset: 0 0 auto;
-  transform: scaleY(-1);
+.dotbar::after,
+.dot-track::after,
+.dots-x:not(.flow)::after,
+.dots-y:not(.flow)::after,
+.mesh-board::after {
+  animation-duration: 5.3s;
+  animation-delay: calc(var(--w, 0ms) - 2.4s);
+}
+.dotbar > i::before {
+  animation-duration: 3.3s;
+  animation-delay: calc(var(--w, 0ms) - 1.1s);
+}
+.dotbar > i::after {
+  animation-duration: 4.7s;
+  animation-delay: calc(var(--w, 0ms) - 3.2s);
+}
+/* Dots of a shade that come and go (the ones under a chart's line). */
+@keyframes dot-sink {
+  0%,
+  50%,
+  100% {
+    opacity: 1;
+  }
+  14%,
+  32% {
+    opacity: var(--sink, 0.2);
+  }
+}
+.dot-sink {
+  animation: dot-sink 4.6s var(--ease-out) infinite;
+  animation-delay: var(--w, 0ms);
 }
 
 /* A progress bar: the slider's row of dots (.dot-range), lit up to its value
    (--v, a percentage). Widths are whole dots, so none is cut in half. */
 .dotbar {
+  --half: color-mix(in oklab, var(--lit, var(--accent)) 42%, var(--border-strong));
+  --pop: radial-gradient(circle at 4px 50%, var(--half) 2.2px, transparent 2.8px);
+  position: relative;
   display: block;
   height: 6px;
   width: 100%;
   width: round(down, 100%, 8px);
   background: radial-gradient(circle, var(--border-strong) 2.2px, transparent 2.8px) 0 50% / 8px 8px repeat-x;
 }
+.dotbar::before {
+  background: var(--pop) 16px 50% / 104px 8px repeat-x, var(--pop) 72px 50% / 168px 8px repeat-x;
+}
+.dotbar::after {
+  background: var(--pop) 40px 50% / 136px 8px repeat-x, var(--pop) 88px 50% / 184px 8px repeat-x;
+}
+.dotbar > i::before {
+  background: var(--pop) 8px 50% / 88px 8px repeat-x, var(--pop) 56px 50% / 152px 8px repeat-x;
+}
+.dotbar > i::after {
+  background: var(--pop) 24px 50% / 120px 8px repeat-x, var(--pop) 0 50% / 72px 8px repeat-x;
+}
 .dotbar > i {
+  position: relative;
+  z-index: 1;
   display: block;
   height: 100%;
   width: var(--v);
@@ -607,6 +670,23 @@
   background: radial-gradient(circle, var(--line, var(--dot)) 1.6px, transparent 2.1px) 50% 0 / 4px 8px repeat-y;
 }
 
+.dots-x,
+.dots-y {
+  --half: color-mix(in oklab, var(--accent) 50%, var(--dot));
+}
+.dots-x:not(.flow)::before {
+  background: radial-gradient(circle at 4px 50%, var(--half) 1.6px, transparent 2.1px) 8px 50% / 72px 4px repeat-x;
+}
+.dots-x:not(.flow)::after {
+  background: radial-gradient(circle at 4px 50%, var(--half) 1.6px, transparent 2.1px) 24px 50% / 88px 4px repeat-x;
+}
+.dots-y:not(.flow)::before {
+  background: radial-gradient(circle at 50% 4px, var(--half) 1.6px, transparent 2.1px) 50% 8px / 4px 72px repeat-y;
+}
+.dots-y:not(.flow)::after {
+  background: radial-gradient(circle at 50% 4px, var(--half) 1.6px, transparent 2.1px) 50% 24px / 4px 88px repeat-y;
+}
+
 /* A dot at work: loaders, states on their way somewhere, live views. */
 @keyframes dot-pulse {
   0%,
@@ -621,7 +701,6 @@
   animation: dot-pulse 1.2s var(--ease-out) infinite;
   animation-delay: var(--d, 0ms);
 }
-/* A dot an app passes through on its way to another machine. */
 
 /* Buttons press down a little (feedback, not decoration). */
 .press {
@@ -730,6 +809,26 @@
 .dot-range:active {
   cursor: grabbing;
 }
+/* Its pops run over the track and leave out the handle, which is 22px wide. */
+.dot-track {
+  --half: color-mix(in oklab, var(--accent) 42%, var(--border-strong));
+  --pop: radial-gradient(circle at 4px 50%, var(--half) 2.2px, transparent 2.8px);
+  --at: calc(11px + var(--n, 0) * (100% - 22px));
+  position: relative;
+  display: flex;
+  width: 100%;
+}
+.dot-track::before,
+.dot-track::after {
+  z-index: 1;
+  mask: linear-gradient(to right, #000 calc(var(--at) - 13px), transparent 0, transparent calc(var(--at) + 13px), #000 0);
+}
+.dot-track::before {
+  background: var(--pop) 16px 50% / 104px 8px repeat-x, var(--pop) 72px 50% / 168px 8px repeat-x;
+}
+.dot-track::after {
+  background: var(--pop) 40px 50% / 88px 8px repeat-x, var(--pop) 0 50% / 136px 8px repeat-x;
+}
 @media (pointer: coarse) {
   .dot-range {
     height: 44px;
@@ -793,6 +892,22 @@
    and back. */
 .mesh-board {
   background: radial-gradient(circle, var(--mesh-line) 1.7px, transparent 2.2px) 50% 50% / 24px 24px;
+  isolation: isolate;
+}
+.mesh-board::before,
+.mesh-board::after {
+  --pop: color-mix(in oklab, var(--mesh-dot) 50%, var(--mesh-line));
+  z-index: -1;
+}
+.mesh-board::before {
+  background:
+    radial-gradient(circle at 36px 60px, var(--pop) 1.7px, transparent 2.2px) 50% 50% / 168px 216px,
+    radial-gradient(circle at 180px 12px, var(--pop) 1.7px, transparent 2.2px) 50% 50% / 264px 312px;
+}
+.mesh-board::after {
+  background:
+    radial-gradient(circle at 84px 180px, var(--pop) 1.7px, transparent 2.2px) 50% 50% / 216px 264px,
+    radial-gradient(circle at 12px 108px, var(--pop) 1.7px, transparent 2.2px) 50% 50% / 312px 168px;
 }
 /* An app's tile arrives, and what moves in its picture. */
 @keyframes app-pop {
@@ -863,6 +978,25 @@
   .app-wait {
     animation: none;
   }
+}
+/* Until the visitor clicks in a demo, the lists inside it do not scroll: the
+   wheel moves the page, also with the pointer over them. */
+[data-locked] pre {
+  overflow: hidden;
+}
+@media (min-width: 768px) {
+  [data-locked] [data-scroll] {
+    overflow: hidden;
+  }
+}
+/* A demo that isn't in view stands still. Only what loops: an entrance that
+   stopped halfway would stay faded. */
+[data-rest] :is(.packet, .dot-pulse, .app-march, .app-shot, .app-rise, .app-wait, .skeleton) {
+  animation-play-state: paused;
+}
+[data-rest] :is(.dotbar, .dotbar > i, .dot-track, .dots-x, .dots-y, .mesh-board)::before,
+[data-rest] :is(.dotbar, .dotbar > i, .dot-track, .dots-x, .dots-y, .mesh-board)::after {
+  animation-play-state: paused;
 }
 @keyframes packet {
   0% {
