@@ -112,10 +112,12 @@ function toDo({ platform, links, waiting, failed, caps, pays, labs, asks }: {
   platform: boolean; links: { servers: string; apps: string; moves: string };
   waiting: number; failed: number; caps: Capacity[]; pays: Payment[]; labs?: LabsPage; asks: UseCaseRequest[];
 }): ToDo[] {
+  // Card payments confirm themselves.
+  const transfers = pays.filter((p) => p.method === "bank");
   const names = (l: Capacity[]) => l.slice(0, 3).map((c) => c.machine_name || c.name).join(", ") + (l.length > 3 ? ` and ${l.length - 3} more` : "");
   const broken = caps.filter((c) => c.status === "provisioned" && c.runtime_error);
   const gone = platform ? [] : caps.filter((c) => c.status === "offline");
-  const sent = pays.filter((p) => p.claimed).length;
+  const sent = transfers.filter((p) => p.claimed).length;
   const kind = platform ? "machine" : "server";
   const out: ToDo[] = [];
   if (failed) out.push({ to: `${links.apps}?show=attention`, tone: "bad", title: failed === 1 ? "1 app failed" : `${failed} apps failed`, detail: "Stopped with an error, and not serving." });
@@ -124,7 +126,7 @@ function toDo({ platform, links, waiting, failed, caps, pays, labs, asks }: {
     if (x.status === "bad" || x.status === "warn") out.push({ to: "/admin/labs?tab=health", tone: x.status, title: `Labs: ${x.title.toLowerCase()}`, detail: x.detail });
   if (waiting) out.push({ to: links.moves, tone: "warn", title: waiting === 1 ? "1 app is waiting for room" : `${waiting} apps are waiting for room`, detail: `Lost ${waiting === 1 ? "its machine" : "their machines"}, and no other has room yet.` });
   if (broken.length) out.push({ to: links.servers, tone: "warn", title: broken.length === 1 ? `1 ${kind} can't run apps` : `${broken.length} ${kind}s can't run apps`, detail: `${names(broken)}: the container runtime is not working.` });
-  if (pays.length) out.push({ to: "/admin/payments", tone: "warn", title: pays.length === 1 ? "1 payment to confirm" : `${pays.length} payments to confirm`, detail: sent ? `${sent} ${sent === 1 ? "person says" : "people say"} the money is sent.` : "Nobody has said the money is sent yet." });
+  if (transfers.length) out.push({ to: "/admin/payments", tone: "warn", title: transfers.length === 1 ? "1 payment to confirm" : `${transfers.length} payments to confirm`, detail: sent ? `${sent} ${sent === 1 ? "person says" : "people say"} the money is sent.` : "Nobody has said the money is sent yet." });
   if (asks.length) out.push({ to: "/admin/requests", tone: "warn", title: asks.length === 1 ? "1 use case request" : `${asks.length} use case requests`, detail: `From ${asks.slice(0, 2).map((x) => x.email).join(", ")}${asks.length > 2 ? ` and ${asks.length - 2} more` : ""}.` });
   return out.sort((a, b) => +(b.tone === "bad") - +(a.tone === "bad"));
 }
@@ -834,7 +836,8 @@ export function AdminRequests() {
 // here until the money shows in the account: confirming adds the credits and
 // emails a receipt. Money that came after a payment expired or was cancelled
 // can still be confirmed. A refund takes the credits back; the money goes back
-// by hand, the way it came.
+// by hand, the way it came. Card payments confirm themselves, and are refunded
+// on the provider's site, which takes the credits back here.
 export function AdminPayments() {
   const [show, setShow] = useState<"waiting" | "all">("waiting");
   const pays = usePoll(() => api<Payment[]>(`/api/v1/admin/payments?state=${show}`), 15000, [show]);
@@ -842,7 +845,7 @@ export function AdminPayments() {
   const list = pays.data ?? [];
   return (
     <>
-      <SectionHeader description="Confirm a transfer once its reference shows in the bank account. That adds the credits." />
+      <SectionHeader description="Confirm a transfer once its reference shows in the bank account. That adds the credits. Card payments confirm themselves." />
       <Segmented label="Show" value={show} onChange={setShow} options={[["waiting", "Waiting"], ["all", "All"]]} />
       {pays.error && <Notice tone="bad" title="Could not load payments" onRetry={pays.reload}>{pays.error}</Notice>}
       <Card>
@@ -860,7 +863,9 @@ export function AdminPayments() {
                 const reference = <Cell2 top={<span className="font-mono text-xs">{p.reference}</span>} sub={p.their_ref ? <>Their id <span className="font-mono">{p.their_ref}</span></> : undefined} />;
                 const state = <Cell2 top={<StatusBadge s={p.state} label={paymentStateName[p.state]} />}
                   sub={p.receipt ? `${p.receipt}${p.note ? `, ${p.note}` : ""}` : p.state === "waiting" ? (p.claimed ? `Money sent ${ago(p.claimed)}` : `Asked ${ago(p.created)}`) : p.note || undefined} />;
-                const actions = p.state === "paid" ? (
+                const actions = p.state === "paid" && p.method !== "bank" ? (
+                  <span className="text-sm text-fg-3">Refund it on {siteName(p.method)}</span>
+                ) : p.state === "paid" ? (
                   <Button variant="secondary" size="sm" onClick={() => setAct({ p, action: "refund" })}>Refund</Button>
                 ) : p.state !== "refunded" ? (
                   <span className="inline-flex gap-2">
@@ -890,6 +895,9 @@ export function AdminPayments() {
   );
 }
 
+// siteName: a payment provider's own name, for where to look a payment up.
+const siteName = (method: string) => method.charAt(0).toUpperCase() + method.slice(1);
+
 // PaymentAction: confirming, cancelling or refunding one payment, with a note
 // for the records. A refund needs one: why the money went back.
 function PaymentAction({ act, onClose, onDone }: { act: { p: Payment; action: PayAction } | null; onClose: () => void; onDone: () => void }) {
@@ -915,7 +923,7 @@ function PaymentAction({ act, onClose, onDone }: { act: { p: Payment; action: Pa
   const say: Record<PayAction, { title: string; description: string; label: string; hint: string }> = {
     confirm: {
       title: `Confirm ${p?.amount ?? ""} from ${who}?`,
-      description: `Only once the money is in the account, with ${p?.reference ?? ""} on the transfer. ${who} gets ${credits(p?.credits ?? 0)} credits and an emailed receipt.`,
+      description: `${p?.method === "bank" ? `Only once the money is in the account, with ${p.reference} on the transfer.` : `Card payments confirm themselves. Do this only if ${siteName(p?.method ?? "")} shows it as paid and no credits came.`} ${who} gets ${credits(p?.credits ?? 0)} credits and an emailed receipt.`,
       label: "Confirm payment",
       hint: "Optional, for your records: where you saw it.",
     },

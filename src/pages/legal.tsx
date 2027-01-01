@@ -107,7 +107,7 @@ const privacy: Section[] = [
         <><B>Labs:</B> when a learning platform such as Edorax starts a lab for you, it sends us its own ID for you, not your name or email. We keep that ID, which lab it was and when it ran. The platform's own privacy policy covers the rest.</>,
         <><B>Machines you share:</B> the machine's name, operating system and hardware, its version of Meshly, how much of it you share, its public IP address, when it is online, and how busy it is. We don't read your files.</>,
         <><B>Usage and credits:</B> what ran on which machine and for how long, and the credits earned and spent.</>,
-        <><B>Payments:</B> when you buy credits, the amount, the payment's reference, the transfer ID you give us and your receipt. You pay from your own bank or wallet, and we never ask for card numbers.</>,
+        <><B>Payments:</B> when you buy credits, the amount, the payment's reference, the transfer ID you give us and your receipt. You pay from your own bank or wallet, or by card on Polar's page. We never see or ask for card numbers.</>,
         <><B>Use case requests:</B> the email address and the text you send with the form on our front page.</>,
         <><B>Requests to our site:</B> our servers and Cloudflare see your IP address and your browser's details on each request. We use them to keep the service secure and working.</>,
         <><B>Sign-ins and account changes:</B> when you sign up, sign in, fail to sign in, change or reset your password, connect or disconnect Google or GitHub, or your role changes, we record when, your IP address and your browser or app. Only the team that runs Meshly sees this record; we use it to protect accounts and to look into abuse.</>,
@@ -154,6 +154,7 @@ const privacy: Section[] = [
           <><B>Amazon Web Services:</B> our main servers, and the encrypted copies of VPS disks and sandbox volumes.</>,
           <><B>Cloudflare:</B> our domain, the traffic to it, and email sent to our support address.</>,
           <><B>Resend:</B> the emails we send you.</>,
+          <><B>Polar:</B> card payments, if you buy credits with one. It gets your name, your email address and your account's ID from us, and your card and billing details from you. It tells us what was paid, never your card number. Its own privacy policy covers the rest.</>,
           <><B>Google and GitHub:</B> when you sign in with them, connect GitHub, or open our download page, which asks GitHub for the newest release.</>,
           <><B>Have I Been Pwned:</B> the leaked password check above.</>,
           <><B>Container registries</B> such as Docker Hub: to read the images you deploy.</>,
@@ -323,8 +324,9 @@ const terms: Section[] = [
   ["buying", "Buying credits and refunds", (
     <List
       items={[
-        "Where credits are on sale, the Credits page shows the price and the ways to pay, such as a bank transfer or a wallet.",
-        "Write the payment's reference on your transfer. A person on our team checks that the money arrived and then adds your credits, so it can take a while.",
+        "Where credits are on sale, the Credits page shows the price and the ways to pay, such as a card, a bank transfer or a wallet.",
+        "Card payments go through Polar, which sells you the credits on our behalf. It adds tax where your country has one, sends you its own receipt, and its terms cover the payment. Your credits arrive once it confirms the payment, usually within a minute.",
+        "For a bank transfer, write the payment's reference on it. A person on our team checks that the money arrived and then adds your credits, so it can take a while.",
         "A payment we haven't received expires after 14 days. If your money arrives later, write to us and we'll sort it out.",
         <>If a payment went wrong, or you want your money back for credits you haven't used, write to <Mail />. We look at each case. Money goes back the way it came, and its credits leave your balance.</>,
       ]}

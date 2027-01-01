@@ -1,10 +1,11 @@
 import { ArrowDownRight, ArrowUpRight, Coins, Landmark } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Credits, LedgerEntry, Pack, Payment, Payments } from "../api";
 import { PageHeader } from "../components/page";
 import { Button } from "../components/ui/button";
-import { Card, CardHeader } from "../components/ui/card";
+import { Card, CardBody, CardHeader } from "../components/ui/card";
 import { Segmented } from "../components/ui/choice";
 import { CopyField } from "../components/ui/copy";
 import { Figure, Unit } from "../components/dots";
@@ -22,7 +23,7 @@ import { useSession } from "../session";
 export function CreditsPage() {
   const r = usePoll(() => api<{ credits: Credits; ledger: LedgerEntry[]; rates: Rates }>("/api/v1/credits"), 10000);
   const d = r.data;
-  const { me } = useSession();
+  const { me, refresh } = useSession();
   const run = runway(d?.credits);
   // "A small app costs 9 credits an hour, a medium 18, a large 36": the sizes' own prices.
   const prices = Object.entries(me?.sizes ?? {}).sort((a, b) => a[1].units - b[1].units)
@@ -63,7 +64,7 @@ export function CreditsPage() {
         <Flow label="Earned by your machines" value={d?.credits.earned} sub={d && rate(run.earn)} icon={<ArrowDownRight className="text-ok-fg" />} />
         <Flow label="Spent on your apps" value={d?.credits.spent} sub={d && rate(run.spend)} icon={<ArrowUpRight className="text-fg-3" />} />
       </Card>
-      <BuyCredits />
+      <BuyCredits onPaid={() => { r.reload(); refresh(); }} />
       <Card>
         <CardHeader title="History" description="Every credit in and out, newest first." />
         <div className="mt-4">
@@ -121,19 +122,43 @@ const kindLabel: Partial<Record<NonNullable<LedgerEntry["kind"]>, string>> = {
 };
 
 // methodName: a way to pay, as people say it.
-export const methodName = (m: string) => (m === "bank" ? "Bank transfer" : m.charAt(0).toUpperCase() + m.slice(1));
+export const methodName = (m: string) => (m === "bank" ? "Bank transfer" : m === "polar" ? "Card" : m.charAt(0).toUpperCase() + m.slice(1));
 
 // BuyCredits: the packs on sale and the ways to pay that are set up
 // (decision 0052). A bank transfer shows the account, the amount and the
-// reference to write on it, then waits for an admin to see the money in.
-function BuyCredits() {
-  const r = usePoll(() => api<Payments>("/api/v1/payments"), 15000);
+// reference to write on it, then waits for an admin to see the money in. A
+// card is paid on Polar's page, which sends the buyer back here (?paid=ID):
+// the credits come once Polar tells the server, usually seconds later.
+function BuyCredits({ onPaid }: { onPaid: () => void }) {
+  const [params, setParams] = useSearchParams();
+  const [back] = useState(() => params.get("paid"));
+  const [confirming, setConfirming] = useState(!!back);
+  const since = useRef(Date.now());
+  const r = usePoll(() => api<Payments>("/api/v1/payments"), confirming ? 3000 : 15000);
   const d = r.data;
   const [method, setMethod] = useState("");
   const [busy, setBusy] = useState("");
+  const returned = back ? d?.payments.find((p) => p.id === back) : undefined;
+  const loaded = !!d;
+  const state = returned?.state;
+  useEffect(() => {
+    if (!back || !loaded || state === "waiting") return;
+    setConfirming(false);
+    setParams((q) => { q.delete("paid"); return q; }, { replace: true });
+    if (state === "paid") onPaid();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back, loaded, state]);
+  // The browser's Back button can bring this page back as it was left, with a pack still busy.
+  useEffect(() => {
+    const shown = (e: PageTransitionEvent) => e.persisted && setBusy("");
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, []);
   if (!d) return r.loading ? <Card><Skeleton className="h-24 w-full" /></Card> : null;
   const how = method || d.methods[0] || "";
   const waiting = d.payments.filter((p) => p.state === "waiting" && p.method === "bank");
+  // A card page someone opened and left is not worth a line.
+  const listed = d.payments.filter((p) => p.method === "bank" || p.state === "paid" || p.state === "refunded");
   const buy = async (p: Pack) => {
     setBusy(p.id);
     try {
@@ -150,38 +175,52 @@ function BuyCredits() {
   };
   return (
     <>
+      {returned?.state === "waiting" && (
+        <Notice title={<span className="inline-flex items-center gap-2">Confirming your payment<Spinner /></span>}>
+          {Date.now() - since.current < 60000
+            ? `Your ${credits(returned.credits)} credits arrive as soon as the payment is confirmed, usually within a few seconds.`
+            : "This is taking longer than usual. You can leave this page: if you paid, your credits arrive by themselves and we email you a receipt. If you didn't, nothing was charged."}
+        </Notice>
+      )}
+      {returned?.state === "paid" && (
+        <Notice tone="ok" title={`${credits(returned.credits)} credits added`}>Thanks for your payment. Your receipt {returned.receipt} is in your email.</Notice>
+      )}
       {!d.packs.length || !d.methods.length ? (
         <Card>
           <CardHeader title="Add credits" description="Buying credits isn't set up on this server yet. Share a machine to earn them, or ask the platform's admin." className="pb-5" />
         </Card>
       ) : (
         <Card>
-          <CardHeader title="Buy credits" description={`Credits pay for what you run, by the minute. Pick a pack; ${d.seller} adds the credits once your payment is in.`} />
-          {d.methods.length > 1 && (
-            <Segmented label="How to pay" value={how} onChange={setMethod} className="mt-4"
-              options={d.methods.map((m) => [m, methodName(m)] as [string, ReactNode])} />
-          )}
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {d.packs.map((p) => (
-              <button key={p.id} type="button" disabled={!!busy || (how === "bank" && waiting.length >= 3)} onClick={() => buy(p)}
-                className="press flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-4 text-left hover:border-border-strong disabled:opacity-60">
-                <Figure className="text-3xl">{credits(p.credits)}</Figure>
-                <span className="text-sm text-fg-3"><Unit>credits</Unit></span>
-                <span className="mt-2 flex items-center gap-2 text-base font-medium text-fg">{busy === p.id && <Spinner />}{p.label}</span>
-              </button>
-            ))}
-          </div>
-          {waiting.map((p) => <BankTransfer key={p.id} p={p} bank={d.bank} onChange={r.reload} />)}
+          <CardHeader title="Buy credits" description={how === "bank"
+            ? `Credits pay for what you run, by the minute. Pick a pack; ${d.seller} adds the credits once your payment is in.`
+            : "Credits pay for what you run, by the minute. Pick a pack and pay by card on the next page, run by Polar. It adds tax where your country has one."} />
+          <CardBody className="flex flex-col gap-4 pt-4">
+            {d.methods.length > 1 && (
+              <Segmented label="How to pay" value={how} onChange={setMethod}
+                options={d.methods.map((m) => [m, methodName(m)] as [string, ReactNode])} />
+            )}
+            <div className={cn("grid gap-3", d.packs.length % 4 ? "sm:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
+              {d.packs.map((p) => (
+                <button key={p.id} type="button" disabled={!!busy || (how === "bank" && waiting.length >= 3)} onClick={() => buy(p)}
+                  className="press flex flex-col items-start gap-1 rounded-lg border border-border bg-surface p-4 text-left hover:border-border-strong disabled:opacity-60">
+                  <Figure className="text-3xl">{credits(p.credits)}</Figure>
+                  <span className="text-sm text-fg-3"><Unit>credits</Unit></span>
+                  <span className="mt-2 flex items-center gap-2 text-base font-medium text-fg">{busy === p.id && <Spinner />}{p.label}</span>
+                </button>
+              ))}
+            </div>
+            {waiting.map((p) => <BankTransfer key={p.id} p={p} bank={d.bank} onChange={r.reload} />)}
+          </CardBody>
         </Card>
       )}
-      {d.payments.length > 0 && (
+      {listed.length > 0 && (
         <Card>
           <CardHeader title="Payments" description="What you bought, and receipts for what was paid." />
           <div className="mt-4">
             <Table>
               <thead><tr><Th>When</Th><Th num>Credits</Th><Th>Amount</Th><Th>How</Th><Th>State</Th><Th>Receipt</Th></tr></thead>
               <tbody>
-                {d.payments.map((p) => (
+                {listed.map((p) => (
                   <Tr key={p.id}>
                     <Td className="whitespace-nowrap text-fg-3" title={when(p.created)}>{stamp(p.created)}</Td>
                     <Td num>{credits(p.credits)}</Td>
@@ -230,7 +269,7 @@ function BankTransfer({ p, bank, onChange }: { p: Payment; bank: string[]; onCha
     }
   };
   return (
-    <div className="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface-2/50 p-4">
       <div className="flex items-center gap-2 font-medium"><Landmark className="size-4 text-fg-3" aria-hidden />Send {p.amount} for {credits(p.credits)} credits</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1 text-sm">
