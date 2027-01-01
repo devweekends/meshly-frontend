@@ -4,8 +4,9 @@ import { bayer, lot } from "../lib/dither";
 import { cn } from "../lib/utils";
 
 // DitherField: Meshly's dots, alive. They come in three kinds, a faint one, a
-// ring and a solid one, and keep turning from one kind into another. It rests
-// while it is out of view, and with reduced motion it is a still picture.
+// ring and a solid one, and keep turning from one kind into another. Besides the
+// wave, each dot has a beat of its own, so no part of a page ever stands still. It
+// rests while it is out of view, and with reduced motion it is a still picture.
 //
 //   page, logo  behind a page, edge to edge or in the shape of the Meshly mark.
 //               A slow wave passes through, with more solid dots where it is
@@ -18,9 +19,15 @@ import { cn } from "../lib/utils";
 //
 // Backdrop is the one background of the whole site: the same dots, fixed behind
 // every section while the page moves over them. calm is for the dashboard, where
-// people work all day: the same, but fainter.
+// people work all day: the same, but fainter, with more dots that pop, because its
+// cards leave only strips of it to see.
 
 const STEP = 12, TICK_MS = 66, SCROLL_MS = 32, REACH = 150, QUIET = 0, NEAR = 72;
+// The beat: every BEAT seconds a dot may pop or drop for a moment (POP, a share of
+// the beat). pops is how many do. The wave alone leaves a part of the page without a
+// change for up to half a minute, and between the dashboard's cards that looks as if
+// the dots had stopped.
+const BEAT = 6, POP = 0.14;
 // How strongly each kind shows.
 const RING = 0.62, SOLID = 0.92;
 
@@ -53,11 +60,11 @@ interface Cell { at: number; x: number; y: number; b: number; r: number; s: numb
 type Rect = [left: number, top: number, right: number, bottom: number, part: number];
 
 export function Backdrop({ view, calm }: { view?: string; calm?: boolean }) {
-  return <DitherField shape="page" view={view} className={cn("pointer-events-none fixed -z-10", calm && "opacity-50")} />;
+  return <DitherField shape="page" view={view} pops={calm ? 0.2 : 0.08} className={cn("pointer-events-none fixed -z-10", calm && "opacity-50")} />;
 }
 
 // view is what the page shows: when it changes, the dots look again at where the words are.
-export function DitherField({ view = "", shape, art, size: dot = STEP, className }: { view?: string; shape: Shape; art?: string[]; size?: number; className?: string }) {
+export function DitherField({ view = "", shape, art, size: dot = STEP, pops = 0.08, className }: { view?: string; shape: Shape; art?: string[]; size?: number; pops?: number; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const settle = useRef<() => void>(() => {});
 
@@ -67,7 +74,8 @@ export function DitherField({ view = "", shape, art, size: dot = STEP, className
     const cv = box.current, host = cv?.parentElement, sheets = [...(cv?.querySelectorAll("canvas") ?? [])], [g, gr] = sheets.map((c) => c.getContext("2d"));
     if (!cv || !g || !gr || !host) return;
     const page = shape === "page", logo = shape === "logo", behind = page || logo; // behind words, which need room
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const less = matchMedia("(prefers-reduced-motion: reduce)");
+    let still = less.matches;
     let words: Rect[] = [], bar: Rect[] = [], quiet = new Float32Array(0), cols = 0, rows = 0, step = STEP, left = 0, top = 0, moved = false;
     let cells: Cell[] = [], now = new Float32Array(0), image: ImageData | null = null, rings: ImageData | null = null, grey: number[] = [], blue: number[] = [];
     let w = 0, h = 0, raf = 0, last = 0, seen = true;
@@ -169,6 +177,10 @@ export function DitherField({ view = "", shape, art, size: dot = STEP, className
           const up = clamp((v - 0.45) / 0.4);
           if (up * 1.35 * q > c.b) kind = c.r < up * 0.36 * q ? 2 : c.r < 0.3 + up * 0.36 ? 1 : 0;
         }
+        if (!art && !still) {
+          const turn = t / BEAT + c.s, n = Math.floor(turn);
+          if (turn - n < POP && lot(c.at, n) < pops * q * c.part) kind = kind === 2 ? 0 : kind === 1 || c.r < 0.4 ? 2 : 1;
+        }
         // Three shares, each on its way to where it should be: grey fill, ring, blue fill.
         const k = i * 3, o = c.at * 4;
         for (let n = 0; n < 3; n++) { const goal = kind === n ? 1 : 0; now[k + n] = still ? goal : now[k + n] + (goal - now[k + n]) * ease; }
@@ -187,7 +199,8 @@ export function DitherField({ view = "", shape, art, size: dot = STEP, className
     const ro = new ResizeObserver(size);
     ro.observe(host);
     if (behind) host.querySelectorAll("[data-quiet]").forEach((el) => ro.observe(el));
-    const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; wake(); });
+    // Several reports can come at once: the last one is how it is now.
+    const io = new IntersectionObserver((all) => { seen = all[all.length - 1].isIntersecting; wake(); });
     io.observe(host);
     // Words that slide into place are measured again once they are there.
     const landed = (e: Event) => { const el = e.target as Element; if (el.matches("[data-quiet]") || el.querySelector("[data-quiet]")) measure(); };
@@ -199,6 +212,8 @@ export function DitherField({ view = "", shape, art, size: dot = STEP, className
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const dark = matchMedia("(prefers-color-scheme: dark)");
     dark.addEventListener("change", recolor);
+    const calmer = () => { still = less.matches; last = 0; wake(); };
+    less.addEventListener("change", calmer);
     // Once the headline has risen into place and its font is in.
     const settled = window.setTimeout(measure, 700);
     document.fonts?.ready.then(() => settle.current());
@@ -222,10 +237,11 @@ export function DitherField({ view = "", shape, art, size: dot = STEP, className
       removeEventListener("resize", size);
       mo.disconnect();
       dark.removeEventListener("change", recolor);
+      less.removeEventListener("change", calmer);
       host.removeEventListener("pointermove", track);
       host.removeEventListener("pointerleave", leave);
     };
-  }, [shape, art, dot]);
+  }, [shape, art, dot, pops]);
 
   useEffect(() => settle.current(), [view]);
 
