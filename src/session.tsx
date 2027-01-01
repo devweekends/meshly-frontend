@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Account, api, ApiError, currentCloud, Me, Org, setCloud } from "./api";
+import { setSignedIn } from "./lib/analytics";
 
 // The signed-in person and, for the platform admin, the clouds they switch
 // between and the one they look at now. Changing the cloud reloads every
@@ -75,6 +76,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  // Session replays mask all text while someone is signed in (lib/analytics.ts).
+  useEffect(() => {
+    if (!loading) setSignedIn(!!real);
+  }, [real, loading]);
 
   const platformAdmin = !!real?.user.is_admin;
   const userView = platformAdmin && viewing;

@@ -7,6 +7,8 @@ import { DotMark } from "./components/dots";
 import { ConfirmProvider } from "./components/ui/confirm";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { useTheme } from "./lib/theme";
+import { startAnalytics, trackPage } from "./lib/analytics";
+import { loadSite } from "./lib/site";
 import { inOrg, maintainsServers, runsOrg, SessionProvider, useSession } from "./session";
 import { Shell, ThemeCtx } from "./shell";
 import { DesktopSignin, Forgot, Login, ResetPassword, Signup } from "./pages/auth";
@@ -156,6 +158,23 @@ function App() {
   );
 }
 
+// Analytics: loads what the control plane turned on (lib/analytics.ts) and
+// reports each page the person moves to.
+function Analytics() {
+  const { pathname } = useLocation();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    loadSite().then((site) => {
+      startAnalytics(site);
+      setReady(true);
+    });
+  }, []);
+  useEffect(() => {
+    if (ready) trackPage();
+  }, [pathname, ready]);
+  return null;
+}
+
 function Root() {
   const { pref, setPref, resolved } = useTheme();
   return (
@@ -164,6 +183,7 @@ function Root() {
         <ConfirmProvider>
           <BrowserRouter>
             <SessionProvider>
+              <Analytics />
               <App />
             </SessionProvider>
           </BrowserRouter>
