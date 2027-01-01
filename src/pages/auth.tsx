@@ -1,4 +1,5 @@
 import { ArrowLeft, Building2, Check, Globe, Laptop, MailCheck, Rocket } from "lucide-react";
+import { useBotCheck } from "../components/bot-check";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { peekNext, peekOrg, rememberNext, rememberOrg } from "../lib/next";
@@ -194,6 +195,7 @@ export function Signup() {
   const [orgName, setOrgName] = useState(wanted ?? "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const bot = useBotCheck();
   useEffect(() => {
     if (asked !== null) rememberOrg(asked);
   }, [asked]);
@@ -225,7 +227,8 @@ export function Signup() {
     try {
       const org = invite ? { mode: "invite", invite } : cloud === "create" ? { mode: "create", name: orgName.trim() } : { mode: "community" };
       // With a provider, the server takes the email from it, and there is no password.
-      const body = pending ? { name, role, org } : { name, email, password, role, org };
+      const turnstile = await bot.token();
+      const body = pending ? { name, role, org, turnstile } : { name, email, password, role, org, turnstile };
       const { user } = await api<{ user: Account }>("/api/v1/auth/signup", { method: "POST", body });
       rememberTour(user.id); // before refresh, which opens the dashboard
       await refresh();
@@ -234,6 +237,7 @@ export function Signup() {
       const msg = (e as Error).message;
       setErr(msg);
       if (/password/i.test(msg)) setStep(1); // a password the server refused: back to where it is typed
+      bot.reset(); // a token works once
     }
     setBusy(false);
   };
@@ -336,6 +340,7 @@ export function Signup() {
             <ChoiceCard value="provider" icon={<Laptop />} title="Provide capacity" description="Share a laptop or a server's spare CPU and memory, and earn credits." />
           </ChoiceCards>
         )}
+        {bot.widget}
         {err && <Notice tone="bad">{err}</Notice>}
         <div className="mt-2 flex items-center gap-2">
           {step > 1 && (
@@ -371,6 +376,7 @@ export function Forgot() {
   const [wait, setWait] = useState(0); // seconds until Resend works
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<"" | "send" | "code">("");
+  const bot = useBotCheck();
   useEffect(() => {
     if (wait <= 0) return;
     const t = setTimeout(() => setWait(wait - 1), 1000);
@@ -380,12 +386,14 @@ export function Forgot() {
     setBusy("send");
     setErr("");
     try {
-      const r = await api<{ resend_after: number }>("/api/v1/password/forgot", { method: "POST", body: { email: to } });
+      const turnstile = await bot.token();
+      const r = await api<{ resend_after: number }>("/api/v1/password/forgot", { method: "POST", body: { email: to, turnstile } });
       setSentTo(to.trim());
       setWait(r.resend_after);
     } catch (e) {
       setErr((e as Error).message);
     }
+    bot.reset(); // a token works once, and Resend needs its own
     setBusy("");
   };
   const check = async (e: FormEvent) => {
@@ -411,6 +419,7 @@ export function Forgot() {
           <Field label="Email" htmlFor="email">
             <Input id="email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
           </Field>
+          {bot.widget}
           {err && <Notice tone="bad">{err}</Notice>}
           <Button type="submit" size="lg" className="mt-2 w-full" loading={busy === "send"}>Send reset email</Button>
         </form>
@@ -431,6 +440,7 @@ export function Forgot() {
           <Input id="code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7}
             placeholder="123 456" spellCheck={false} className="max-w-40 font-mono text-lg tracking-[0.2em]" autoFocus />
         </Field>
+        {bot.widget}
         {err && <Notice tone="bad">{err}</Notice>}
         <Button type="submit" size="lg" className="w-full" loading={busy === "code"} disabled={code.replace(/\D/g, "").length !== 6}>Continue</Button>
         <div className="flex items-center justify-between gap-2 text-sm">
