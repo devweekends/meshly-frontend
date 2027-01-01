@@ -63,7 +63,10 @@ const nav: [string, string][] = [
   ["Pricing", "/#pricing"],
   ["FAQ", "/#faq"],
   ["Download", "/download"],
+  ["Guides", "/guides"],
+  ["Blog", "/blog"],
 ];
+const reading = ["/guides", "/blog"]; // in the header where there is room, and always in the footer
 
 function ThemeButton() {
   const { setPref } = useContext(ThemeCtx);
@@ -101,7 +104,7 @@ export function Nav() {
         </Link>
         <nav aria-label="Sections" className="hidden items-center gap-1 lg:flex">
           {nav.map(([label, href]) => {
-            const cls = "rounded-full px-3 py-1.5 text-sm text-fg-2 transition-colors duration-100 hover:bg-surface-2 hover:text-fg";
+            const cls = cn("rounded-full px-3 py-1.5 text-sm text-fg-2 transition-colors duration-100 hover:bg-surface-2 hover:text-fg", reading.includes(href) && "max-xl:hidden");
             return href.includes("#")
               ? <a key={href} href={href} className={cls}>{label}</a>
               : <NavLink key={href} to={href} className={({ isActive }) => cn(cls, isActive && "bg-surface-2 text-fg")}>{label}</NavLink>;
@@ -463,8 +466,8 @@ function FinalCta() {
 export function Footer() {
   const repo = "https://github.com/devweekends/";
   const product: FootLink[] = [["How it works", "/#how"], ["Use cases", "/#use-cases"], ["Share a laptop", "/#share"], ["Organizations", "/#organizations"], ["Pricing", "/#pricing"], ["Download", "/download"]];
-  const open: FootLink[] = [["Control plane", `${repo}meshly-control-plane`], ["Agent and desktop app", `${repo}meshly-agent`], ["Dashboard", `${repo}meshly-frontend`], ["JavaScript SDK", `${repo}meshly-sdk`], ["Releases", RELEASES], ["Docs", "https://docs.meshlycloud.com"]];
-  const account: FootLink[] = [["Log in", "/login"], ["Sign up", "/signup"]], legal: FootLink[] = [["FAQ", "/#faq"], ["Privacy", "/privacy"], ["Terms", "/terms"]];
+  const open: FootLink[] = [["Control plane", `${repo}meshly-control-plane`], ["Agent and desktop app", `${repo}meshly-agent`], ["Dashboard", `${repo}meshly-frontend`], ["JavaScript SDK", `${repo}meshly-sdk`], ["Releases", RELEASES], ["Docs", "https://docs.meshlycloud.com"], ["Engineering blog", "/blog"]];
+  const account: FootLink[] = [["Log in", "/login"], ["Sign up", "/signup"]], legal: FootLink[] = [["Guides", "/guides"], ["FAQ", "/#faq"], ["Privacy", "/privacy"], ["Terms", "/terms"]];
   return (
     <footer className="pb-5 sm:pb-8">
       <Container>
