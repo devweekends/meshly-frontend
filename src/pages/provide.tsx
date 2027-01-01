@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, Download, FlaskConical, KeyRound, Laptop, Plus, Server, Unplug } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, Capacity, JoinInfo, Point } from "../api";
@@ -406,11 +406,19 @@ function EdoraxCard({ c }: { c: Capacity }) {
   );
 }
 
+// isLinuxServer: os is windows-wsl, mac, or a Linux server's name.
+const isLinuxServer = (c: Capacity) => !!c.os && !c.os.startsWith("windows") && c.os !== "mac";
+// mayHaveCLI: a Linux server, or a Windows laptop whose Ubuntu may run the
+// meshly command instead of the app (we can't tell which from here).
+const mayHaveCLI = (c: Capacity) => isLinuxServer(c) || c.os === "windows-wsl";
+
 // UpdateNotice: this machine's agent is older than the release the server
-// hands out (decision 0057). A laptop updates by installing the app again; a
-// Linux server with meshly update in its CLI, which older CLIs don't have.
+// hands out (decision 0057). A laptop with the app updates by installing it
+// again; a Linux server, or a laptop's Ubuntu set up with the meshly command,
+// with meshly update, which older CLIs don't have, hence the download first.
+// Once updated, servers install new releases by themselves (decision 0077).
 function UpdateNotice({ c }: { c: Capacity }) {
-  const linux = !!c.os && !c.os.startsWith("windows") && c.os !== "mac"; // os: windows-wsl, mac, or a Linux server's name
+  const linux = isLinuxServer(c);
   const cli = `sudo curl -fsSL ${window.location.origin}/download/meshly-linux-$(uname -m) -o /usr/local/bin/meshly && sudo chmod +x /usr/local/bin/meshly && sudo meshly update`;
   return (
     <Notice tone="warn" title={`Update to Meshly ${c.update_to}`}>
@@ -418,11 +426,65 @@ function UpdateNotice({ c }: { c: Capacity }) {
         <span>
           This machine runs {c.agent_version ? `Meshly ${c.agent_version}` : "a Meshly older than v0.1.0"}, which misses fixes and features{" "}
           {c.agent_version ? "" : "such as sharing with labs "}that the newest release has.
-          {linux ? " On the server, run:" : <> <Link to="/download" className="font-medium underline">Download the app</Link> again and open it: it keeps your settings.</>}
+          {linux ? " On the server, run:" : <> Set up with the Meshly app? <Link to="/download" className="font-medium underline">Download the app</Link> again and open it: it keeps your settings.</>}
         </span>
-        {linux && <CopyField text={cli} prompt />}
+        {!linux && c.os === "windows-wsl" && <span>Set up with the meshly command in Ubuntu instead? Run this in Ubuntu:</span>}
+        {mayHaveCLI(c) && <CopyField text={cli} prompt label="Copy the update command" />}
+        {mayHaveCLI(c) && <span className="text-fg-3">After this update, a server set up with the meshly command installs each new release by itself, within an hour.</span>}
       </div>
     </Notice>
+  );
+}
+
+// MachineCommands: what its owner runs on the machine to keep it current,
+// pause it, leave, or take Meshly off it completely (decision 0077), so
+// nobody has to ask which commands do what.
+function MachineCommands({ c }: { c: Capacity }) {
+  const rows: { title: string; body: ReactNode; cmd: string; label: string; danger?: boolean }[] = [
+    {
+      title: "Updates",
+      body: "It installs each new Meshly release by itself within an hour, waiting while sandboxes or labs run. To update only when you say so, turn that off:",
+      cmd: "sudo meshly autoupdate off",
+      label: "Copy the command that turns automatic updates off",
+    },
+    {
+      title: "Pause for a while",
+      body: <>It takes no new work, and its apps move to other machines. Start again with <code className="font-mono text-xs">sudo meshly resume</code>.</>,
+      cmd: "sudo meshly pause",
+      label: "Copy the pause command",
+    },
+    {
+      title: "Leave",
+      body: "The agent stops for good and won't start again. Its files stay on the machine, so joining again later is quick.",
+      cmd: "sudo meshly leave",
+      label: "Copy the leave command",
+    },
+    {
+      title: "Delete everything",
+      body: <>Takes this machine off this list and deletes what Meshly put on it: apps, VPSs and their disks, lab machines and sandboxes, settings, the server key and Meshly itself. It shows the list and asks before it deletes anything; add <code className="font-mono text-xs">--dry-run</code> to only see the list. It can't be undone.</>,
+      cmd: "sudo meshly leave --everything",
+      label: "Copy the command that deletes everything",
+      danger: true,
+    },
+  ];
+  return (
+    <Card>
+      <CardHeader
+        title="Update, pause or leave"
+        description={c.os === "windows-wsl"
+          ? "Run these on the machine, in Ubuntu, if it was set up with the meshly command. Set up with the Meshly app? Use the app's buttons instead."
+          : "Run these on the machine itself."}
+      />
+      <CardBody className="flex flex-col divide-y divide-line">
+        {rows.map((r) => (
+          <div key={r.title} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0">
+            <h3 className={`text-sm font-semibold ${r.danger ? "text-bad-fg" : ""}`}>{r.title}</h3>
+            <p className="text-sm text-fg-2">{r.body}</p>
+            <CopyField prompt text={r.cmd} label={r.label} />
+          </div>
+        ))}
+      </CardBody>
+    </Card>
   );
 }
 
@@ -554,6 +616,7 @@ export function MachinePage({ server }: { server?: boolean }) {
           </CardBody>
         </Card>
       )}
+      {c.machine_id && mayHaveCLI(c) && <MachineCommands c={c} />}
       <Card className="border-bad/25">
         <CardHeader
           title={server ? "Remove this server" : "Stop sharing"}
