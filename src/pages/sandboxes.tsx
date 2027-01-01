@@ -924,20 +924,16 @@ with sync_playwright() as p:
 
 function QuickStart({ info, paid, yours }: { info: SandboxInfo; paid: boolean; yours: YourSandboxTemplate[] }) {
   const [template, setTemplate] = useState("python");
-  const [net, setNet] = useState<NetChoice>("none");
+  // Every website is the default (decision 0081): a sandbox is a small
+  // cloud machine, and its internet always leaves from Meshly's gateway.
+  const [net, setNet] = useState<NetChoice>("all");
   const [sites, setSites] = useState("pypi.org, files.pythonhosted.org");
-  const [fixed, setFixed] = useState(false);
   const api = info.api_url;
   const allow = allowOf(net, sites);
   const tooMany = allow.length > info.max_internet_allow;
   const create: Record<string, unknown> = { template, timeout_seconds: 600 };
-  if (allow.length) create.internet = { allow };
-  // A fixed outgoing address (decision 0064): only with the internet, and
-  // only when a gateway runs; with SANDBOX_EGRESS=all every sandbox has it.
-  const canFix = info.fixed_address && !info.egress_always && allow.length > 0;
-  const fix = canFix && fixed;
-  if (fix) create.fixed_address = true;
-  const viaGateway = allow.length > 0 && info.fixed_address && (fix || info.egress_always);
+  if (net === "list") create.internet = { allow };
+  if (net === "none") create.internet = false;
   const command = exampleCommand(template, allow);
   const browser = template === "browser";
 
@@ -966,7 +962,7 @@ curl -s -X POST $API/sandboxes/sbx_.../internet -H "Authorization: Bearer $SANDB
 # End it.
 curl -s -X DELETE $API/sandboxes/sbx_... -H "Authorization: Bearer $SANDBOX_KEY"`;
 
-  const createJS = `{ template: ${JSON.stringify(template)}${allow.length ? `, internet: { allow: ${JSON.stringify(allow)} }` : ""}${fix ? ", fixedAddress: true" : ""} }`;
+  const createJS = `{ template: ${JSON.stringify(template)}${net === "list" ? `, internet: { allow: ${JSON.stringify(allow)} }` : net === "none" ? ", internet: false" : ""} }`;
   const body = browser
     ? `  // Playwright for Python and its Chromium come with the template.
   await sb.files.write("shot.py", \`${playwrightScript(allow.length ? `https://${exampleSite(allow)}` : "data:text/html,<h1>Hello from a sandbox</h1>")}
@@ -1023,7 +1019,7 @@ ${body}${allow.length ? `
               value={net}
               onChange={setNet}
               label="Internet"
-              options={[["none", "None"], ["list", "These websites"], ["all", "Every website"]]}
+              options={[["all", "Every website"], ["list", "These websites"], ["none", "None"]]}
             />
           </div>
           {net === "list" && (
@@ -1037,31 +1033,20 @@ ${body}${allow.length ? `
               <Input id="sb-sites" value={sites} onChange={(e) => setSites(e.target.value)} placeholder="pypi.org, *.github.com" autoComplete="off" spellCheck={false} />
             </Field>
           )}
-          {canFix && (
-            <label className="flex max-w-xl items-start gap-3">
-              <Switch aria-label="A fixed outgoing address" className="mt-0.5" checked={fixed} onCheckedChange={setFixed} />
-              <span className="text-sm">
-                <span className="font-medium text-fg">A fixed outgoing address</span>
-                <span className="block text-fg-3">
-                  Its connections leave from your gateway{info.outgoing_address ? <>, <span className="font-mono text-xs">{info.outgoing_address}</span>,</> : ""} wherever it runs, for an API that lets in only addresses it knows. If the gateway is down it has no internet.
-                </span>
-              </span>
-            </label>
-          )}
           {net !== "none" && (
             <p className="text-sm text-fg-3">
-              It reaches {net === "all" ? "any public website" : "only these websites"}, by name, on ports 80 and 443, through a filter on its machine; never a private network.{" "}
-              {viaGateway ? `Websites see its gateway's address${info.outgoing_address ? `, ${info.outgoing_address}` : ""}.` : "Websites see the machine's address."}
+              It reaches {net === "all" ? "any public website" : "only these websites"}, by name, on ports 80 and 443, always through Meshly's gateway: websites see the gateway's address{info.outgoing_address ? <>, <span className="font-mono text-xs">{info.outgoing_address}</span>,</> : ""} wherever it runs, never the address of the machine it runs on. It never reaches a private network.
+              {net === "all" && " Leave internet out and this is what a sandbox gets."}
             </p>
           )}
-          {fix && info.egress_machines === 0 && (
-            <Notice tone="warn" title="No machine can send sandboxes out through a gateway yet">
-              A machine that gives sandboxes the internet can once its agent is up to date. Until then, one with a fixed address can't start, and the API answers 503.
+          {net !== "none" && !info.fixed_address && (
+            <Notice tone="warn" title="No Meshly gateway runs yet">
+              Sandboxes reach the internet only through one. Until the platform's admin starts one (Admin, Gateways), a sandbox made without saying starts with no internet, and one that lists websites is refused (409).
             </Notice>
           )}
-          {net !== "none" && info.internet_machines === 0 && (
-            <Notice tone="warn" title="No machine gives sandboxes the internet yet">
-              A machine's owner allows it with <code className="font-mono text-xs">meshly labs internet on</code>. Until one does, making a sandbox with the internet answers 503; one without it still starts.
+          {net !== "none" && info.fixed_address && info.egress_machines === 0 && (
+            <Notice tone="warn" title="No machine can send sandboxes through the gateway yet">
+              Machines update their agents by themselves within a few hours of a new release. Until one has, a sandbox made without saying starts with no internet, and one that lists websites gets a 503.
             </Notice>
           )}
         </div>
@@ -1113,7 +1098,7 @@ function Machines() {
     <Card>
       <CardHeader
         title="Machines"
-        description="Only you see this. Sandboxes run people's code with root inside a microVM, so turn them on only for lab machines you trust: your own servers, not a stranger's laptop. Once on, a machine makes the templates ahead, which takes a few minutes. Sandboxes that ask for the internet go only to machines whose owner allows it (meshly labs internet on)."
+        description="Only you see this. Sandboxes run people's code with root inside a microVM, so turn them on only for lab machines you trust: your own servers, not a stranger's laptop. Once on, a machine makes the templates ahead, which takes a few minutes. Sandboxes have the internet by default, always through Meshly's gateway: websites never see a machine's own address."
       />
       {ms.error && <Notice tone="bad" title="Could not load the machines" onRetry={ms.reload} className="m-4">{ms.error}</Notice>}
       {ms.loading ? (
@@ -1131,8 +1116,8 @@ function Machines() {
                 <Td className="text-fg-2">{mem(m.mem_mb)}</Td>
                 <Td className="text-fg-2">{m.org_name || m.owner || "-"}</Td>
                 <Td num>{m.live}</Td>
-                <Td className="text-sm text-fg-2" title="Its owner's choice: meshly labs internet on or off, on the machine">
-                  {m.internet ? "Allowed by its owner" : <span className="text-fg-4">Off</span>}
+                <Td className="text-sm text-fg-2" title="Sandboxes here reach websites only through Meshly's gateway. Off: its owner ran meshly labs internet off, or its agent or lab tools need an update.">
+                  {m.internet ? "Through Meshly's gateway" : <span className="text-fg-4">Off</span>}
                 </Td>
                 <Td>
                   {m.can_run || m.trusted ? (

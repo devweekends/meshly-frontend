@@ -535,7 +535,7 @@ export interface SandboxInfo {
   max_timeout_seconds: number;
   max_live: number;
   machines: number; // trusted machines that can run them now, for this person
-  internet_machines: number; // of those, the ones whose owner lets sandboxes reach the internet (decision 0049)
+  internet_machines: number; // of those, the ones that give sandboxes the internet, through the gateway (decisions 0049, 0081)
   max_internet_allow: number;
   pause_machines: number; // of those, the ones that can pause sandboxes (decision 0061)
   paused_keep_days: number; // a paused sandbox ends after this many days
@@ -550,7 +550,8 @@ export interface SandboxInfo {
   fixed_address: boolean; // a gateway can give this person's sandboxes a fixed outgoing address (decision 0064)
   outgoing_address?: string; // that address: its gateway's
   egress_machines: number; // of the machines, the ones that can send sandboxes' internet through a gateway
-  egress_always: boolean; // SANDBOX_EGRESS: every sandbox with the internet goes out through the gateway
+  egress_always: boolean; // every sandbox with the internet goes out through the gateway (always true since decision 0081)
+  internet_default?: boolean; // a sandbox made without saying has every website (decision 0081)
   dockerfile_machines: number; // of the machines, the ones that build templates from a Dockerfile (decision 0065)
   max_templates: number; // templates one person keeps
   volume_machines: number; // of the machines, the ones that keep volumes (decision 0066)
@@ -715,7 +716,7 @@ export interface SandboxMachine {
   mem_mb: number;
   can_run: boolean; // its guest agent has the sandbox calls
   trusted: boolean;
-  internet: boolean; // its owner lets sandboxes reach the internet from it (meshly labs internet on)
+  internet: boolean; // it gives sandboxes the internet, through Meshly's gateway; off when its owner said meshly labs internet off, or its agent is old
   live: number;
   labs_error?: string;
 }
