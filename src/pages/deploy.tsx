@@ -20,7 +20,7 @@ import { Tooltip } from "../components/ui/tooltip";
 import { TabList, TabPanel, Tabs } from "../components/ui/tabs";
 import { ago, build, cores, credits, mem, secs, stamp, when } from "../format";
 import { usePoll } from "../lib/poll";
-import { runway } from "../lib/credits";
+import { lastsFor, runway } from "../lib/credits";
 import { appArt, DotArt, DotMeter, Figure, Unit } from "../components/dots";
 import { Handover } from "../components/handover";
 import { cn, parseEnv, publicName } from "../lib/utils";
@@ -130,7 +130,7 @@ export function DeployHome() {
             </RailCard>
             {me && !inOrg(me.user) && (
               <RailCard title="Credits" more={{ to: "/credits", label: "View" }}>
-                <RailList items={[["Balance", credits(me.credits.balance)], ...(runway(me.credits).spend > 0 ? [["Lasts", runway(me.credits).out ? "Run out" : `~${runway(me.credits).left}`] as [string, string]] : [])]} />
+                <RailList items={[["Balance", credits(me.credits.balance)], ...(runway(me.credits).spend > 0 ? [["Lasts", runway(me.credits).out ? "Run out" : lastsFor(runway(me.credits), (left) => `~${left}`)] as [string, string]] : [])]} />
               </RailCard>
             )}
             <RailCard title="Get started">

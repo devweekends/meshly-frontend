@@ -12,14 +12,14 @@ import { EmptyState, Notice, Skeleton, Spinner, TableSkeleton } from "../compone
 import { Field, Input } from "../components/ui/input";
 import { StatusBadge, Tag } from "../components/ui/status";
 import { Table, Td, Th, Tr } from "../components/ui/table";
-import { credits, signed, stamp, when } from "../format";
+import { credits, day, signed, stamp, when } from "../format";
 import { runway } from "../lib/credits";
 import { usePoll } from "../lib/poll";
 import { cn } from "../lib/utils";
 import { useSession } from "../session";
 
 export function CreditsPage() {
-  const r = usePoll(() => api<{ credits: Credits; ledger: LedgerEntry[]; rates: Rates }>("/api/v1/credits"), 10000);
+  const r = usePoll(() => api<{ credits: Credits; ledger: LedgerEntry[]; rates: Rates }>(`/api/v1/credits?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "")}`), 10000);
   const d = r.data;
   const { me } = useSession();
   const run = runway(d?.credits);
@@ -53,6 +53,7 @@ export function CreditsPage() {
           {d ? <Figure className={cn("text-[52px] leading-[48px]", run.low && "text-warn-fg")}>{credits(d.credits.balance)}</Figure> : <Skeleton className="h-10 w-32" />}
           <span className="text-sm text-fg-3">
             <Unit>credits</Unit>{!d ? ""
+              : me?.user.credits_held ? " · confirm your email to get your free ones"
               : run.out ? " · used up"
               : run.left ? ` · about ${run.left} left at this rate`
               : run.spend > 0 ? " · your machines earn more than your apps spend"
@@ -64,7 +65,7 @@ export function CreditsPage() {
       </Card>
       <BuyCredits />
       <Card>
-        <CardHeader title="History" description="Every credit in and out, newest first." />
+        <CardHeader title="History" description="Newest first. What runs or earns is added up by the day, for the last 30 days; everything else has a line of its own." />
         <div className="mt-4">
           {r.loading ? (
             <TableSkeleton rows={4} cols={3} />
@@ -76,7 +77,7 @@ export function CreditsPage() {
               <tbody>
                 {(d?.ledger ?? []).map((e, i) => (
                   <Tr key={i}>
-                    <Td className="whitespace-nowrap text-fg-3" title={when(e.at)}>{stamp(e.at)}</Td>
+                    <Td className="whitespace-nowrap text-fg-3" title={e.since ? `${when(e.since)} to ${when(e.at)}` : when(e.at)}>{e.since ? day(e.at) : stamp(e.at)}</Td>
                     <Td><span className="flex flex-wrap items-center gap-2">{e.reason}{e.kind && kindLabel[e.kind] && <Tag>{kindLabel[e.kind]}</Tag>}</span></Td>
                     <Td num className={cn("font-medium", e.delta > 0 ? "text-ok-fg" : "text-fg")}>{signed(e.delta)}</Td>
                   </Tr>

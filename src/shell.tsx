@@ -8,7 +8,9 @@ import {
   Globe,
   Laptop,
   Layers,
+  LifeBuoy,
   LogOut,
+  MailCheck,
   Menu as MenuIcon,
   Monitor,
   Moon,
@@ -23,6 +25,8 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { api } from "./api";
 import { CommandPalette, Kbd, useCommandPalette } from "./components/command";
 import { Backdrop } from "./components/dither-field";
 import { Logo } from "./components/logo";
@@ -32,7 +36,8 @@ import { Sheet } from "./components/ui/dialog";
 import { Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuItem, MenuSeparator, MenuTrigger } from "./components/ui/menu";
 import { Tooltip } from "./components/ui/tooltip";
 import { credits } from "./format";
-import { runway } from "./lib/credits";
+import { lastsFor, runway } from "./lib/credits";
+import { supportEmail } from "./lib/support";
 import { ThemeCtx } from "./lib/theme-ctx";
 import type { ThemePref } from "./lib/theme";
 import { cn } from "./lib/utils";
@@ -133,7 +138,7 @@ function CreditsPill() {
   const { me } = useSession();
   const r = runway(me!.credits);
   return (
-    <Tooltip content={r.spend > 0 ? (r.out ? "Your credits have run out" : `About ${r.left} left at today's spend`) : "Your credits"}>
+    <Tooltip content={r.spend > 0 ? (r.out ? "Your credits have run out" : lastsFor(r, (left) => `About ${left} left at today's spend`)) : "Your credits"}>
       <Link
         to="/credits"
         className={cn(
@@ -157,6 +162,7 @@ function AppFooter() {
         <Link to="/terms" className="hover:text-fg">Terms</Link>
         <Link to="/privacy" className="hover:text-fg">Privacy</Link>
         <Link to="/activate" className="hover:text-fg">Activate a device</Link>
+        <a href={`mailto:${supportEmail}`} className="hover:text-fg">Get help</a>
         <span className="ml-auto">© {new Date().getFullYear()} Meshly</span>
       </div>
     </footer>
@@ -479,6 +485,7 @@ function UserViewBar() {
 function CreditsBar() {
   const { me } = useSession();
   if (!me || inOrg(me.user)) return null;
+  if (me.user.credits_held) return <ConfirmEmailBar />;
   const r = runway(me.credits);
   const b = me.billing ?? {};
   if (!r.low && !b.held_at && !b.out_since) return null;
@@ -507,6 +514,35 @@ function CreditsBar() {
   );
 }
 
+// ConfirmEmailBar: the free credits of a new account wait until its email is
+// confirmed (decision 0078). It goes by itself once the link is used, on
+// whatever device.
+function ConfirmEmailBar() {
+  const { me } = useSession();
+  const [busy, setBusy] = useState(false);
+  const again = async () => {
+    setBusy(true);
+    try {
+      await api("/api/v1/me/email/confirm", { method: "POST" });
+      toast.success("Sent. Look in your spam folder too.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+    setBusy(false);
+  };
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-accent-soft px-4 py-2 text-sm sm:px-8 lg:px-10">
+      <MailCheck className="size-4 shrink-0 text-accent-fg" aria-hidden />
+      <span className="min-w-0 flex-1 basis-56 text-fg">
+        <span className="font-medium">Confirm your email to get your free credits.</span>{" "}
+        <span className="text-fg-2 [overflow-wrap:anywhere]">We sent a link to {me!.user.email}. You need credits to start anything.</span>
+      </span>
+      <Button size="sm" variant="secondary" loading={busy} onClick={again}>Send it again</Button>
+      <Button size="sm" variant="secondary" asChild><Link to="/account">Change email</Link></Button>
+    </div>
+  );
+}
+
 function AccountMenu() {
   const { me, logout, platformAdmin, userView } = useSession();
   const switchView = useSwitchView();
@@ -531,6 +567,7 @@ function AccountMenu() {
         {inOrg(u) && <MenuLabel className="truncate font-normal">{orgRoleName(u)} in {u.org_name}</MenuLabel>}
         {u.is_admin && <MenuLabel className="truncate font-normal">Platform admin</MenuLabel>}
         <MenuItem onSelect={() => navigate("/account")}><Settings />Account</MenuItem>
+        <MenuItem onSelect={() => { window.location.href = `mailto:${supportEmail}`; }}><LifeBuoy />Get help</MenuItem>
         <MenuSeparator />
         <MenuLabel>Theme</MenuLabel>
         <MenuRadioGroup value={pref} onValueChange={(v) => setPref(v as ThemePref)}>

@@ -39,7 +39,9 @@ The dev server proxies `/api`, `/download/` and `/install.sh` to a control plane
 npm run build
 ```
 
-The build lands in `dist/`. The control plane also serves the dashboard itself: it embeds a copy of this build in its `internal/cp/ui`, so `go build` there needs no Node. After a change here, build, copy `dist/` over meshly-control-plane's `internal/cp/ui`, and commit it there too.
+The build lands in `dist/`. Each page's code is a file of its own, loaded when the page is first opened. `dist/pages.txt` lists every page's address, from `src/pages.ts`: the control plane answers 404 for any other. A new page goes in that file and in `routes` in `src/main.tsx`; the types make sure of both.
+
+The control plane also serves the dashboard itself: it embeds a copy of this build in its `internal/cp/ui`, so `go build` there needs no Node. After a change here, build, copy `dist/` over meshly-control-plane's `internal/cp/ui`, and commit it there too.
 
 ## Vercel
 
@@ -48,7 +50,8 @@ The dashboard is moving to Vercel. `vercel.json` says how it is built and served
 - **Build:** the worm guard, then `npm ci --ignore-scripts`, then `npm run build` into `dist/`.
 - **`/api/`** passes on to the control plane at `https://meshlycloud.com`, so the session cookie lives on the dashboard's own host and no CORS is needed.
 - **Downloads and install scripts** (`/download/...`, `/install.sh`, `/install-gateway.sh`) redirect to the control plane, which serves them.
-- **Every other path** serves `index.html` (the app's own routes).
+- **Every other path** serves `index.html` (the app's own routes). Vercel answers 200 for an address that is no page, where the control plane answers 404; the page says "Page not found" either way.
+- **Security headers** keep other sites from framing the dashboard, as the control plane's own do (its `internal/cp/pages.go`): change both together.
 
 WebSockets can't go through Vercel, so the VPS terminal asks the API for a single-use pass and connects to the control plane's address it comes with. The download page takes the control plane's address from `/api/v1/downloads`.
 

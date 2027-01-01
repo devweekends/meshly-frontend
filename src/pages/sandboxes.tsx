@@ -56,6 +56,14 @@ const matches = (b: Sandbox, q: string) =>
   !q ||
   [b.id, b.template, b.image, b.key ?? "", ...Object.entries(b.metadata ?? {}).flatMap(([k, v]) => [k, v, `${k}=${v}`])].some((s) => s.toLowerCase().includes(q));
 
+// NotYet: something no machine can do now. What to do about it is for the
+// platform's admin; everyone else only needs to know it isn't their mistake.
+function NotYet({ title, what, className, children }: { title: string; what: string; className?: string; children: ReactNode }) {
+  const { me } = useSession();
+  if (me?.user.is_admin) return <Notice tone="warn" className={className} title={title}>{children}</Notice>;
+  return <Notice tone="warn" className={className} title={`${what} aren't available right now`}>Please try again later.</Notice>;
+}
+
 export function SandboxesPage() {
   const { me } = useSession();
   const navigate = useNavigate();
@@ -137,9 +145,9 @@ export function SandboxesPage() {
         actions={<Button variant="secondary" onClick={() => set("tab", "start", "sandboxes")}><Code2 />Start one from code</Button>}
       />
       {info.data && info.data.machines === 0 && (
-        <Notice tone="warn" title="No machine runs sandboxes yet">
+        <NotYet title="No machine runs sandboxes yet" what="Sandboxes">
           The platform's admin turns sandboxes on for machines they trust: a lab machine whose agent is up to date, under Sandboxes, Machines. Until then, making a sandbox answers 503.
-        </Notice>
+        </NotYet>
       )}
       <Tabs value={tab} onValueChange={(t) => set("tab", t, "sandboxes")}>
         <TabList tabs={tabs} />
@@ -360,13 +368,13 @@ function Secrets({ info }: { info: SandboxInfo }) {
         description="Keys to other services, such as OpenAI or GitHub, that your sandboxes may use without ever holding them. A sandbox made with secrets: [&quot;OPENAI_API_KEY&quot;] finds a placeholder in that variable, and its machine puts the real key in its HTTPS calls to the websites you name here. A key is shown only to those websites, never to the sandbox."
       />
       {!info.secrets ? (
-        <Notice tone="warn" className="m-4" title="This platform keeps no secrets yet">Its operator sets SECRETS_KEY on the control plane first.</Notice>
+        <NotYet className="m-4" title="This platform keeps no secrets yet" what="Secrets">Its operator sets SECRETS_KEY on the control plane first.</NotYet>
       ) : (
         <>
           {info.secret_machines === 0 && (
-            <Notice tone="warn" className="m-4" title="No machine can add secrets yet">
+            <NotYet className="m-4" title="No machine can add secrets yet" what="Secrets">
               A machine that gives sandboxes the internet adds them once its agent is up to date. Until then, a sandbox with secrets can't start, and the API answers 503.
-            </Notice>
+            </NotYet>
           )}
           {list.error && <Notice tone="bad" title="Could not load your secrets" onRetry={list.reload} className="m-4">{list.error}</Notice>}
           {list.loading ? (
@@ -476,9 +484,9 @@ function Volumes({ info }: { info: SandboxInfo }) {
         </p>
       )}
       {info.volume_machines === 0 && (
-        <Notice tone="warn" className="m-4" title="No machine keeps volumes yet">
+        <NotYet className="m-4" title="No machine keeps volumes yet" what="Volumes">
           A sandbox machine keeps them once its agent is up to date. Until then, a sandbox with a volume can't start, and the API answers 503.
-        </Notice>
+        </NotYet>
       )}
       {list.error && <Notice tone="bad" title="Could not load your volumes" onRetry={list.reload} className="m-4">{list.error}</Notice>}
       {list.loading ? (
@@ -601,9 +609,9 @@ function Templates({ info, list, loading, error, reload }: {
         actions={<Button size="sm" onClick={() => setEdit("")} disabled={!canBuild || full} title={full ? `At most ${info.max_templates} templates` : undefined}><Plus />New template</Button>}
       />
       {!canBuild && (
-        <Notice tone="warn" className="m-4" title="No machine builds templates from a Dockerfile yet">
+        <NotYet className="m-4" title="No machine builds templates from a Dockerfile yet" what="New templates">
           A machine that runs sandboxes can once its agent is up to date. Until then, no template can be made, and the API answers 503.
-        </Notice>
+        </NotYet>
       )}
       {error && <Notice tone="bad" title="Could not load your templates" onRetry={reload} className="m-4">{error}</Notice>}
       {loading ? (
@@ -1055,14 +1063,14 @@ ${body}${allow.length ? `
             </p>
           )}
           {fix && info.egress_machines === 0 && (
-            <Notice tone="warn" title="No machine can send sandboxes out through a gateway yet">
+            <NotYet title="No machine can send sandboxes out through a gateway yet" what="Fixed addresses">
               A machine that gives sandboxes the internet can once its agent is up to date. Until then, one with a fixed address can't start, and the API answers 503.
-            </Notice>
+            </NotYet>
           )}
           {net !== "none" && info.internet_machines === 0 && (
-            <Notice tone="warn" title="No machine gives sandboxes the internet yet">
+            <NotYet title="No machine gives sandboxes the internet yet" what="Sandboxes with the internet">
               A machine's owner allows it with <code className="font-mono text-xs">meshly labs internet on</code>. Until one does, making a sandbox with the internet answers 503; one without it still starts.
-            </Notice>
+            </NotYet>
           )}
         </div>
         <Tabs defaultValue="curl" className="mt-5">

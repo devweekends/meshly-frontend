@@ -2,6 +2,7 @@ import { ReactNode, useEffect } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { Backdrop } from "../components/dither-field";
 import { Wordmark } from "../components/logo";
+import { supportEmail } from "../lib/support";
 import { cn } from "../lib/utils";
 
 // The privacy policy and the terms: public pages, in plain words, that say
@@ -11,13 +12,12 @@ import { cn } from "../lib/utils";
 // credits cost). They cover meshlycloud.com only.
 
 const updated = "1 January 2027";
-const contact = "support@meshlycloud.com";
+const contact = supportEmail;
 
 type Section = [id: string, title: string, body: ReactNode];
 
 function LegalLayout({ title, intro, short, sections }: { title: string; intro: ReactNode; short: ReactNode[]; sections: Section[] }) {
   useEffect(() => {
-    document.title = `${title} · Meshly`;
     // A link to one part (#credits) goes there; anything else starts at the top.
     const at = document.getElementById(window.location.hash.slice(1));
     if (at) {
@@ -27,9 +27,6 @@ function LegalLayout({ title, intro, short, sections }: { title: string; intro: 
       const y = window.scrollY;
       document.fonts?.ready.then(() => requestAnimationFrame(() => at.isConnected && window.scrollY === y && at.scrollIntoView()));
     } else window.scrollTo(0, 0);
-    return () => {
-      document.title = "Meshly";
-    };
   }, [title]);
   return (
     <div className="relative isolate min-h-full bg-bg">
@@ -110,7 +107,7 @@ const privacy: Section[] = [
         <><B>Payments:</B> when you buy credits, the amount, the payment's reference, the transfer ID you give us and your receipt. You pay from your own bank or wallet, and we never ask for card numbers.</>,
         <><B>Use case requests:</B> the email address and the text you send with the form on our front page.</>,
         <><B>Requests to our site:</B> our servers and Cloudflare see your IP address and your browser's details on each request. We use them to keep the service secure and working.</>,
-        <><B>Sign-ins and account changes:</B> when you sign up, sign in, fail to sign in, change or reset your password, connect or disconnect Google or GitHub, or your role changes, we record when, your IP address and your browser or app. Only the team that runs Meshly sees this record; we use it to protect accounts and to look into abuse.</>,
+        <><B>Sign-ins and account changes:</B> when you sign up, sign in, fail to sign in, confirm your email, change or reset your password, connect or disconnect Google or GitHub, or your role changes, we record when, your IP address and your browser or app. The same goes for changing your email. For each device you are signed in on we keep its browser or app, its IP address and when it was last used: you see them on the Account page. Only the team that runs Meshly sees this record; we use it to protect accounts and to look into abuse.</>,
         <><B>In your browser:</B> a cookie that keeps you signed in (for up to 30 days), two cookies that last 10 minutes while you sign in with Google or GitHub, and a few settings, such as your theme and the cloud you picked. We use no advertising or analytics cookies and no tracking tools.</>,
       ]}
     />
@@ -121,7 +118,7 @@ const privacy: Section[] = [
         items={[
           "To run the service: sign you in, run what you deploy, show its logs and figures, move it when a machine goes offline, and keep track of credits and payments.",
           "To keep the service safe: spot abuse, and find and fix problems.",
-          "To write to you: password resets, changes to your account, low credits, receipts, answers to your requests, and important changes to Meshly.",
+          "To write to you: links to confirm your email, password resets, changes to your account, low credits, receipts, answers to your requests, and important changes to Meshly.",
         ]}
       />
       <p>We don't sell your data, we don't show ads, and we send no marketing emails.</p>
@@ -173,11 +170,13 @@ const privacy: Section[] = [
   ["how-long", "How long we keep it", (
     <List
       items={[
-        "Your account, until you ask us to delete it, or until your organization's admin removes you from it.",
+        "Your account, until you delete it, or until your organization's admin removes you from it. Deleting it removes your apps, jobs, VPSs, sandboxes, volumes and machines, and your name, email address and sign-in records.",
+        "Our encrypted backups can still hold a deleted account until newer backups replace them. We open them only to restore the service.",
         "The searchable history of your apps' logs for 7 days, CPU and memory figures for 30 days, and the labs log for 14 days.",
         "What you deploy, until you delete it. Its secrets, disk copies and snapshots then go too. A record that it existed, with its name, settings and times, stays with your usage history.",
         "A paused sandbox's memory and files, for up to 7 days. A volume, until you delete it.",
         "Usage, credit and payment records, also after your account is gone. They then carry an ID in place of your name and email address.",
+        "After you delete your account, a scrambled form of its email address that we can't turn back, so that one address gets the free credits once.",
         "Which VPS had which address, and when, so that we can look into abuse later.",
         "Use case requests, until we have dealt with them and delete them.",
         "Our web server's log of requests, with IP addresses, for about two weeks.",
@@ -190,8 +189,8 @@ const privacy: Section[] = [
     <List
       items={[
         "Delete your apps, jobs, VPSs, sandboxes, volumes, keys and machines at any time in the dashboard.",
-        "See how you sign in, and connect or disconnect Google and GitHub, on the Account page.",
-        <>To get a copy of your data, correct it, object to how we use it, or delete your account or a request you sent, write to <Mail />. There's no button for this yet.</>,
+        "On the Account page: change your name and email, see how and where you are signed in, connect or disconnect Google and GitHub, download a copy of your data, and delete your account.",
+        <>To object to how we use your data, or to delete a request you sent or an account you can't sign in to, write to <Mail />.</>,
       ]}
     />
   )],
@@ -227,7 +226,7 @@ export function PrivacyPage() {
         <>On the community cloud, what you deploy runs on <B>another member's computer</B>, and that person could look inside it.</>,
         "We keep what we need to run your apps, count credits and keep accounts safe.",
         "No ads, no tracking, and we don't sell your data.",
-        "Write to us to get, correct or delete your data.",
+        "You can download your data and delete your account yourself, on the Account page.",
       ]}
       sections={privacy}
     />
@@ -307,7 +306,7 @@ const terms: Section[] = [
   ["credits", "Credits", (
     <>
       <p>
-        You earn credits while your machines run other people's apps, and spend them while yours run. A new account starts with some. The dashboard shows
+        You earn credits while your machines run other people's apps, and spend them while yours run. A new account starts with some, once its email address is confirmed. The dashboard shows
         what things cost before you start them, and we may change prices and how credits are earned.
       </p>
       <List
@@ -348,7 +347,7 @@ const terms: Section[] = [
   )],
   ["ending", "Ending", (
     <p>
-      You can stop using Meshly at any time and ask us to delete your account (see the <Link to="/privacy#choices" className="link">privacy policy</Link>). We
+      You can stop using Meshly at any time and delete your account on the Account page (see the <Link to="/privacy#choices" className="link">privacy policy</Link>). We
       may suspend or close accounts that break these terms or put other people at risk, and we'll tell you why where we can.
     </p>
   )],

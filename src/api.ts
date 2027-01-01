@@ -13,6 +13,9 @@ export interface Account {
   org_name?: string;
   org_role?: OrgRole; // in an organization
   is_admin: boolean; // the platform admin
+  credits_held?: boolean; // the free credits wait until the email is confirmed (decision 0078)
+  suspended_at?: number; // a platform admin suspended the account (decision 0079)
+  suspended_why?: string;
 }
 
 // In an organization: its admin runs it, a maintainer brings their own servers,
@@ -175,6 +178,18 @@ export interface PendingSignin {
 export interface SigninMethods {
   password: boolean;
   providers: { provider: Provider; enabled: boolean; linked: boolean; label?: string }[];
+  new_email?: string; // what the email changes to, once the new address is confirmed
+}
+
+// DeviceSession: Account > Devices, one place this account is signed in.
+export interface DeviceSession {
+  id: string;
+  client: "web" | "desktop" | "cli";
+  browser?: string; // "Chrome on Windows"
+  ip?: string;
+  created?: number;
+  seen?: number;
+  current: boolean;
 }
 
 export interface Org {
@@ -913,6 +928,7 @@ export interface Lease {
 
 export interface LedgerEntry {
   at: number;
+  since?: number; // a whole day's line: from then until at
   delta: number;
   reason: string;
   // What moved it (decision 0052); an older server leaves it out.
