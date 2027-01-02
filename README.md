@@ -41,6 +41,8 @@ npm run build
 
 The build lands in `dist/`. The control plane also serves the dashboard itself: it embeds a copy of this build in its `internal/cp/ui`, so `go build` there needs no Node. After a change here, build, copy `dist/` over meshly-control-plane's `internal/cp/ui`, and commit it there too.
 
+The build also writes what search engines get (`src/seo.ts`): an HTML file with its own title, description and address for each public page, `sitemap.xml` and `llms.txt`. A new guide or post goes in `src/articles/texts.ts` and is in all of them by itself; another public page goes in `publicPages`. The control plane serves those files.
+
 ## Vercel
 
 The dashboard is moving to Vercel. `vercel.json` says how it is built and served:
